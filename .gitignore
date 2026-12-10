@@ -2,3 +2,16 @@ OtherPeopleCode/
 ExtraBadCode/
 test_spiceypy/
 Images/
+RyuguPaperResults/data/
+
+RyuguPaperResults/extra/data/
+
+__pycache__/
+
+*.pyc
+
+*.aux
+
+*.log
+
+*.out

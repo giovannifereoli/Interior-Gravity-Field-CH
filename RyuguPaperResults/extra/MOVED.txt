@@ -1,0 +1,47 @@
+Moved on 2026-12-09: everything in RyuguPaperResults not needed for tables/ryugu_lowalt_od.tex.
+Paths are relative to RyuguPaperResults; move back to restore.  Scripts here expect their data at the
+original paths (run from RyuguPaperResults after moving back).
+
+ryugu_onc_landing_check.py  ->  extra/ryugu_onc_landing_check.py
+data/onc_landing  ->  extra/data/onc_landing
+data/ryugu_lowalt/lidar  ->  extra/data/ryugu_lowalt/lidar
+data/ryugu_lowalt/mascot  ->  extra/data/ryugu_lowalt/mascot
+data/ryugu_lowalt/td2  ->  extra/data/ryugu_lowalt/td2
+data/ryugu_sci/DCAM3-Calibration_Kikuchi_2024.pdf  ->  extra/data/ryugu_sci/DCAM3-Calibration_Kikuchi_2024.pdf
+data/ryugu_sci/DCAM3-Calibration_Kikuchi_2024_supplement.pdf  ->  extra/data/ryugu_sci/DCAM3-Calibration_Kikuchi_2024_supplement.pdf
+data/ryugu_sci/DCAM3_TableS1_camera_states.csv  ->  extra/data/ryugu_sci/DCAM3_TableS1_camera_states.csv
+data/ryugu_sci/SHAPE_SFM_49k_v20180804.obj  ->  extra/data/ryugu_sci/SHAPE_SFM_49k_v20180804.obj
+data/ryugu_sci/camera_geometry.csv  ->  extra/data/ryugu_sci/camera_geometry.csv
+data/ryugu_sci/image_metadata.csv  ->  extra/data/ryugu_sci/image_metadata.csv
+data/ryugu_sci/images  ->  extra/data/ryugu_sci/images
+data/ryugu_sci/kernels  ->  extra/data/ryugu_sci/kernels
+data/ryugu_sci/launch_priors.csv  ->  extra/data/ryugu_sci/launch_priors.csv
+data/ryugu_sci/pixel_measurements.csv  ->  extra/data/ryugu_sci/pixel_measurements.csv
+data/ryugu_sci/sci_impact_area_dem.tfw  ->  extra/data/ryugu_sci/sci_impact_area_dem.tfw
+data/ryugu_sci/sci_impact_area_dem.tif  ->  extra/data/ryugu_sci/sci_impact_area_dem.tif
+data/ryugu_sci/sources.json  ->  extra/data/ryugu_sci/sources.json
+data/ryugu_sci/tracks.json  ->  extra/data/ryugu_sci/tracks.json
+data/ryugu_sci/fit/forward.json  ->  extra/data/ryugu_sci/fit/forward.json
+data/ryugu_sci/fit/onc_landing_check.json  ->  extra/data/ryugu_sci/fit/onc_landing_check.json
+data/ryugu_sci/fit/residuals_caseB.csv  ->  extra/data/ryugu_sci/fit/residuals_caseB.csv
+data/ryugu_sci/fit/residuals_caseC.csv  ->  extra/data/ryugu_sci/fit/residuals_caseC.csv
+data/ryugu_sci/fit/srif_caseA.npz  ->  extra/data/ryugu_sci/fit/srif_caseA.npz
+data/ryugu_sci/fit/srif_caseC.npz  ->  extra/data/ryugu_sci/fit/srif_caseC.npz
+Images/ryugu_lowalt_mascot_detections.pdf  ->  extra/Images/ryugu_lowalt_mascot_detections.pdf
+Images/ryugu_lowalt_mascot_pose.pdf  ->  extra/Images/ryugu_lowalt_mascot_pose.pdf
+Images/ryugu_onc_landing_check.pdf  ->  extra/Images/ryugu_onc_landing_check.pdf
+Images/ryugu_sci_fig1_sh4_brillouin.pdf  ->  extra/Images/ryugu_sci_fig1_sh4_brillouin.pdf
+Images/ryugu_sci_fig2_error_vs_degree.pdf  ->  extra/Images/ryugu_sci_fig2_error_vs_degree.pdf
+Images/ryugu_sci_fig3_error_vs_height.pdf  ->  extra/Images/ryugu_sci_fig3_error_vs_height.pdf
+Images/ryugu_sci_fig4_curtain.pdf  ->  extra/Images/ryugu_sci_fig4_curtain.pdf
+Images/ryugu_sci_fig5_curtain_offset.pdf  ->  extra/Images/ryugu_sci_fig5_curtain_offset.pdf
+Images/ryugu_sci_fig6_boulder_landing.pdf  ->  extra/Images/ryugu_sci_fig6_boulder_landing.pdf
+Images/ryugu_srif_boulder_cutouts.pdf  ->  extra/Images/ryugu_srif_boulder_cutouts.pdf
+Images/ryugu_srif_ch_coefficients.pdf  ->  extra/Images/ryugu_srif_ch_coefficients.pdf
+Images/ryugu_srif_ch_validation.pdf  ->  extra/Images/ryugu_srif_ch_validation.pdf
+Images/ryugu_srif_field.pdf  ->  extra/Images/ryugu_srif_field.pdf
+Images/ryugu_srif_forward.pdf  ->  extra/Images/ryugu_srif_forward.pdf
+Images/ryugu_srif_gm_ch.pdf  ->  extra/Images/ryugu_srif_gm_ch.pdf
+Images/ryugu_srif_pose_check.pdf  ->  extra/Images/ryugu_srif_pose_check.pdf
+Images/ryugu_srif_residuals.pdf  ->  extra/Images/ryugu_srif_residuals.pdf
+Images/ryugu_srif_trajectories.pdf  ->  extra/Images/ryugu_srif_trajectories.pdf
