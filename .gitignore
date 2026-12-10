@@ -2,9 +2,7 @@ OtherPeopleCode/
 ExtraBadCode/
 test_spiceypy/
 Images/
-RyuguPaperResults/data/
 
-RyuguPaperResults/extra/data/
 
 __pycache__/
 
@@ -15,3 +13,5 @@ __pycache__/
 *.log
 
 *.out
+.DS_Store
+!RyuguPaperResults/extra/data/ryugu_sci/images/

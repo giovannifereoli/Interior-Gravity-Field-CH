@@ -1,0 +1,2 @@
+RyuguPaperResults/extra/data/** filter=lfs diff=lfs merge=lfs -text
+RyuguPaperResults/data/** filter=lfs diff=lfs merge=lfs -text
