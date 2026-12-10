@@ -1,11 +1,14 @@
-% JGCD Technical Note -- near-surface gravity from Hayabusa2 free-fall arcs with cylindrical harmonics
+% JGCD Engineering Note -- near-surface gravity from Hayabusa2 free-fall arcs with cylindrical harmonics
+% Official AIAA journal template (new-aiaa.cls v1.2, single column, double spaced for submission).
+% Length: ~27 manuscript pages, about 10 published two-column pages, like JGCD Engineering Notes such as
+% Hikes et al. 2017 (40(1), 170-178) and Tweddle & Saenz-Otero 2015 (38(5), 969-978). Short 7-page cut:
+% jgcd_technical_note_short.tex.
 % Figures and numbers: ryugu_lowalt_CH.py (commands arcs, report, chsh, scan); figures read from ../Images.
-\documentclass[journal]{aiaa-tc}
-\usepackage{amsmath,amssymb,bm}
+\documentclass[journal]{new-aiaa}
+\usepackage{amsmath,bm}
 \usepackage{graphicx}
-\usepackage{booktabs}
 \usepackage{siunitx}
-\usepackage[hidelinks]{hyperref}
+\hypersetup{hidelinks}
 \graphicspath{{../Images/}}
 \sisetup{separate-uncertainty=true,detect-all}
 
@@ -14,36 +17,39 @@
 
 \title{Near-Surface Gravity Estimation at Asteroid Ryugu from Hayabusa2 Free-Fall Arcs Using Cylindrical Harmonics}
 
-% TODO: co-authors, affiliations, AIAA membership grades, e-mail
-\author{Giovanni Fereoli\thanks{Ph.D. Candidate, Ann and H.J. Smead Department of Aerospace Engineering Sciences.}\\
-{\normalsize\itshape University of Colorado Boulder, Boulder, Colorado 80303}}
+% TODO: co-authors, membership grades, e-mail
+\author{Giovanni Fereoli\footnote{Graduate Research Assistant, Ann and H.J. Smead Department of Aerospace Engineering
+Sciences, Colorado Center for Astrodynamics Research, 431 UCB. AIAA Member.}}
+\affil{University of Colorado Boulder, Boulder, Colorado 80309}
 
 \begin{document}
 \maketitle
 
-\begin{abstract}
-Spherical-harmonic gravity models of small bodies diverge inside the circumscribing (Brillouin) sphere, the region
-where landers, touch-and-go descents, and impact ejecta evolve. This note estimates the local gravity field of
-asteroid (162173) Ryugu from three short ballistic arcs of the Hayabusa2 spacecraft, flown between 1 and 110~m above
-the surface, using a cylindrical-harmonic (CH) expansion as the only gravity model in the dynamics. The observations
-are image-registered spacecraft positions derived from optical navigation images. The estimator is a batch
-square-root information filter with batch stochastic accelerations, an impulsive maneuver for the separation of the
-MASCOT lander, and data weights updated from the prefit residuals with a degrees-of-freedom correction. The prior of
-the CH coefficients is derived from a Monte Carlo of density heterogeneities of the shape model. Postfit residuals are
-0.4--5.6~mm, the separation recoil of the spacecraft is detected at \SI{1.1}{mm/s}, and the vertical gravity at
-73--109~m altitude is shifted by $2.3\sigma$ of its prior toward a stronger field. A trajectory reconstructed by
-the Hayabusa2 LIDAR team agrees with the estimate to a few millimeters about a constant offset and drift. Against the
-constant-density reference field, the a~priori CH model errs by 0.03--0.7\% along the two arcs inside the Brillouin
-sphere, whereas spherical harmonics of practical degree err by 3--7\% and bias the estimated gravity by up to three
-standard deviations; outside the sphere, spherical harmonics converge, as expected.
-\end{abstract}
+% Engineering Notes carry no abstract (AIAA journal template, Sec. III.C); uncomment for a full-length paper.
+% \begin{abstract}
+% Spherical-harmonic gravity models of small bodies diverge inside the circumscribing (Brillouin) sphere, the region
+% where landers, touch-and-go descents, and impact ejecta evolve. This note estimates the local gravity field of
+% asteroid (162173) Ryugu from three short ballistic arcs of the Hayabusa2 spacecraft, flown between 0.2 and 110~m above
+% the surface, using a cylindrical-harmonic (CH) expansion as the only gravity model in the dynamics. The observations
+% are image-registered spacecraft positions derived from optical navigation images. The estimator is a batch
+% square-root information filter with batch stochastic accelerations, an impulsive maneuver for the separation of the
+% MASCOT lander, and data weights updated from the prefit residuals with a degrees-of-freedom correction. The prior of
+% the CH coefficients is derived from a Monte Carlo of density heterogeneities of the shape model. Postfit residuals are
+% 0.5--5.6~mm, the separation recoil of the spacecraft is detected at \SI{1.2}{mm/s} ($3.0\sigma$), and the vertical gravity at
+% 73--109~m altitude is shifted by $2.3\sigma$ of its prior toward a stronger field. A trajectory reconstructed by
+% the Hayabusa2 LIDAR team agrees with the estimate to a few millimeters about a constant offset and drift. Against the
+% constant-density reference field, the a~priori CH model errs by 0.03--0.7\% along the two arcs inside the Brillouin
+% sphere, whereas spherical harmonics of practical degree err by 3--7\% and bias the estimated gravity by up to three
+% standard deviations; outside the sphere, spherical harmonics converge, as expected.
+% \end{abstract}
 
 \section*{Nomenclature}
 \begin{tabular}{@{}lcl@{}}
 $A_{mn}, B_{mn}$ & = & cylindrical-harmonic coefficients, m$^2$/s$^2$ \\
 $\vect{a}_k$ & = & stochastic acceleration of batch $k$, m/s$^2$ \\
 $\vect{c}$, $\vect{c}_{\rm nom}$ & = & CH coefficient vector, a~priori value \\
-$\mat{E}$, $\vect{O}$ & = & local East--North--Up axes and origin at the site \\
+$\mat{E}$ & = & radial--transverse--normal (RTN) axes of an arc \\
+$\vect{O}$ & = & origin of the site frame, on the surface \\
 $GM$ & = & gravitational parameter of Ryugu, m$^3$/s$^2$ \\
 $H$, $R$ & = & height and radius of the cylinder, m \\
 $J_m$, $j_{m,n}$ & = & Bessel function of the first kind of order $m$, its $n$th zero \\
@@ -90,11 +96,11 @@ impulsive maneuvers for known events, and data weights tied to the residuals. It
 formulation for orbit determination, with closed-form acceleration and gradient tensor and a physically derived prior
 covariance; 2)~a reproducible selection of thrust-free near-surface arcs from the public Hayabusa2 archive; 3)~fits of
 three such arcs at the millimeter level, with a detection of the MASCOT separation recoil and a comparison with an
-independent trajectory reconstruction; 4)~sensitivity analyses of the non-gravitational model and of the data
-weighting; and 5)~a quantitative comparison of CH and SH models on the same arcs, which shows where and why the CH
-model is needed. Section~II describes the data and the arc selection, Sec.~III the gravity model and its prior,
-Sec.~IV the estimator, Sec.~V the results, Sec.~VI the sensitivity analyses, Sec.~VII the comparison with spherical
-harmonics, and Sec.~VIII the limitations.
+independent trajectory reconstruction; 4)~sensitivity analyses of the non-gravitational model, of the arc length and
+boundaries, and of the data weighting; and 5)~a quantitative comparison of CH and SH models on the same arcs, which shows where and why the CH
+model is needed, with an arc just outside the Brillouin sphere as a control on which both models are valid. Section~II describes the data and the arc selection, Sec.~III the gravity model and its prior,
+Sec.~IV the estimator, Sec.~V the results, Sec.~VI the sensitivity analyses, Sec.~VII the analysis of gravity
+modeling errors and the comparison with spherical harmonics, and Sec.~VIII the limitations.
 
 \section{Data and Arc Selection}
 \subsection{Optical Navigation Cameras and Image-Registered Positions}
@@ -122,9 +128,18 @@ up to \SI{2.3}{cm} relative to the spacecraft origin; without this correction, r
 The archive provides neither attitude nor trajectory during the six-degree-of-freedom control windows of the
 touchdown sequences; no arc overlaps them.
 
-Each arc is analyzed in a local East--North--Up (ENU) frame centered on a surface point of the arc site: the vertical
-is the mean normal of the shape model within \SI{20}{m}, east is perpendicular to the vertical and to the spin axis,
-and north completes the triad.
+Each arc site has a local East--North--Up (ENU) frame centered on a surface point: the vertical is the mean normal of
+the shape model within \SI{20}{m}, east is perpendicular to the vertical and to the spin axis, and north completes the
+triad. It orients the CH cylinder (Sec.~III) and the terrain views and maps. The orbit determination of each arc is
+expressed in the radial--transverse--normal (RTN) frame of its trajectory: with $\vect{r}$ and $\dot{\vect{r}}$ the
+body-fixed position, from Ryugu's center, and velocity at the middle of the arc, from a quadratic fit of the positions,
+$\hat{\vect{R}} = \vect{r}/|\vect{r}|$, $\hat{\vect{N}} = \vect{r}\times\dot{\vect{r}}/|\vect{r}\times\dot{\vect{r}}|$, and
+$\hat{\vect{T}} = \hat{\vect{N}}\times\hat{\vect{R}}$. The velocity is relative to the rotating body, so that the
+transverse axis follows the motion over the surface. The frame is held fixed over each arc; computed separately for the
+two halves of an arc, its axes differ by less than 1$^\circ$ on the MASCOT coast and TD2 and by 8$^\circ$ (normal axis) on
+the curving TD1-R1-A ascent. Residuals, data weights, stochastic accelerations, maneuvers, epoch states, and gravity
+vectors are all given in this frame; positions are relative to the site origin. The radial axis differs from the site
+vertical by 9--23$^\circ$, the angle between the radius and the mean surface normal at the sites.
 
 \subsection{Screening for Thrust-Free Arcs}
 Most low-altitude segments of Hayabusa2 are not ballistic: descents are flown at constant rate by frequent thrusting,
@@ -144,9 +159,9 @@ the MINERVA-II-1 and target-marker operations) remain candidates for future work
 mismatch of the quadratic acceleration with the reference field.}
 \label{tab:screen}
 \begin{tabular}{llrrrrl}
-\toprule
+\hline\hline
 Start (UTC) & Camera & $N$ & $|\vect{r}|$ [m] & RMS [mm] & $|\vect{a}-\vect{g}|/|\vect{g}|$ & Outcome \\
-\midrule
+\hline
 2018-09-21 04:06:36 & W2 & 9 & 553 & 12.4 & 0.20 & candidate (MINERVA-II-1 operation) \\
 2018-10-03 01:57:04 & W2 & 8 & 482 & 2.3 & 0.13 & MASCOT coast \\
 2018-10-15 13:45:02 & W1 & 32 & 575 & 4.6 & 0.26 & rejected: thrust (Sec.~II.C) \\
@@ -155,7 +170,7 @@ Start (UTC) & Camera & $N$ & $|\vect{r}|$ [m] & RMS [mm] & $|\vect{a}-\vect{g}|/
 2019-05-16 02:27:00 & W1 & 31 & 647 & 40.5 & 0.18 & centimeter scatter \\
 2019-05-30 02:26:28 & W1 & 31 & 568 & 10.8 & 0.29 & candidate (target-marker operation) \\
 2019-07-11 01:04:56 & W1 & 32 & 484 & 1242 & 43.8 & TD2 descent (before contact) \\
-\bottomrule
+\hline\hline
 \end{tabular}
 \end{table}
 
@@ -171,14 +186,17 @@ from 73 to 109~m above the surface while W1 imaged every 2--8~s; the arc starts 
 six-degree-of-freedom control window. Later images at 138, 338, and \SI{538}{s} were not used: the image at
 \SI{138}{s} misses the ballistic continuation of the first \SI{72}{s} by \SI{11}{cm}, revealing a velocity change
 without attitude signature, and with process noise over the unobserved span the later images no longer constrain the
-gravity field (Sec.~VI.C).
+gravity field (Sec.~VI.C). This arc flies just outside the Brillouin sphere ($r/R_B = 1.11$--1.18), where the exterior
+SH series converges; it serves as the control of the comparison of Sec.~VII.
 
-\paragraph{TD2 final descent.} On 2019-07-11, 16 W1 images cover \SI{83}{s} of the final descent of the second
-touchdown, from about \SI{8}{m} above the surface to the contact of the sampler horn. The contact is visible in the
-data as a halt of the descent between 01:06:18.35 and 01:06:20.35~UTC (a displacement of \SI{2}{cm} instead of
-\SI{16}{cm} in \SI{2}{s}), and the arc ends at 01:06:19. No image was taken for \SI{44}{s} during the descent, while
-the touchdown sequence still controlled the spacecraft; the site lies \SI{21}{m} from the center of the SCI crater
-\cite{Arakawa2020}.
+\paragraph{TD2 final descent.} On 2019-07-11, 13 W1 images at intervals of 1--6.5~s cover the last \SI{34.6}{s} of the
+final descent of the second touchdown, from \SI{3.6}{m} to \SI{0.2}{m} above the point of contact. The arc ends with the
+last image before the sampler horn touches: the attitude kernel shows the spacecraft starting to turn between
+01:06:17.8 and 01:06:18.8~UTC, and the descent halts between 01:06:18.35 and 01:06:20.35 (a displacement of \SI{2}{cm}
+instead of \SI{16}{cm} in \SI{2}{s}). It begins with the first image after a \SI{45}{s} gap: the two earlier images of
+the descent, \SI{8}{m} above the contact point, were taken during an attitude slew and are separated from the arc by an
+interval in which the touchdown sequence controlled the spacecraft, and they are not used (Sec.~VI.D). The site lies
+\SI{21}{m} from the center of the SCI crater \cite{Arakawa2020}.
 
 \paragraph{Rejected arc.} The ascent after the TD1-R1 rehearsal (2018-10-15) is clean in the screening statistics,
 but even its first \SI{72}{s} miss the reference field by a chi-square per degree of freedom of about 14 with the
@@ -187,17 +205,18 @@ stochastic model of Sec.~IV, and a model-free quadratic gives a vertical acceler
 
 \begin{table}[!tbp]
 \centering\footnotesize\setlength{\tabcolsep}{4pt}
-\caption{Arcs. Altitude is above the shape model; $R_B = \SI{525.5}{m}$. Weights are the final data weights of the
-filter.}
+\caption{Arcs and gravity fields. Site: axis of the CH cylinder (latitude, longitude); altitude above the shape
+model (TD2: from \SI{3.6}{m} to \SI{0.2}{m} above the point of contact); $R_B = \SI{525.5}{m}$; $\Delta t$: time in field, from the first to the last
+image; cadence: range of the intervals between images.}
 \label{tab:arcs}
-\begin{tabular}{lllrrrrr}
-\toprule
-Arc & Epoch (UTC) & Camera & $N$ & Span [s] & Altitude [m] & $r/R_B$ & Weight E/N/U [mm] \\
-\midrule
-MASCOT coast & 2018-10-03 01:56:54 & W2 & 9 & 80.0 & 37--40 & 0.91--0.92 & 4.2/2.8/2.9 \\
-TD1-R1-A ascent & 2018-10-25 02:49:12 & W1 & 31 & 72.0 & 73--109 & 1.11--1.18 & 5.8/3.5/3.6 \\
-TD2 final descent & 2019-07-11 01:04:56 & W1 & 16 & 82.6 & $\approx$8 to contact & 0.91--0.93 & 0.6/0.9/3.5 \\
-\bottomrule
+\begin{tabular}{llllrrrrr}
+\hline\hline
+Arc & Site & Epoch (UTC) & Camera & Images & $\Delta t$ [s] & Cadence [s] & Altitude [m] & $r/R_B$ \\
+\hline
+MASCOT coast & $(-25.2^\circ, 319.8^\circ)$ & 2018-10-03 01:56:54 & W2 & 9 & 80.0 & 10 & 37--40 & 0.91--0.92 \\
+TD1-R1-A ascent & $(3.2^\circ, 206.0^\circ)$ & 2018-10-25 02:49:12 & W1 & 31 & 72.0 & 2--8 & 73--109 & 1.11--1.18 \\
+TD2 final descent & $(7.9^\circ, 301.3^\circ)$ & 2019-07-11 01:05:42 & W1 & 13 & 34.6 & 1--6.5 & 3.6--0.2 & 0.91--0.92 \\
+\hline\hline
 \end{tabular}
 \end{table}
 
@@ -268,8 +287,14 @@ instead, against the reference field at the fit points (Table~\ref{tab:prior}) a
 The reference field is that of the constant-density polyhedron \cite{Werner1997,Schuhmacher2024} of the SfM shape
 model with 49,152 faces, scaled to $GM_0 = \SI{30.0}{m^3/s^2}$ \cite{Watanabe2019}. It is sampled at 3300 points
 outside the body, uniformly in volume: 2500 over the whole cylinder and 800 within \SI{80}{m} of the axis and
-\SI{60}{m} of the base. With $\mat{A}$ the design matrix of the three acceleration components at those points and
-$\mat{S}$ the diagonal matrix of its column norms, the a~priori coefficients are
+\SI{60}{m} of the base. As in the construction of interior-field a~priori models at Eros \cite{French2020}, the
+coefficients minimize the misfit to the reference field at those points,
+\begin{equation}
+J(\vect{c}) = \sum_{i=1}^{3300}\left\|\vect{g}_{\rm poly}(\vect{x}_i) - \nabla U_{\rm CH}(\vect{x}_i;\vect{c})\right\|^2
+= \left\|\vect{g}_{\rm poly} - \mat{A}\vect{c}\right\|^2,
+\end{equation}
+where $\mat{A}$ ($9900\times276$) is the design matrix of the three acceleration components, linear in $\vect{c}$.
+With $\mat{S}$ the diagonal matrix of its column norms, the minimizer is
 \begin{equation}
 \vect{c}_{\rm nom} = \mat{S}^{-1}\left(\mat{A}\mat{S}^{-1}\right)^{+}\vect{g}_{\rm poly},
 \end{equation}
@@ -319,14 +344,14 @@ $\sigma_{GM}$.
 error of the density realizations, and amplitude of the anomalous field relative to the local gravity.}
 \label{tab:prior}
 \begin{tabular}{lrrrrrr}
-\toprule
+\hline\hline
 Site & \multicolumn{2}{c}{Reference fit error [\%]} & Rank $r$ & MC refit error [\%] & \multicolumn{2}{c}{Anomaly / gravity [\%]} \\
  & median & max & & & median & max \\
-\midrule
+\hline
 MASCOT coast & 0.04 & 0.85 & 104 & 4.2 & 4.8 & 12.0 \\
 TD1-R1-A ascent & 0.08 & 1.71 & 79 & 3.3 & 4.5 & 9.8 \\
 TD2 (SCI site) & 0.06 & 1.13 & 94 & 12.6 & 4.8 & 35.4 \\
-\bottomrule
+\hline\hline
 \end{tabular}
 \end{table}
 
@@ -340,7 +365,7 @@ In the rotating body-fixed frame the spacecraft position obeys
 \end{equation}
 where $\vect{\omega}$ is the spin vector of the Ryugu rotation model (period \SI{7.63}{h}), $\chi_k$ the indicator of
 stochastic batch $k$, and $\Delta\vect{v}$ an impulsive maneuver; stochastic accelerations and impulses are expressed
-in the ENU frame. Solar radiation pressure, about \SI{1e-7}{m/s^2}, is below the stochastic level over these arcs and
+in the RTN frame of the arc. Solar radiation pressure, about \SI{1e-7}{m/s^2}, is below the stochastic level over these arcs and
 is not modeled separately. The state-transition matrix obeys $\dot{\mat{\Phi}} = \mat{F}\mat{\Phi}$ with
 \begin{equation}
 \mat{F} = \begin{bmatrix} \mat{0} & \mat{I}\\ \mat{G}(\vect{r};\vect{c}) - [\vect{\omega}\times]^2 & -2[\vect{\omega}\times]\end{bmatrix},
@@ -351,60 +376,93 @@ acceleration of the individual modes. The equations are integrated with an eight
 relative tolerance of $10^{-10}$.
 
 \subsection{Measurement Model}
-The measurement is the ENU position of the spacecraft origin at each image epoch,
+The measurement is the position of the spacecraft origin relative to the site, in the RTN frame of the arc, at each
+image epoch,
 \begin{equation}
 \vect{y}_i = \mat{E}^{\rm T}\left(\vect{r}_i - \vect{O}\right) = \mat{E}^{\rm T}\left[\vect{r}(t_i) - \vect{O}\right] + \vect{\epsilon}_i,
-\qquad \vect{\epsilon}_i \sim \mathcal{N}\left(\vect{0},\mathrm{diag}(\sigma_E^2,\sigma_N^2,\sigma_U^2)\right),
+\qquad \vect{\epsilon}_i \sim \mathcal{N}\left(\vect{0},\mathrm{diag}(\sigma_R^2,\sigma_T^2,\sigma_N^2)\right),
 \end{equation}
 with partials $\mat{E}^{\rm T}\,\partial\vect{r}(t_i)/\partial\vect{x}$ taken from the variational equations. One weight per
-ENU component and per arc is estimated as described in Sec.~IV.D.
+RTN component and per arc is estimated as described in Sec.~IV.D.
 
 \subsection{Non-Gravitational Accelerations and Maneuvers}
-Small unmodeled accelerations are represented, as in operational orbit determination software, by batch stochastic
-accelerations: piecewise-constant three-vectors over batches of \SI{10}{s}, with an exponentially correlated prior,
+Small unmodeled accelerations are represented, as in JPL's ODP and MONTE, by batch stochastic accelerations:
+piecewise-constant three-vectors $\vect{a}_k$ over batches $[t_k, t_{k+1})$ of \SI{10}{s}, modeled as a first-order
+Gauss--Markov sequence per component,
 \begin{equation}
-E\left[\vect{a}_k\vect{a}_l^{\rm T}\right] = \sigma_k\sigma_l\,e^{-|t_k-t_l|/\tau}\,\mat{I},
+\vect{a}_1\sim\mathcal{N}\left(\vect{0},\sigma_1^2\mat{I}\right),\qquad
+\vect{a}_{k+1} = m\,\vect{a}_k + \vect{w}_k,\qquad m = e^{-\Delta t/\tau},\qquad
+\vect{w}_k\sim\mathcal{N}\left(\vect{0},(1-m^2)\,\sigma_{k+1}^2\mat{I}\right),
+\label{eq:gm}
 \end{equation}
-with $\tau = 0$ (white) in this note. By variation of parameters, the effect of $\vect{a}_k$ on the position is
+with $\tau\to0$ ($m = 0$, white) in this Note. The accelerations are part of the dynamics, Eq.~\eqref{eq:dyn}: the
+reference trajectory is integrated with their current estimates, and the integration is stopped and restarted at
+every batch boundary, where the forcing is discontinuous. Their partials follow from the variational equations
+forced by $\mat{E}$ inside batch $k$,
 \begin{equation}
-\frac{\partial\vect{r}(t)}{\partial\vect{a}_k} = \left[\mat{\Phi}(t,t_0)\right]_{r}\int_{t_k}^{\min(t,\,t_{k+1})}
-\mat{\Phi}(s,t_0)^{-1}\begin{bmatrix}\mat{0}\\ \mat{E}\end{bmatrix} ds ,
+\frac{\partial\vect{r}(t)}{\partial\vect{a}_k} = \int_{t_k}^{\min(t,\,t_{k+1})}\left[\mat{\Phi}(t,s)\right]_{r}
+\begin{bmatrix}\mat{0}\\ \mat{E}\end{bmatrix} ds ,
 \end{equation}
-where $[\cdot]_r$ selects the position rows; the integral is evaluated with five-point Gauss--Legendre quadrature over
-each batch, or over the part of it before $t$. The nominal standard deviation is $\sigma_k = \SI{e-6}{m/s^2}$, about 1\%
-of the local gravity and an order of magnitude above solar radiation pressure. Batches during which the spacecraft
-slews faster than \SI{0.1}{deg/s}, according to the attitude kernels, or that lie inside an image gap longer than
-\SI{40}{s}, receive $\sigma_k = \SI{3e-4}{m/s^2}$: the motion there is either possibly thrust-affected or unobserved.
-The rule assigns high noise to the 44-s gap of TD2 and to a slew in its first \SI{20}{s}, and to no batch of the other
-arcs. Small attitude-rate changes are deliberately not flagged: they are produced by reaction wheels, which do not
-move the center of mass, and flagging them lets the process noise absorb entire arcs.
+where $[\cdot]_r$ selects the position rows. The nominal standard deviation is $\sigma_k = \SI{e-6}{m/s^2}$, about
+1\% of the local gravity and an order of magnitude above solar radiation pressure. Batches during which the
+spacecraft slews faster than \SI{0.1}{deg/s}, according to the attitude kernels, or that lie inside an image gap
+longer than \SI{40}{s}, receive $\sigma_k = \SI{3e-4}{m/s^2}$: the motion there is either possibly thrust-affected or
+unobserved. The arcs are bounded so that the rule flags no batch; it set the start of the TD2 arc (Sec.~VI.D). Small attitude-rate changes are deliberately not flagged: they are produced by reaction wheels,
+which do not move the center of mass, and flagging them lets the process noise absorb entire arcs.
 
-Known discrete events are impulsive maneuvers. The MASCOT separation is modeled as
-$\Delta\vect{v}$ at $t_{\rm imp} = $ 01:57:20~UTC, with an a~priori standard deviation of \SI{5}{mm/s} per component,
-entering the measurements as $(t-t_{\rm imp})_{+}\,\mat{E}\Delta\vect{v}$. Over the \SI{55}{s} following the separation,
-the neglected gravity-gradient and Coriolis terms change this contribution by less than 1\%, or \SI{0.5}{mm}.
+Known discrete events are impulsive maneuvers, again as in ODP and MONTE. The MASCOT separation is a velocity
+increment $\Delta\vect{v}$, expressed in the RTN frame, at the epoch $t_{\rm imp}$; the integration is stopped at
+$t_{\rm imp}$, the velocity and the sensitivities jump, and the integration restarts:
+\begin{equation}
+\dot{\vect{r}}^+ = \dot{\vect{r}}^- + \mat{E}\Delta\vect{v},\qquad
+\frac{\partial\vect{y}^+}{\partial\Delta\vect{v}} = \begin{bmatrix}\mat{0}\\ \mat{E}\end{bmatrix},\qquad
+\frac{\partial\vect{y}^+}{\partial t_{\rm imp}} = \vect{f}(\vect{y}^-) - \vect{f}(\vect{y}^+)
+= \begin{bmatrix}-\mat{E}\Delta\vect{v}\\ 2[\vect{\omega}\times]\,\mat{E}\Delta\vect{v}\end{bmatrix},
+\label{eq:jump}
+\end{equation}
+where $\vect{y} = [\vect{r}^{\rm T},\dot{\vect{r}}^{\rm T}]^{\rm T}$ and $\vect{f}$ is the right-hand side of
+Eq.~\eqref{eq:dyn}; position is continuous, so the gravity and centrifugal terms cancel and only the Coriolis term
+remains. The sensitivities to all other parameters pass the maneuver unchanged, because $\Delta\vect{v}$ is fixed in
+the body-fixed RTN frame of the arc, and then all follow the variational equations, so that
+$\partial\vect{r}(t)/\partial\Delta\vect{v} = [\mat{\Phi}(t,t_{\rm imp})]_r[\mat{0};\mat{E}]$ for $t > t_{\rm imp}$.
+The a~priori standard deviations are \SI{5}{mm/s} per component for $\Delta\vect{v}$ and \SI{2}{s} for $t_{\rm imp}$
+about the published separation time, 01:57:20~UTC \cite{Scholten2019}; both are estimated.
 
 \subsection{Square-Root Information Filter}
 The estimated state is
 \begin{equation}
-\vect{x} = \left[\vect{r}_0^{\rm T},\;\vect{v}_0^{\rm T},\;\Delta\vect{v}^{\rm T},\;\vect{a}_1^{\rm T},\ldots,\vect{a}_K^{\rm T},\;\vect{z}^{\rm T}\right]^{\rm T},
+\vect{x} = \left[\vect{r}_0^{\rm T},\;\vect{v}_0^{\rm T},\;\Delta\vect{v}^{\rm T},\;t_{\rm imp},\;
+\vect{a}_1^{\rm T},\ldots,\vect{a}_K^{\rm T},\;\vect{z}^{\rm T}\right]^{\rm T},
 \end{equation}
-the epoch position and velocity in ENU (a~priori standard deviations of \SI{1}{m} and \SI{0.3}{m/s} about the first
-position and the mean velocity of the arc), the impulse where present, the stochastic accelerations, and the CH prior
-coordinates. Its dimension is 103 to 137. The batch SRIF \cite{Bierman1977,Tapley2004} processes all data at once. At
-iteration $j$, with reference $\vect{x}^{(j)}$, it stacks the a~priori information array and the whitened linearized
-data and triangularizes them with Householder transformations,
+the epoch position and velocity in RTN (a~priori standard deviations of \SI{1}{m} and \SI{0.3}{m/s} about the first
+position and the mean velocity of the arc), the maneuver and its epoch where present, the stochastic accelerations,
+and the CH prior coordinates. The filter is the batch-sequential SRIF with process noise of Bierman
+\cite{Bierman1977}, the formulation of ODP and MONTE, iterated about the reference trajectory. At iteration $j$, with
+reference $\vect{x}^{(j)}$, the a~priori information array of the epoch state, maneuver, and $\vect{z}$, and the
+process-noise rows of $\vect{a}_1$, initialize the array; a forward pass over the batches then alternates a
+measurement update, which triangularizes the array and the whitened data of batch $k$ with Householder
+transformations,
 \begin{equation}
-\mat{T}\begin{bmatrix} \bar{\mat{R}} & \bar{\mat{R}}\left(\bar{\vect{x}}-\vect{x}^{(j)}\right)\\
-\mat{W}^{1/2}\mat{H} & \mat{W}^{1/2}\vect{r}^{(j)}\end{bmatrix}
-= \begin{bmatrix}\mat{R} & \vect{b}\\ \mat{0} & \vect{e}\end{bmatrix},\qquad
-\delta\vect{x} = \mat{R}^{-1}\vect{b},\qquad \mat{P} = \mat{R}^{-1}\mat{R}^{-\rm T},
+\mat{T}_k\begin{bmatrix} \mat{R}_{k|k-1} & \vect{b}_{k|k-1}\\
+\mat{W}^{1/2}\mat{H}_k & \mat{W}^{1/2}\vect{r}^{(j)}_k\end{bmatrix}
+= \begin{bmatrix}\mat{R}_{k|k} & \vect{b}_{k|k}\\ \mat{0} & \vect{e}_k\end{bmatrix},
 \end{equation}
-where $\bar{\mat{R}}$ is the Cholesky factor of the a~priori information (block diagonal: local states, stochastic
-batches, and $\mat{I}$ for $\vect{z}$), $\vect{r}^{(j)}$ the prefit residuals, and $\mat{H}$ the partials. For the
-combined TD2 solution, the a~priori block of $\vect{z}$ is the posterior of the ejecta analysis \cite{Fereoli2026}.
+and yields the filtered estimate $\hat{\vect{a}}_{k|k}$, with a time update, which appends the process-noise rows of
+Eq.~\eqref{eq:gm} for the next batch,
+\begin{equation}
+\frac{1}{\sqrt{1-m^2}\,\sigma_{k+1}}\begin{bmatrix}-m\mat{I} & \mat{I}\end{bmatrix}
+\begin{bmatrix}\delta\vect{a}_k\\ \delta\vect{a}_{k+1}\end{bmatrix}
+= -\frac{\vect{a}_{k+1}^{(j)} - m\,\vect{a}_k^{(j)}}{\sqrt{1-m^2}\,\sigma_{k+1}} + \vect{\nu}_k,\qquad
+\vect{\nu}_k\sim\mathcal{N}(\vect{0},\mat{I}).
+\end{equation}
+The past stochastic parameters are kept in the array (augmented-state form), so that the array after the last batch,
+$[\mat{R}\;\vect{b}]$, gives the smoothed solution, $\delta\vect{x} = \mat{R}^{-1}\vect{b}$ and
+$\mat{P} = \mat{R}^{-1}\mat{R}^{-\rm T}$, identical for this linearized problem to that of Bierman's square-root
+information smoother. Here $\vect{r}^{(j)}$ are the prefit residuals, $\mat{H}$ the partials, and
+$\mat{W}$ the data weights. For the combined TD2 solution, the a~priori block of $\vect{z}$ is the posterior of the
+ejecta analysis \cite{Fereoli2026}.
 
-\paragraph{Data weights.} The weight of each ENU component is its prefit RMS in the current iteration, corrected for
+\paragraph{Data weights.} The weight of each RTN component is its prefit RMS in the current iteration, corrected for
 the degrees of freedom absorbed by the fit, a Helmert variance-component estimate \cite{Koch1999}:
 \begin{equation}
 \sigma_c^{(j)} = \max\left(\sigma_{\min},\;\left[\frac{\sum_i \left(r_{ic}^{(j)}\right)^2}{N - \sum_i h_{ic}^{(j-1)}}\right]^{1/2}\right),
@@ -414,8 +472,8 @@ the degrees of freedom absorbed by the fit, a Helmert variance-component estimat
 where $h_{ic}$ is the leverage of observation $i$, component $c$, and $\sigma_{\min} = \SI{0.5}{mm}$. In the first
 iteration the weights equal the prefit RMS of the a~priori trajectory, tens to hundreds of millimeters; they tighten
 as the solution converges, and the filter stops when every weight changes by less than 1\%. The correction matters:
-without it, a flexible model reduces its own residuals, its weights follow, and the process does not converge
-(Sec.~VI.B).
+without it, a flexible model reduces its own residuals, its weights follow, and they settle below the noise of the
+data (Sec.~VI.D).
 
 \paragraph{Derived quantities.} The gravity vector at the middle of each arc, $\vect{g} = \mat{E}^{\rm T}\nabla\mat{\Psi}\,(\vect{c}_{\rm nom}+\mat{Q}\vect{z})$,
 and $GM$ are linear in $\vect{z}$, and their covariances follow exactly from $\mat{P}$. The information contributed
@@ -427,91 +485,106 @@ Table~\ref{tab:setup} summarizes the filter.
 \caption{Filter setup.}
 \label{tab:setup}
 \begin{tabular}{lp{0.74\textwidth}}
-\toprule
+\hline\hline
 Item & Setting \\
-\midrule
-Filter & Batch SRIF (Householder), iterated; ENU components weighted by their prefit RMS, d.o.f.\ corrected, floor 0.5~mm \\
+\hline
+Filter & Batch-sequential SRIF with process noise (Bierman; ODP/MONTE formulation), smoothed, iterated; RTN components weighted by their prefit RMS, d.o.f.\ corrected, floor 0.5~mm \\
 Data & Image-registered spacecraft positions (SfM), camera offset removed; one record per image \\
 Gravity & CH only, $(12,12)$, $\alpha = 5$, $R = 430$~m, $H = 540$~m, $\vect{c} = \vect{c}_{\rm nom} + \mat{Q}\vect{z}$ \\
 Frame & Ryugu body-fixed, rotating (Coriolis and centrifugal terms) \\
-Non-gravitational & Stochastic batches of 10~s, white, $\sigma = 10^{-6}$~m/s$^2$ ($3\times10^{-4}$ while slewing or unobserved); MASCOT separation impulsive \\
-Estimated state & Epoch position (1~m), velocity (0.3~m/s), impulse (5~mm/s), stochastic accelerations, $\vect{z}\sim\mathcal{N}(\vect{0},\mat{I})$ \\
+Non-gravitational & Stochastic batches of 10~s, Gauss--Markov ($\tau\to0$), $\sigma = 10^{-6}$~m/s$^2$, in the dynamics, RTN; MASCOT separation impulsive, integration stopped and restarted \\
+Estimated state & Epoch position (1~m), velocity (0.3~m/s), maneuver $\Delta\vect{v}$ (5~mm/s) and epoch (2~s), stochastic accelerations, $\vect{z}\sim\mathcal{N}(\vect{0},\mat{I})$ \\
 Convergence & Data weights change $<$1\% (5--7 iterations) \\
-\bottomrule
+\hline\hline
 \end{tabular}
 \end{table}
 
 \section{Results}
+\subsection{Validation of the Orbit Determination Setup}
+The setup is validated, as is customary, against an independent reconstruction. The only one available over any
+arc is the LIDAR-derived trajectory of the Hayabusa2 archive, which covers 81 of the 90~s of the MASCOT coast; it
+was produced by a different team from different data, the LIDAR ranges. The comparison is in Sec.~\ref{sec:lidar} and in the
+second row of Fig.~\ref{fig:recon}: after removal of a constant offset and a linear drift, which describe the datum
+and frame differences between the two products, the LIDAR trajectory lies within the $2\sigma$ envelope of the CH
+reconstruction except across the separation, whose impulse it does not model. The radial (up) component, the one most
+sensitive to the scale of the shape model underlying the image registration, agrees to \SI{4}{mm} RMS; as in the
+NEAR validation of French \cite{French2020}, a close radial match indicates that the scale of the landmarks, and
+hence of the image-registered positions, is consistent with that of an independent measurement.
+
 \subsection{Convergence and Residuals}
-All fits converge in five to seven iterations. The first iteration starts from weights of 22--313~mm, the prefit RMS
-of the a~priori trajectory, and the weights settle within three iterations at 0.6--5.8~mm. Figure~\ref{fig:res}
-shows the prefit and postfit residuals. The prefit residuals contain the gravity curvature that the straight-line
-initial guess lacks and, for the MASCOT coast, the kink of the separation. The postfit residuals are 0.4--5.6~mm RMS,
-unbiased, and consistent with their weights (chi-square per degree of freedom 0.6--0.9). The three components differ
-by up to a factor of seven, the vertical being the weakest at TD2, which justifies separate weights.
+All fits converge in five to seven iterations. The first iteration starts from weights of 8.5--272~mm, the prefit
+RMS of the a~priori trajectory, and the weights settle within three iterations; their final radial/transverse/normal
+values are 3.4/4.4/1.9~mm on the MASCOT coast, 3.2/4.5/5.3~mm on the TD1-R1-A ascent, and 0.7/1.2/0.5~mm on TD2, whose
+normal weight is at the floor. Figure~\ref{fig:res} shows the prefit and postfit residuals. The prefit residuals
+contain the gravity curvature that the straight-line initial guess lacks and, for the MASCOT coast, the kink of the
+separation. The postfit residuals are 0.3--5.1~mm RMS, unbiased, and consistent with their weights (chi-square per
+degree of freedom 0.6--0.9). The three components differ by up to a factor of 2.3, which justifies separate weights.
 
 \begin{figure}[!tbp]
 \centering
 \includegraphics[width=\textwidth]{ryugu_lowalt_od_residuals.pdf}
-\caption{Prefit (left, open markers) and postfit (right, filled) residuals of the four fits in the ENU frame, with
-histograms stacked by component and a normal fit. Dashed lines: $\pm1\sigma$ data weight of each component;
-dash-dotted line: MASCOT separation.}
+\caption{SfM position residuals of the four fits in the arc RTN frames: prefit (left, open markers) and postfit
+(right, filled), with histograms stacked by component and a normal fit. Boxes: mean $\mu$ and standard deviation
+$\sigma$ of each component; dashed lines: $\pm1\sigma$ data weight of each component; dash-dotted line: MASCOT
+separation.}
 \label{fig:res}
 \end{figure}
 
 \subsection{Estimated State and Non-Gravitational Accelerations}
-Table~\ref{tab:state} gives the estimated epoch states. Positions are determined to 0.5--3.6~mm and velocities to
-0.07--0.20~mm/s, except at TD2, where the high process noise of the first batches leaves the epoch velocity
-determined to 0.7--2.5~mm/s. Figure~\ref{fig:stoch} shows the stochastic accelerations. In the nominal batches they
-stay below \SI{200}{nm/s^2}, a fifth of their a~priori standard deviation, with posterior and prior standard
-deviations equal: forces at that level are not observable over 80~s, and the solutions do not depend on them. In the
-high-noise batches of TD2 they reach \SI{5e-4}{m/s^2} and absorb a velocity change of a few millimeters per second
-in the unobserved interval.
+Table~\ref{tab:state} gives the estimated epoch states. Positions are determined to 0.3--3.7~mm and velocities to
+0.04--0.21~mm/s. Figure~\ref{fig:stoch} shows the stochastic accelerations. They stay below \SI{200}{nm/s^2}, a fifth of
+their a~priori standard deviation, with posterior and prior standard deviations equal: forces at that level are not
+observable over 35--80~s, and the solutions do not depend on them (Sec.~VI.B).
 
-The MASCOT separation is detected as $\Delta\vect{v} = (0.16\pm0.34,\;-0.54\pm0.26,\;0.99\pm0.35)$~mm/s in ENU,
-$|\Delta\vect{v}| = \SI{1.1}{mm/s}$, directed upward: the spacecraft recoiled away from the surface as the lander was
-pushed toward it. The magnitude is that of momentum exchange with a lander of about \SI{10}{kg} separated at a few
-centimeters per second from a spacecraft of about \SI{600}{kg}.
+The MASCOT separation is estimated as $\Delta\vect{v} = (0.75\pm0.37,\;-0.21\pm0.35,\;0.72\pm0.22)$~mm/s in RTN,
+$|\Delta\vect{v}| = \SI{1.1}{mm/s}$, directed away from the surface and across the track: the spacecraft recoiled as the
+lander was pushed toward the surface. Its Mahalanobis distance from zero is $\sqrt{13.0}$ on three degrees of freedom
+($p = 0.005$), a detection at $2.8\sigma$, carried by the normal ($3.3\sigma$) and radial ($2.0\sigma$) components. The
+estimated epoch is \SI{0.1(17)}{s} before the published separation time; the data reduce its uncertainty only from 2.0
+to \SI{1.7}{s}, and it is uncorrelated with $\Delta\vect{v}$ ($|\rho| \le 0.05$). The magnitude is that of momentum
+exchange with a lander of about \SI{10}{kg} separated at a few centimeters per second from a spacecraft of about
+\SI{600}{kg}.
 
 \begin{table}[!tbp]
 \centering\small
-\caption{Estimated epoch states (ENU, site frames) with formal $1\sigma$ uncertainties.}
+\caption{Estimated epoch states (RTN frames of the arcs; positions relative to the sites) with formal $1\sigma$
+uncertainties.}
 \label{tab:state}
 \begin{tabular}{lrrr}
-\toprule
+\hline\hline
  & MASCOT coast & TD1-R1-A ascent & TD2 descent \\
-\midrule
-$r_E$ [m] & $5.5176\pm0.0036$ & $-2.1554\pm0.0021$ & $-5.4628\pm0.0005$ \\
-$r_N$ [m] & $10.2764\pm0.0024$ & $-11.4879\pm0.0014$ & $20.6382\pm0.0009$ \\
-$r_U$ [m] & $38.8694\pm0.0025$ & $72.4889\pm0.0016$ & $4.8163\pm0.0029$ \\
-$v_E$ [mm/s] & $-101.63\pm0.20$ & $-25.38\pm0.10$ & $8.71\pm0.73$ \\
-$v_N$ [mm/s] & $1.89\pm0.13$ & $-139.86\pm0.07$ & $10.19\pm1.17$ \\
-$v_U$ [mm/s] & $-35.53\pm0.14$ & $486.82\pm0.11$ & $-73.09\pm2.54$ \\
-$\Delta v_E,\Delta v_N,\Delta v_U$ [mm/s] & $0.16\pm0.34,\,-0.54\pm0.26,\,0.99\pm0.35$ & -- & -- \\
-\bottomrule
+\hline
+$r_R$ [m] & $40.4466\pm0.0029$ & $73.4244\pm0.0014$ & $-7.6071\pm0.0005$ \\
+$r_T$ [m] & $-3.2379\pm0.0037$ & $-0.2739\pm0.0016$ & $-19.9496\pm0.0007$ \\
+$r_N$ [m] & $0.6814\pm0.0017$ & $-0.0137\pm0.0020$ & $5.1082\pm0.0003$ \\
+$v_R$ [mm/s] & $-39.51\pm0.17$ & $503.50\pm0.10$ & $-83.56\pm0.06$ \\
+$v_T$ [mm/s] & $100.18\pm0.21$ & $60.41\pm0.07$ & $21.23\pm0.08$ \\
+$v_N$ [mm/s] & $-0.38\pm0.10$ & $8.07\pm0.09$ & $-0.34\pm0.04$ \\
+$\Delta v_R,\Delta v_T,\Delta v_N$ [mm/s] & $0.75\pm0.37,\,-0.21\pm0.35,\,0.72\pm0.22$ & -- & -- \\
+$t_{\rm imp}$ [s from epoch] & $25.7\pm1.7$ (a~priori $25.8\pm2.0$) & -- & -- \\
+\hline\hline
 \end{tabular}
 \end{table}
 
 \begin{figure}[!tbp]
 \centering
 \includegraphics[width=\textwidth]{ryugu_lowalt_od_stochastic.pdf}
-\caption{Estimated batch stochastic accelerations (rows: East, North, Up; columns: arcs). Candle body: estimate
-$\pm1\sigma$; wick: $\pm3\sigma$; dashed: a~priori $\pm1\sigma$; dash-dotted: MASCOT separation. The TD2 panels use a
-symmetric logarithmic scale because of the high-noise batches.}
+\caption{Estimated stochastic accelerations in the arc RTN frames (rows: radial, transverse, normal; columns: arcs). Candle
+body: smoothed estimate $\pm1\sigma$; wick: $\pm3\sigma$; diamonds: filtered estimates $\hat{\vect{a}}_{k|k}\pm1\sigma$;
+red dotted: a~priori $\pm1\sigma$; dash-dotted: estimated MASCOT separation epoch.}
 \label{fig:stoch}
 \end{figure}
 
 \subsection{Reconstructed Trajectories}
 Figure~\ref{fig:traj} shows the reconstructed trajectories and their departure from uniform motion. The departure,
-about \SI{60}{mm} in the vertical over 80~s, is the gravity signal; the kinks of the MASCOT separation and of the TD2
-image gap are resolved by the impulse and the stochastic accelerations. Figure~\ref{fig:unc} gives the formal position
-uncertainty along the arcs: 0.6--3.5~mm wherever images are taken, rising to about \SI{20}{mm} inside the TD2 gap.
+up to about \SI{60}{mm} over the 80~s of the MASCOT coast, is the gravity signal; the kink of the MASCOT separation is
+resolved by the impulse. Figure~\ref{fig:unc} gives the formal position uncertainty along the arcs: 0.2--3.8~mm.
 
 \begin{figure}[!tbp]
 \centering
 \includegraphics[width=\textwidth]{ryugu_lowalt_od_trajectories.pdf}
 \caption{Reconstructed arcs (rows). Left: top view in the site ENU frame. Middle: height versus time with the
-shape-model surface under the track. Right: positions minus their best straight line (data with $\pm1\sigma$ weights,
+shape-model surface under the track. Right: RTN positions minus their best straight line (data with $\pm1\sigma$ weights,
 and the estimated trajectory), which isolates the curvature due to gravity and the rotating frame.}
 \label{fig:traj}
 \end{figure}
@@ -519,51 +592,65 @@ and the estimated trajectory), which isolates the curvature due to gravity and t
 \begin{figure}[!tbp]
 \centering
 \includegraphics[width=\textwidth]{ryugu_lowalt_od_uncertainty.pdf}
-\caption{Formal $1\sigma$ position uncertainty of the reconstructed arcs in the site ENU frame; ticks mark the image
+\caption{Formal $1\sigma$ position uncertainty of the reconstructed arcs in the arc RTN frames; ticks mark the image
 epochs.}
 \label{fig:unc}
 \end{figure}
 
 \subsection{Gravity Information}
 Table~\ref{tab:results} gives the gravity vector at the middle of each arc with its prior and posterior uncertainty,
-and Fig.~\ref{fig:spec} the CH spectrum. Each arc constrains roughly one to two directions of the prior (DFS 0.8--1.8),
-and the posterior-to-prior uncertainty ratio of individual coefficients is 0.83--1.0: arcs of 80~s are a weak
+and Fig.~\ref{fig:spec} the CH spectrum. Each arc constrains roughly one to two directions of the prior (DFS 0.9--2.1),
+and the posterior-to-prior uncertainty ratio of individual coefficients is 0.69--1.0: arcs of 35--80~s are a weak
 constraint on a field of 276 coefficients, as expected, and the information concentrates in the gravity vector along
-the arc. The TD1-R1-A ascent is the most informative. It halves the uncertainty of the vertical gravity and moves it by
-$2.3\sigma$ of the prior, from $-9.09$ to \SI{-10.29e-5}{m/s^2}, toward a field stronger than that of the constant-density
-model, with a correlated shift of the horizontal components; on this arc, climbing at \SI{0.5}{m/s}, the epoch state
-and the CH coordinates are correlated up to 0.92 (Fig.~\ref{fig:corr}). The MASCOT coast and TD2 agree with their
-priors. At TD2, the ejecta posterior can serve as the prior because the two analyses share the cylinder; the
-combined solution reduces the vertical-gravity uncertainty from 0.60 to \SI{0.48e-5}{m/s^2} and keeps
-$GM = \SI[separate-uncertainty]{29.88(38)}{m^3/s^2}$.
+the arc. TD2 and the TD1-R1-A ascent are the most informative, and both move the gravity vector toward a field stronger
+than that of the constant-density model, by 2.1 and 2.2 prior standard deviations (Mahalanobis distance on three
+degrees of freedom; $p = 0.04$ and 0.03). The magnitude grows by 15\% on TD2, from 14.50 to \SI{16.64e-5}{m/s^2} within
+\SI{4}{m} of the surface, and by 14\% on the ascent, from 9.20 to \SI{10.51e-5}{m/s^2} at 73--109~m. The radial
+component carries most of the change, from $-14.40\pm1.16$ to $-16.33\pm0.36$ on TD2, where the data reduce its
+uncertainty to 0.31 of the prior, and from $-9.19\pm0.53$ to \SI{-10.50(26)e-5}{m/s^2} on the ascent. On the ascent,
+climbing at \SI{0.5}{m/s}, the epoch state and the CH coordinates are correlated up to 0.93 (Fig.~\ref{fig:corr}). The
+MASCOT coast agrees with its prior.
+
+At TD2, the posterior of the SCI-ejecta analysis \cite{Fereoli2026} can serve as the prior because the two analyses
+share the cylinder. At the middle of the arc it predicts $g_R = \SI{-14.30(64)e-5}{m/s^2}$, against $-16.33\pm0.36$
+from the descent alone: the two gravity vectors differ by $3.0\sigma$ ($p = 0.002$, Mahalanobis distance on three
+degrees of freedom, treating the two as independent, which is conservative because both contain the same prior), and
+the radial components by $2.8\sigma$. The joint solution, $g_R = \SI{-15.79(33)e-5}{m/s^2}$ with
+$GM = \SI[separate-uncertainty]{29.82(38)}{m^3/s^2}$, fits the transverse positions to \SI{1.4}{mm} RMS instead of
+\SI{1.0}{mm}. Three explanations are open. The ejecta posterior is extrapolated from where the ejecta were tracked to
+the descent path, within a few meters of the surface. The last \SI{14}{s} of the descent lie below the base plane of
+the cylinder, where the CH series is itself extrapolated (Sec.~VII). And a constant non-gravitational acceleration of
+about \SI{2e-5}{m/s^2}, about \SI{12}{mN} on the spacecraft, from attitude-control thrusting for example, would be
+indistinguishable from gravity over \SI{35}{s} (Sec.~VI.B); without a thruster log it cannot be excluded. The
+descent-alone solution is therefore reported as the TD2 result, and the joint one as a test of consistency.
 
 \begin{table}[!tbp]
 \centering\small
-\caption{Gravity at the middle of each arc, prior and posterior ($10^{-5}$~m/s$^2$, ENU), postfit RMS, chi-square per
+\caption{Gravity at the middle of each arc, prior and posterior ($10^{-5}$~m/s$^2$, RTN), postfit RMS, chi-square per
 degree of freedom, and degrees of freedom for signal of the CH coordinates.}
 \label{tab:results}
 \begin{tabular}{lrrrrrr}
-\toprule
-Fit & $g_E$ & $g_N$ & $g_U$ & RMS E/N/U [mm] & $\chi^2/N$ & DFS \\
-\midrule
-MASCOT coast, prior & $-0.73\pm0.46$ & $-2.12\pm0.43$ & $-12.41\pm0.86$ & & & \\
-\quad posterior & $-0.79\pm0.43$ & $-2.27\pm0.38$ & $-12.54\pm0.60$ & 3.4/2.2/2.2 & 0.64 & 0.84 \\
-TD1-R1-A ascent, prior & $0.38\pm0.26$ & $1.37\pm0.20$ & $-9.09\pm0.53$ & & & \\
-\quad posterior & $0.08\pm0.23$ & $1.67\pm0.17$ & $-10.29\pm0.29$ & 5.6/3.4/3.5 & 0.92 & 1.11 \\
-TD2 descent, prior & $-1.16\pm0.60$ & $3.91\pm0.51$ & $-13.87\pm1.17$ & & & \\
-\quad posterior & $-1.02\pm0.26$ & $2.99\pm0.34$ & $-14.31\pm0.92$ & 0.4/0.8/3.1 & 0.71 & 1.72 \\
-TD2 + ejecta, prior & $-1.09\pm0.56$ & $3.98\pm0.45$ & $-13.74\pm0.60$ & & & \\
-\quad posterior & $-1.02\pm0.25$ & $3.12\pm0.32$ & $-13.94\pm0.48$ & 0.4/0.8/3.2 & 0.72 & 1.78 \\
-\bottomrule
+\hline\hline
+Fit & $g_R$ & $g_T$ & $g_N$ & RMS R/T/N [mm] & $\chi^2/N$ & DFS \\
+\hline
+MASCOT coast, prior & $-12.53\pm0.82$ & $0.15\pm0.46$ & $-1.44\pm0.49$ & & & \\
+\quad posterior & $-12.58\pm0.62$ & $0.20\pm0.43$ & $-1.20\pm0.37$ & 2.6/3.5/1.5 & 0.62 & 0.91 \\
+TD1-R1-A ascent, prior & $-9.19\pm0.53$ & $0.07\pm0.19$ & $0.12\pm0.26$ & & & \\
+\quad posterior & $-10.50\pm0.26$ & $0.14\pm0.17$ & $-0.25\pm0.23$ & 3.0/4.3/5.1 & 0.92 & 1.12 \\
+TD2 descent, prior & $-14.40\pm1.16$ & $1.65\pm0.59$ & $-0.33\pm0.57$ & & & \\
+\quad posterior & $-16.33\pm0.36$ & $2.99\pm0.40$ & $-1.10\pm0.24$ & 0.6/1.0/0.3 & 0.68 & 2.14 \\
+TD2 + ejecta, prior & $-14.30\pm0.64$ & $1.57\pm0.45$ & $-0.22\pm0.53$ & & & \\
+\quad posterior & $-15.79\pm0.33$ & $2.08\pm0.39$ & $-1.22\pm0.23$ & 0.7/1.4/0.3 & 0.68 & 1.60 \\
+\hline\hline
 \end{tabular}
 \end{table}
 
 \begin{figure}[!tbp]
 \centering
 \includegraphics[width=\textwidth]{ryugu_lowalt_od_ch_spectrum.pdf}
-\caption{CH spectrum by degree $m$. Top: root mean square over orders $n$ and over cosine and sine terms of the
-a~priori coefficients, of their prior and posterior standard deviations, and of the estimated change. Bottom:
-posterior-to-prior ratio of the standard deviations.}
+\caption{CH gravity RMS power by degree $m$ for the four fits: root mean square over orders $n$ and over cosine and
+sine terms of the a~priori coefficients (solid), of their prior (dotted) and posterior (dashed) standard
+deviations; bottom: posterior-to-prior ratio.}
 \label{fig:spec}
 \end{figure}
 
@@ -575,20 +662,21 @@ and the most informed CH coefficient of each degree $m$.}
 \label{fig:corr}
 \end{figure}
 
-\subsection{Comparison with an Independent Trajectory}
+\subsection{Comparison with an Independent Trajectory}\label{sec:lidar}
 The only independent reconstruction that covers any arc is the LIDAR-derived trajectory of the Hayabusa2 archive, which
 spans 81 of the 90~s of the MASCOT coast; TD2 and the TD1-R1-A ascent fall in its gaps. Figure~\ref{fig:lidar} shows the
 estimated trajectory minus the LIDAR trajectory at the image epochs. The difference is a constant offset of
-$(-4.9, +9.1, -6.0)$~m, a frame or datum difference between the two products, plus a velocity difference of
-$(0.7, 12.3, -8.4)$~mm/s; about that straight line, the difference is 1--4~mm RMS. The remaining vertical curvature, an
-apparent acceleration difference of \SI{1.8e-5}{m/s^2}, matches the effect over the arc of the separation impulse,
-which the LIDAR trajectory does not contain.
+$(-3.5, 5.9, -9.8)$~m in RTN, a frame or datum difference between the two products, plus a velocity difference of
+$(-4.5, 0.6, -14.2)$~mm/s; about that straight line, the difference is a few millimeters RMS. The remaining curvature,
+an apparent acceleration difference of $(1.5, 0.0, 1.4)\times10^{-5}$~m/s$^2$, lies in the radial and normal
+directions of the estimated separation impulse and matches its effect over the arc; the LIDAR trajectory does not
+contain the impulse.
 
 \begin{figure}[!tbp]
 \centering
 \includegraphics[width=\textwidth]{ryugu_lowalt_od_vs_lidar_spk.pdf}
 \caption{MASCOT coast: estimated trajectory (line) and image-registered positions (markers) minus the LIDAR-derived
-trajectory of the Hayabusa2 archive, in the site ENU frame. Titles: mean offset and RMS about a straight line.}
+trajectory of the Hayabusa2 archive, in the arc RTN frame. Titles: mean offset and RMS about a straight line.}
 \label{fig:lidar}
 \end{figure}
 
@@ -596,57 +684,168 @@ trajectory of the Hayabusa2 archive, in the site ENU frame. Titles: mean offset 
 \subsection{Stochastic Acceleration Level and Impulsive Maneuver}
 Table~\ref{tab:sweep} repeats the fits with nominal stochastic standard deviations from $10^{-7}$ to
 \SI{e-4}{m/s^2}. Up to $10^{-6}$ the solutions are unchanged. Above, the stochastic accelerations begin to absorb the
-gravity signal: at $3\times10^{-5}$, the posterior-to-prior ratio of the vertical-gravity uncertainty rises to
-0.88--0.93 and the DFS falls to 0.2--0.4; at $10^{-4}$, which is the level needed to absorb a millimeter-per-second kick
+gravity signal: at $3\times10^{-5}$, the posterior-to-prior ratio of the radial-gravity uncertainty rises to
+0.83--0.92 and the DFS falls to 0.2--0.5; at $10^{-4}$, which is the level needed to absorb a millimeter-per-second kick
 within one batch, the data no longer inform the gravity field at all. A stochastic process cannot replace the impulsive
 maneuver of the MASCOT separation: without the impulse, the fit at the nominal level compensates the recoil with a
-weaker field, $g_U = \SI{-11.19(40)e-5}{m/s^2}$, $2.2$ posterior standard deviations from the solution with the
-impulse; at the level that absorbs the recoil, the gravity information is lost.
+weaker field, $g_R = \SI{-11.46(39)e-5}{m/s^2}$, 1.8 posterior standard deviations from the solution with the
+impulse and with a spuriously doubled DFS (1.94 against 0.91); at the level that absorbs the recoil, the gravity
+information is lost.
 
 \begin{table}[!tbp]
 \centering\small
-\caption{Sensitivity to the nominal stochastic standard deviation: vertical gravity at the middle of each arc
+\caption{Sensitivity to the nominal stochastic standard deviation: radial gravity at the middle of each arc
 ($10^{-5}$~m/s$^2$), posterior-to-prior ratio of its uncertainty, and DFS.}
 \label{tab:sweep}
 \begin{tabular}{lrrrrrrrrr}
-\toprule
+\hline\hline
 $\sigma_a$ [m/s$^2$] & \multicolumn{3}{c}{MASCOT coast} & \multicolumn{3}{c}{TD1-R1-A ascent} & \multicolumn{3}{c}{TD2 descent} \\
- & $g_U$ & ratio & DFS & $g_U$ & ratio & DFS & $g_U$ & ratio & DFS \\
-\midrule
-$10^{-7}$ & $-12.54\pm0.60$ & 0.70 & 0.84 & $-10.30\pm0.29$ & 0.55 & 1.12 & $-14.31\pm0.92$ & 0.79 & 1.72 \\
-$10^{-6}$ (nominal) & $-12.54\pm0.60$ & 0.70 & 0.84 & $-10.29\pm0.29$ & 0.55 & 1.11 & $-14.31\pm0.92$ & 0.79 & 1.72 \\
-$10^{-5}$ & $-12.56\pm0.64$ & 0.75 & 0.71 & $-9.90\pm0.38$ & 0.71 & 0.74 & $-14.45\pm0.94$ & 0.80 & 1.17 \\
-$3\times10^{-5}$ & $-12.59\pm0.76$ & 0.89 & 0.33 & $-9.29\pm0.49$ & 0.93 & 0.20 & $-14.39\pm1.03$ & 0.88 & 0.41 \\
-$10^{-4}$ & $-12.47\pm0.84$ & 0.98 & 0.06 & $-9.09\pm0.52$ & 0.99 & 0.02 & $-14.03\pm1.14$ & 0.98 & 0.07 \\
-\midrule
-$10^{-6}$, no impulse & $-11.19\pm0.40$ & 0.46 & 1.89 & & & & & & \\
-$10^{-4}$, no impulse & $-12.37\pm0.83$ & 0.97 & 0.08 & & & & & & \\
-\bottomrule
+ & $g_R$ & ratio & DFS & $g_R$ & ratio & DFS & $g_R$ & ratio & DFS \\
+\hline
+$10^{-7}$ & $-12.58\pm0.62$ & 0.75 & 0.91 & $-10.51\pm0.26$ & 0.49 & 1.12 & $-16.33\pm0.36$ & 0.31 & 2.15 \\
+$10^{-6}$ (nominal) & $-12.58\pm0.62$ & 0.75 & 0.91 & $-10.50\pm0.26$ & 0.50 & 1.12 & $-16.33\pm0.36$ & 0.31 & 2.14 \\
+$10^{-5}$ & $-12.60\pm0.65$ & 0.79 & 0.73 & $-10.05\pm0.37$ & 0.70 & 0.75 & $-16.17\pm0.59$ & 0.51 & 1.52 \\
+$3\times10^{-5}$ & $-12.64\pm0.74$ & 0.90 & 0.33 & $-9.40\pm0.49$ & 0.92 & 0.20 & $-15.33\pm0.96$ & 0.83 & 0.49 \\
+$10^{-4}$ & $-12.60\pm0.81$ & 0.98 & 0.07 & $-9.20\pm0.53$ & 0.99 & 0.02 & $-14.58\pm1.13$ & 0.98 & 0.07 \\
+\hline
+$10^{-6}$, no impulse & $-11.46\pm0.39$ & 0.47 & 1.94 & & & & & & \\
+$10^{-4}$, no impulse & $-12.49\pm0.80$ & 0.97 & 0.08 & & & & & & \\
+\hline\hline
 \end{tabular}
 \end{table}
 
-\subsection{Data Weighting}
-Three weighting schemes were compared on TD2, the arc most sensitive to them because its high-noise batches give the
-model local flexibility. Fixed weights from a model-free quadratic fit over the whole arc (2--3~mm) are inflated by the
-velocity change in the gap and give $g_U = \SI{-15.27(85)e-5}{m/s^2}$; fixed weights from the continuous segment after
-the gap (0.6--1.5~mm) give \SI{-16.33(28)e-5}{m/s^2}. Weights equal to the plain prefit RMS, updated every iteration,
-decrease monotonically as the flexible CH field absorbs the data, from 2.9 to the floor in 48 iterations, and yield
-\SI{-16.17(45)e-5}{m/s^2}. The degrees-of-freedom correction of Eq.~\eqref{eq:helmert} removes this feedback: the
-weights converge in seven iterations to values slightly above the postfit RMS, and $g_U = \SI{-14.31(92)e-5}{m/s^2}$,
-consistent with the prior. The other two arcs, which have no high-noise batches, are insensitive to the scheme.
+\subsection{Stochastic Model and Nuisance Parameters}
+Table~\ref{tab:nuisance} varies the form of the stochastic model at the nominal level: white batches of 2 to
+\SI{40}{s} at a constant power spectral density $\sigma_k^2\Delta t$, that is, the same velocity random walk;
+first-order Gauss--Markov processes with $\tau = 30$ and \SI{300}{s}; a single constant acceleration per arc; and no
+stochastic accelerations at all. Up to $\sigma = \SI{e-6}{m/s^2}$ every variant gives the same radial gravity to
+within \SI{0.03e-5}{m/s^2} and the same DFS to within 0.03. At this level the stochastic model bounds unmodeled forces
+without carrying the solution: the batch length is not a tuning parameter, the level is (Sec.~VI.A). A constant
+acceleration with $\sigma = \SI{e-5}{m/s^2}$ trades directly against gravity and multiplies the uncertainty of $g_R$ by
+1.1--2.2, because over 35--80~s a constant force and the local gravity curve the trajectory in the same way. For the
+same reason no empirical acceleration or solar-radiation-pressure scale factor is estimated: either would be almost
+perfectly correlated with the gravity vector, and only a physical bound separates them. That bound is small. Solar
+radiation pressure on Hayabusa2, with an area-to-mass ratio of order \SI{0.02}{m^2/kg} at about \SI{1}{AU}, is of
+order \SI{1e-7}{m/s^2}, below 0.1\% of the local gravity and less than a twentieth of the smallest formal uncertainty
+of $g_R$; the thermal emission of the surface below the spacecraft, about \SI{750}{W/m^2} at \SI{340}{K}, adds of
+order \SI{1e-8}{m/s^2}. The nominal level covers both by an order of magnitude. Thrust is not bounded in this way; it
+is excluded by the arc selection (Sec.~II.B), and a constant thrust over an arc remains the main alternative to a
+gravity anomaly (Sec.~V.E).
+
+\begin{table}[!tbp]
+\centering\small\setlength{\tabcolsep}{4pt}
+\caption{Stochastic model at the nominal level: radial gravity at the middle of each arc ($10^{-5}$~m/s$^2$) and DFS.
+White batches at constant power spectral density, $\sigma_k = 10^{-6}\,(10~{\rm s}/\Delta t)^{1/2}$~m/s$^2$; Gauss--Markov
+with 10-s batches and $\sigma = 10^{-6}$~m/s$^2$.}
+\label{tab:nuisance}
+\input{../tables/ryugu_lowalt_nuisance.tex}
+\end{table}
 
 \subsection{Arc Length}
+Figure~\ref{fig:arclen} repeats the fits on the first 40--100\% of each arc, with the gravity evaluated at the middle
+of the full arc. The information lies in the curvature of the arc, which grows as the square of its length and is
+measured against millimeter noise, so the formal uncertainty falls steeply once the data overtake the prior: on TD2
+from 1.13 at \SI{15}{s} to \SI{0.36e-5}{m/s^2} at \SI{35}{s}, and on the TD1-R1-A ascent from 0.51 at \SI{28}{s} to
+\SI{0.26e-5}{m/s^2} at \SI{72}{s}; on the MASCOT coast, with 2--4-mm weights and a 10-s cadence, the prior dominates up to
+\SI{60}{s}. Arcs of 35--80~s are therefore short in time but not in information: they determine the radial gravity to
+2--5\% of its value. Short arcs are also the established choice when positions are the observations and the force
+model is uncertain: gravity recovery from kinematic positions of low Earth orbiters uses arcs of a fraction of an
+orbital period to limit the accumulation of unmodeled forces \cite{MayerGurr2005}. Here, in addition, the field changes
+along a longer arc, and the arc must remain free of thrust. What short arcs cannot provide is a field: each constrains
+the gravity vector near the arc (DFS $\le 2.1$), not the 276 coefficients.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=0.75\textwidth]{ryugu_lowalt_arc_length.pdf}
+\caption{Formal $1\sigma$ uncertainty of the radial gravity at the middle of each arc when only the first 40--100\% of
+the arc is fitted; dotted: a~priori $1\sigma$.}
+\label{fig:arclen}
+\end{figure}
+
 Extending the TD1-R1-A ascent from 72 to \SI{538}{s} with its three later images was tested with process noise in
 the slewing batches only and with process noise also over the image gaps. In the first case the image at \SI{138}{s}
-misses the ballistic continuation of the dense segment by \SI{11}{cm} in east, and the residuals of the dense segment
-grow to \SI{35}{mm}; a velocity change without attitude signature occurred between 72 and \SI{138}{s}. In the second
-case the fit is consistent, but the later images are decoupled from the dense segment by the process noise and carry
-no gravity information; the apparent reduction of the vertical-gravity uncertainty from 0.29 to
-\SI{0.25e-5}{m/s^2} comes only from their near-zero residuals, which lower the RMS that sets the weights. The arc was
-therefore kept at \SI{72}{s}.
+misses the ballistic continuation of the dense segment by \SI{11}{cm}, and the residuals of the dense segment grow to
+\SI{35}{mm}; a velocity change without attitude signature occurred between 72 and \SI{138}{s}. In the second case the
+fit is consistent, but the later images are decoupled from the dense segment by the process noise and carry no gravity
+information; the apparent reduction of the gravity uncertainty, by about 15\%, comes only from their near-zero
+residuals, which lower the RMS that sets the weights. The arc was therefore kept at \SI{72}{s}.
 
-\section{Why Cylindrical Harmonics}
-\subsection{Method}
+\subsection{Arc Boundaries and Data Weighting}
+The two images that precede the TD2 gap were excluded from the arc (Sec.~II.C). Included with high process noise over
+the slew and the gap, they add no gravity information, because the unobserved, controlled interval decouples them from
+the arc, but they still enter the weights: their radial residuals of $\pm\SI{8}{mm}$ raise the radial weight from 0.7
+to \SI{3.3}{mm}, which lowers the DFS from 2.14 to 1.56, multiplies the uncertainty of $g_R$ by 2.6, and moves it by
+1.6 standard deviations toward the prior, to \SI{-15.76(93)e-5}{m/s^2}. The extension of the TD1-R1-A ascent shows the
+same mechanism with the opposite sign: decoupled images change the weights, not the information. Arcs are therefore
+bounded where the dynamics can follow the spacecraft without high process noise.
+
+Weights equal to the plain prefit RMS, without the degrees-of-freedom correction of Eq.~\eqref{eq:helmert}, settle
+below the noise as the CH field absorbs part of the data. The corrected weights are larger by 4--32\%, most on the
+MASCOT coast, which has nine images and ten epoch and maneuver parameters, and the corrected uncertainty of $g_R$ is
+larger by 4--13\%; the estimates differ by about 0.1 standard deviation or less.
+
+\section{Analysis of Gravity Modeling Errors}
+\subsection{Acceleration Errors Near the Surface}
+Figure~\ref{fig:maps} maps the acceleration error, relative to the constant-density polyhedron, \SI{1}{m} above the
+surface. The top panel is the exterior SH field of degree 16 over the whole body, the representation a global
+gravity solution would use: mapped down to the surface it errs by 3\% (median) and by up to 100\% in bands of
+latitude, the signature of the divergence inside the Brillouin sphere. The lower panels compare SH of degree 16 and
+the a~priori CH model over $\pm\SI{60}{m}$ around each arc site. Around the MASCOT site the median error is
+2.64\% for SH and 0.26\% for CH; around the TD2 site, 0.89\% and 0.33\%. Around the TD1-R1-A site the two are
+equal (0.71 and 0.70\%): that arc flies outside the Brillouin sphere, but the surface beneath it does not, and the
+near-surface errors of both models are then set by the fit quality rather than by the series.
+
+\subsection{Prediction Error Versus Degree}
+Figure~\ref{fig:degree} gives, for each arc, the largest position error over the arc when its estimated epoch state
+is propagated in each model, as a function of degree: SH of degree $L$, and CH truncated at $M = N = K$ and refitted to
+the polyhedron at the same points as the a~priori model. On the MASCOT coast, CH of degree 4 (28 coefficients)
+errs by \SI{2.0}{mm} and of degree 6 (66 coefficients) by \SI{0.44}{mm}, below the best SH error at any degree
+(\SI{1.8}{mm} at degree 25, 676 coefficients). On TD2, CH enters the band of the data weights at degree 6
+(\SI{1.0}{mm}) and reaches \SI{0.7}{mm} at degree 12, whereas SH needs degree 25 (\SI{1.0}{mm}), reaches \SI{0.8}{mm}
+at degree 30, and rises again beyond. On the TD1-R1-A ascent,
+outside the Brillouin sphere, both converge, SH monotonically, CH to a floor of about \SI{0.15}{mm} set by its fit.
+As in the analysis of NEAR's descent at Eros \cite{French2020}, a low-degree local expansion outperforms a
+high-degree global one in the region that matters for landing.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=\textwidth]{ryugu_lowalt_surface_maps.pdf}
+\caption{Acceleration error relative to the constant-density polyhedron, \SI{1}{m} above the surface. Top: exterior
+SH of degree 16 over Ryugu (latitude--longitude), with the arc sites. Bottom: SH of degree 16 (left) and the
+a~priori CH model (right) over $\pm\SI{60}{m}$ around each site, in the site ENU frame.}
+\label{fig:maps}
+\end{figure}
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=\textwidth]{ryugu_lowalt_degree_errors.pdf}
+\caption{Largest position error over each arc after propagating the estimated epoch state in SH of degree $L$ and
+in CH truncated at $M = N$ equal to the degree, relative to the constant-density polyhedron; shaded: range of the
+data weights.}
+\label{fig:degree}
+\end{figure}
+
+\subsection{Reconstructions in Fixed Fields}
+Figure~\ref{fig:recon} compares, after the manner of descent reconstructions at Eros \cite{French2020}, the
+reconstruction of each arc in two fixed fields, the constant-density polyhedron and SH of degree 8, with the CH
+reconstruction, inside the formal $1\sigma$, $2\sigma$, and $3\sigma$ envelopes of the latter. The fixed-field
+reconstructions estimate the epoch state (and the impulse for the MASCOT separation) with the final data weights. On
+the MASCOT coast both stay within $1\sigma$. On TD2 and the TD1-R1-A ascent they reach the $3\sigma$ envelope in the
+radial direction at the ends of the arcs, with the parabolic signature of a weaker field: the direction in which the
+CH solutions depart from their priors.
+
+\begin{figure}[!tbp]
+\centering
+\includegraphics[width=\textwidth]{ryugu_lowalt_recon_comparison.pdf}
+\caption{Reconstructions in fixed fields (constant-density polyhedron, SH of degree 8) and, for the MASCOT coast, the
+LIDAR-derived trajectory (offset and drift removed), relative to the CH reconstruction in the arc RTN frames.
+Shaded: formal $1\sigma$ (green), $2\sigma$ (yellow), and $3\sigma$ (pink) envelopes of the CH reconstruction; dash-dotted: MASCOT
+separation.}
+\label{fig:recon}
+\end{figure}
+
+\subsection{Bias of the Estimated Gravity}
+\paragraph{Method.}
 The constant-density polyhedron is the field that both models attempt to represent, so it serves as the reference. An
 exterior SH model about $R_B$ was computed from it to degree 40 by exact Gauss--Legendre quadrature of the potential on
 a sphere of radius $1.2R_B$, which suppresses aliasing from higher degrees. Along the estimated trajectories, the SH
@@ -660,17 +859,23 @@ $\mat{P}_g$ of the fit,
 In addition, the real data are refitted in each fixed field, estimating only the epoch state and the impulse, to test
 whether they can discriminate between the models.
 
-\subsection{Results}
+\paragraph{Results.}
 Figure~\ref{fig:chsh} and Table~\ref{tab:chsh} summarize the comparison. Inside the Brillouin sphere ($r/R_B\approx0.91$,
-MASCOT coast and TD2), the SH error decreases slowly with degree, reaches a minimum of 0.5--0.9\% at degree 25--30, and
+MASCOT coast and TD2), the SH error decreases slowly with degree, reaches a minimum of 0.5--1.0\% at degree 25--30, and
 grows again beyond: the behavior of a divergent, asymptotic series. At degree 4 to 8, the range resolved from spacecraft
-and particle tracking at Bennu \cite{Scheeres2020}, SH errs by 3--7\%, accumulates 11--31~mm of position error over
-80~s against data weights of 0.6--4~mm, and biases the estimated gravity by 0.8--3.0 posterior standard deviations. The
+and particle tracking at Bennu \cite{Scheeres2020}, SH errs by 3--7\%, accumulates 12--15~mm of position error over
+the 80~s of the MASCOT coast and 4--6~mm over the 35~s of TD2, several times the data weights (1.9--4.4 and
+0.5--1.2~mm), and biases the estimated gravity by 0.8--2.7 posterior standard deviations. The
 a~priori CH model errs by 0.03\% on the MASCOT coast, with \SI{0.14}{mm} of position error and a bias of 0.01 standard
-deviations. At TD2 the CH error grows from 0.5 to 2\% during the last \SI{15}{s}, when the spacecraft descends below the
-base plane of the cylinder and the expansion is extrapolated toward terrain that rises above it; the bias remains 0.15
-standard deviations, and the best SH degree surpasses CH only in those final seconds. Outside the sphere (TD1-R1-A
-ascent, $r/R_B = 1.11$--1.18), SH converges and, from degree 16, is more accurate than CH, whose error there is 0.06\%.
+deviations. At TD2 the CH error grows from 0.5 to 2\% during the last \SI{14}{s}, when the spacecraft descends below the base plane
+of the cylinder and the expansion is extrapolated toward terrain that rises above it; it causes \SI{0.7}{mm} of
+position error and a bias of 0.32 standard deviations, the largest of the CH model, and the best SH degree surpasses
+CH only in those final seconds. On the control arc, outside
+the sphere (TD1-R1-A ascent, $r/R_B = 1.11$--1.18), SH converges, as it must, but slowly: degrees 4 and 8 accumulate
+3.2 and \SI{1.0}{mm} of position error, against \SI{0.15}{mm} for CH, and only from degree 16 is SH more accurate than
+CH, whose acceleration error there is 0.06\%. Where both expansions are valid they agree, and the bias of the CH model
+stays at 0.02 standard deviations; the failure of SH on the other two arcs is therefore a property of the series
+inside the Brillouin sphere, not a generic advantage of a more flexible model.
 
 \begin{figure}[!tbp]
 \centering
@@ -689,22 +894,22 @@ chi-square per degree of freedom of the real data with the epoch state (and impu
 bias: in units of the posterior covariance of the gravity vector.}
 \label{tab:chsh}
 \begin{tabular}{lrrrrrrrr}
-\toprule
+\hline\hline
 & & \multicolumn{2}{c}{Accel.\ error [\%]} & \multicolumn{2}{c}{Position error [mm]} & \multicolumn{1}{c}{Data fit} & \multicolumn{2}{c}{Bias [$\sigma$]} \\
 Arc & $r/R_B$ & CH & SH 8 / best & CH & SH 8 / best & CH / SH best & CH & SH 4 / 8 \\
-\midrule
-MASCOT coast & 0.91 & 0.03 & 2.9 / 0.5 & 0.14 & 11.5 / 1.8 & 0.65 / 0.65 & 0.01 & 0.82 / 0.82 \\
-TD2 descent & 0.91--0.93 & 0.66 & 4.5 / 0.9 & 2.9 & 21.0 / 4.2 & 2.55 / 2.53 & 0.15 & 2.97 / 1.39 \\
-TD1-R1-A ascent & 1.11--1.18 & 0.06 & 0.4 / 0.0 & 0.15 & 1.0 / 0.0 & 1.25 / 1.24 & 0.02 & 0.40 / 0.13 \\
-\bottomrule
+\hline
+MASCOT coast & 0.91 & 0.03 & 2.9 / 0.5 & 0.14 & 11.5 / 1.8 & 0.66 / 0.66 & 0.01 & 0.84 / 0.83 \\
+TD2 descent & 0.91--0.92 & 0.78 & 4.8 / 1.0 & 0.68 & 4.1 / 0.8 & 2.16 / 2.40 & 0.32 & 2.67 / 1.97 \\
+TD1-R1-A ascent & 1.11--1.18 & 0.06 & 0.4 / 0.0 & 0.15 & 1.0 / 0.0 & 1.34 / 1.34 & 0.02 & 0.44 / 0.14 \\
+\hline\hline
 \end{tabular}
 \end{table}
 
-\subsection{Discussion}
-The real data alone do not discriminate between the models over 80~s: refitting the epoch state in each fixed field
+\paragraph{Discussion.}
+The real data alone do not discriminate between the models over 35--80~s: refitting the epoch state in each fixed field
 changes the chi-square by at most 20\%, because a short arc absorbs a smooth model error into its initial conditions.
-(The chi-square values of this test exceed those of Table~\ref{tab:results} because the fixed-field fits carry no
-stochastic accelerations; for TD2 the gap is represented by a single impulse.) The case for CH therefore rests on the
+(The chi-square values of this test exceed those of Table~\ref{tab:results} on TD2 and the TD1-R1-A ascent because
+no fixed field follows the stronger gravity that the CH fits estimate there.) The case for CH therefore rests on the
 estimated parameters rather than on the residuals. Inside the Brillouin sphere, a truncated SH field biases the
 gravity estimate by more than its formal uncertainty unless its degree exceeds what such data, or any orbital campaign,
 could determine; the CH model, whose representation error is fixed by a fit to a reference field rather than by a
@@ -727,23 +932,30 @@ of that prior, so the posterior field away from the arcs is essentially the prio
 surface, the largest anomalies of the prior reach 35\% of the local gravity (Table~\ref{tab:prior}).
 
 The arcs are short, and their selection depends on the absence of thrust, which can be verified only indirectly from
-the data and the attitude history; a thruster log of the touchdown sequences would replace the high-noise batches of
-TD2 with known maneuvers. The shape model used for the geometry and the reference field predates the SCI impact and
+the data and the attitude history. A constant thrust over an arc is indistinguishable from gravity (Sec.~VI.B); a
+thruster log of the touchdown sequences would settle whether the TD2 descent, whose gravity disagrees with the ejecta
+solution, was free of thrust, and would allow the images before its gap to be used with a known maneuver. The shape model used for the geometry and the reference field predates the SCI impact and
 lies about \SI{1.6}{m} above the TD2 contact point; this affects the terrain shown in the figures and the reference
 field within meters of the surface, but not the estimation, which uses no terrain.
 
 \section{Conclusions}
-Three ballistic arcs of Hayabusa2, flown 1 to 110~m above Ryugu, were fitted with a cylindrical-harmonic gravity model
+Three ballistic arcs of Hayabusa2, flown 0.2 to 110~m above Ryugu, were fitted with a cylindrical-harmonic gravity model
 as the only gravity model in the dynamics. The formulation provides the acceleration and gradient tensor of all modes
 in closed form, and a prior derived from density heterogeneities and ranked in field rather than coefficient space. The
 estimator is a batch square-root information filter with batch stochastic accelerations, an impulsive maneuver for a
 known event, and data weights tied to the prefit residuals with a degrees-of-freedom correction, without which a
-flexible gravity model tightens its own weights. The fits reach millimeter residuals, detect the \SI{1.1}{mm/s} recoil
-of the MASCOT separation, and agree with an independent LIDAR-derived trajectory to a few millimeters about a constant
-offset and drift. Each arc constrains one to two directions of the prior; the TD1-R1-A ascent indicates a vertical
-gravity at 73--109~m altitude stronger than the constant-density model by $2.3\sigma$. Inside the Brillouin sphere,
-spherical harmonics of practical degree bias the estimated gravity by up to three standard deviations, whereas the
-cylindrical-harmonic model stays below 0.15. Longer thrust-free coasts near the surface, landers and ejecta tracked over
+flexible gravity model tightens its own weights; all quantities are expressed in the radial--transverse--normal
+frame of each arc. The fits reach millimeter residuals, detect the \SI{1.1}{mm/s} recoil of the MASCOT separation at
+$2.8\sigma$, and agree with an independent LIDAR-derived trajectory to a few millimeters about a constant offset and
+drift. The arcs last 35--80~s, yet they determine the radial gravity to 2--5\% of its value, because the information
+lies in their curvature and the positions are good to a millimeter; at the nominal level, the form of the stochastic
+model does not matter, and its level is bounded by the physical non-gravitational forces. Each arc constrains one to
+two directions of the prior. The TD1-R1-A ascent, at 73--109~m, and the TD2 descent, within \SI{4}{m} of the surface,
+both indicate a gravity 14--15\% stronger than that of the constant-density model, at about $2\sigma$; at TD2 this
+disagrees with the SCI-ejecta solution at $3\sigma$, and a constant thrust of about \SI{12}{mN} during the descent
+cannot be excluded without the thruster log. Inside the Brillouin sphere, spherical harmonics of practical degree bias
+the estimated gravity by up to three standard deviations, whereas the cylindrical-harmonic model stays below 0.35; on
+the control arc just outside it, where both expansions are valid, the two agree. Longer thrust-free coasts near the surface, landers and ejecta tracked over
 minutes, raw-image measurements, and thruster histories for the touchdown sequences would turn the same machinery into
 a local gravity map.
 
@@ -787,8 +999,13 @@ Academic Press, Burlington, MA, 2004.
 Carry-on Impactor,'' in preparation. % TODO: final title / venue
 \bibitem{Schuhmacher2024} Schuhmacher, J., Blazquez, E., Gratl, F., Izzo, D., and G\'omez, P., ``Efficient Polyhedral
 Gravity Modeling in Modern C++ and Python,'' \textit{Journal of Open Source Software}, Vol.~9, No.~98, 2024, 6384.
+\bibitem{French2020} French, A.~S., ``Precise Orbit Determination and Gravity Field Estimation During Small Body
+Missions,'' Ph.D. Dissertation, Department of Aerospace Engineering Sciences, University of Colorado, Boulder, CO, 2020.
 \bibitem{Koch1999} Koch, K.-R., \textit{Parameter Estimation and Hypothesis Testing in Linear Models}, 2nd ed.,
 Springer, Berlin, 1999.
+\bibitem{MayerGurr2005} Mayer-G\"{u}rr, T., Ilk, K.~H., Eicker, A., and Feuchtinger, M., ``ITG-CHAMP01: A CHAMP Gravity
+Field Model from Short Kinematic Arcs over a One-Year Observation Period,'' \textit{Journal of Geodesy}, Vol.~78,
+2005, pp.~462--480.
 \end{thebibliography}
 
 \end{document}

@@ -716,10 +716,15 @@ def information(event):
 SFM_SPK = "hyb2_sfm_pos_20180627_20191109_v20200815.bsp"  # one SfM position per ONC exposure; read, never furnished
 ARCS = {  # one camera per arc.  The SfM positions are CAMERA positions (W1 and W2 records differ by their
     # 1.26-m separation on the bus): arc_data moves them to the spacecraft origin with the CK attitude.
-    # TD2: the horn touches between 01:06:18.35 and 01:06:20.35 (descent 2 cm instead of 16 cm): end at 01:06:19;
-    # its 44-s image gap (a ~4.6 mm/s velocity change, epoch unknown) gets high process noise by ARC_GAP_MAX.
-    "td2_fall": dict(event="td2", cam="w1", t0="2019-07-11T01:04:50", t1="2019-07-11T01:06:19", site=None,
-                     what="TD2 final descent, 8 m to 1 m above the surface, 21 m from the SCI crater"),
+    # TD2 ends at the last image before the horn contact: the CK shows the spacecraft starting to turn at
+    # 01:06:17.8-18.8 (1-s rate 0.003 -> 0.16-0.24 deg/s), 0.5 s before the next image (01:06:18.37), and the
+    # descent halts between 01:06:18.35 and 01:06:20.35 (2 cm instead of 16 cm).  It starts at the first image
+    # after the 45-s image gap (01:05:41.8): the two earlier images (01:04:55.8, 01:04:56.8) were taken during an
+    # attitude slew and are separated from the rest by a controlled, unobserved interval (a ~4.6 mm/s velocity
+    # change); with high process noise there they carry no gravity information, but their +-8 mm vertical
+    # residuals inflated the vertical weight from 0.7 to 3.7 mm and biased g_U toward the prior by 2.5 sigma.
+    "td2_fall": dict(event="td2", cam="w1", t0="2019-07-11T01:05:40", t1="2019-07-11T01:06:17.5", site=None,
+                     what="TD2 final descent after the image gap, 3.6 m to 0.2 m above the contact point, 21 m from the SCI crater"),
     "mascot_coast": dict(event="mascot", cam="w2", t0="2018-10-03T01:56:50", t1="2018-10-03T01:58:20",
                          site=(-25.2, 319.8), what="coast at ~35 m across the MASCOT release",
                          impulse="2018-10-03T01:57:20"),  # MASCOT separation: a known event, impulsive maneuver
@@ -741,7 +746,9 @@ SLEW_RATE = 0.1  # [deg/s] turning = inertial rotation rate above this over a 5-
 STOCH_HIGH = 3e-4  # [m/s^2] process noise in the turning / unobserved batches
 ARC_GAP_MAX = 40.0  # [s] batches inside an image gap longer than this are unobserved: STOCH_HIGH
 ARC_SIG_R0, ARC_SIG_V0 = 1.0, 0.3  # local-state prior around the first position / the mean velocity [m, m/s]
-ARC_SIG_DV = 5e-3  # prior on an impulse at a known epoch [m/s] (MASCOT release recoil ~0.8 mm/s)
+ARC_SIG_DV = 5e-3  # prior on an impulsive maneuver [m/s] (MASCOT release recoil ~0.8 mm/s)
+ARC_SIG_TIMP = 2.0  # prior on the maneuver epoch [s] around the published time; estimated if ARC_EST_TIMP
+ARC_EST_TIMP = True
 # MONTE-style batch stochastic accelerations (replace the constant empirical acceleration): batch length [s],
 # a priori sigma per component [m/s^2] (~1 % of g: SRP / thermal / outgassing / RCS leakage), Gauss-Markov
 # time constant [s] (0: white).  Sweep (2026-12-09): up to 3e-6 they change nothing on tdr1a (chi2/N 1.20-1.23,
@@ -817,123 +824,240 @@ def _stoch_bounds(T, dt):
     return np.r_[np.arange(0.0, T - 1e-9, dt), T]
 
 
-def _stoch_map(site, x6, z, tt, b, E, ng=5):
-    """
-    Positions of the stochastic-free CH trajectory at tt, their partials, and the first-order effect of
-    piecewise-constant (batch) accelerations a_k (ENU) on them, (N, 3, 3K), from the exact variational
-    state-transition matrix of the CH dynamics (MONTE-style batch stochastic accelerations):
-        dr(t) = Phi_r(t) sum_k int_{b_k}^{min(t, b_k+1)} Phi(s)^-1 [0; I] E ds  a_k
-    (Gauss-Legendre, ng nodes per batch or partial batch).
-    """
-    xg, wg = np.polynomial.legendre.leggauss(ng)
-    K, N = len(b) - 1, len(tt)
-    full = [(0.5 * (b[k + 1] - b[k]) * xg + 0.5 * (b[k + 1] + b[k]), 0.5 * (b[k + 1] - b[k]) * wg) for k in range(K)]
-    kin = np.searchsorted(b, tt, side="right") - 1
-    part = [(i, kin[i], 0.5 * (tt[i] - b[kin[i]]) * xg + 0.5 * (tt[i] + b[kin[i]]), 0.5 * (tt[i] - b[kin[i]]) * wg)
-            for i in range(N) if kin[i] < K and tt[i] > b[kin[i]]]
-    allt = np.concatenate([tt] + [q for q, _ in full] + [q for _, _, q, _ in part])
-    pos, Sr, _, Sv = site.propagate(np.r_[x6, np.zeros(3)], z, allt, partials="vel")
-    Phi = np.empty((len(allt), 6, 6))  # body-frame STM from the epoch (the local offsets are ENU: undo E)
-    Phi[:, :3, :3], Phi[:, :3, 3:] = Sr[:, :, 0:3] @ E.T, Sr[:, :, 3:6] @ E.T
-    Phi[:, 3:, :3], Phi[:, 3:, 3:] = Sv[:, :, 0:3] @ E.T, Sv[:, :, 3:6] @ E.T
-    Gi = np.linalg.inv(Phi)[:, :, 3:] @ E  # Phi(s)^-1 [0; I] E: (n, 6, 3)
-    M = np.zeros((N, 3, 3 * K))
-    off = N
-    for k, (q, w) in enumerate(full):
-        Ik = np.einsum("n,nij->ij", w, Gi[off:off + len(q)])
-        off += len(q)
-        done = tt >= b[k + 1]
-        M[done, :, 3 * k:3 * k + 3] = Phi[:N][done, :3, :] @ Ik
-    for i, k, q, w in part:
-        M[i, :, 3 * k:3 * k + 3] = Phi[i, :3, :] @ np.einsum("n,nij->ij", w, Gi[off:off + len(q)])
-        off += len(q)
-    return pos[:N], Sr[:N], M
-
-
 def _slew_batches(sp, et0, b, step=5.0):
-    """Batches during which the spacecraft slews: CK inertial rotation rate over `step`-s windows above SLEW_RATE."""
-    ts = np.arange(b[0] - step, b[-1] + 2 * step, step)
+    """
+    Batches during which the spacecraft slews: CK inertial rotation rate over `step`-s windows above SLEW_RATE.
+    The windows are clipped to the arc [b[0], b[-1]]: attitude motion before the first or after the last image
+    (e.g. the turn at the TD2 horn contact) does not flag a batch.
+    """
+    ts = np.unique(np.r_[np.arange(b[0], b[-1], step), b[-1]])
     R = [np.array(sp.pxform("HAYABUSA2_SC_BUS_PRIME", "J2000", et0 + u)) for u in ts]
-    w = np.degrees([np.arccos(np.clip((np.trace(R[i].T @ R[i + 1]) - 1) / 2, -1, 1)) for i in range(len(R) - 1)]) / step
+    w = np.degrees([np.arccos(np.clip((np.trace(R[i].T @ R[i + 1]) - 1) / 2, -1, 1)) for i in range(len(R) - 1)]) / np.diff(ts)
     fast = [(ts[i], ts[i + 1]) for i in np.flatnonzero(w > SLEW_RATE)]
     return np.array([any(u0 < b[k + 1] and u1 > b[k] for u0, u1 in fast) for k in range(len(b) - 1)], bool)
 
 
-def srif(site, t, X, z_mean, z_cov, t_imp=None, stoch=None, high=None):
+COMP = ("R", "T", "N")  # analysis frame of every arc: RTN of its trajectory (see _rtn_axes)
+COMP_NAMES = ("Radial", "Transverse", "Normal")
+
+
+def _rtn_axes(t, X):
     """
-    Batch square-root information filter of one arc (Bierman), JPL-style iterations.
-    State: [epoch position (ENU 3), epoch velocity (ENU 3), impulse dv (ENU 3, at t_imp [s from the epoch]),
-    batch stochastic accelerations a_k (ENU 3 per batch of stoch = (dt, sigma, tau)), z (CH prior directions)].
-    Dynamics: CH gravity + rotating-frame terms (Site.propagate); stochastic partials from the variational STM.
-    Data: the positions in the site ENU frame.  Each iteration: linearize about the current reference; data
-    weight of each component = its prefit RMS of this iteration, degrees-of-freedom corrected with the
-    leverages of the previous iteration (Helmert variance component, floor SRIF_FLOOR); Householder
-    triangularization of [a priori information array; whitened data], solve, update; stop when the weights
-    settle (SRIF_TOL).
-    high: boolean per batch -> STOCH_HIGH process noise there.
+    Analysis frame of an arc: radial / transverse / normal (RTN) of its body-fixed trajectory at the middle of the
+    arc, held fixed over the arc.  r, v from a quadratic fit of the positions X(t) (body frame, about Ryugu's
+    center) at the mid time: R = r/|r|, N = r x v/|r x v|, T = N x R.  Velocity relative to the rotating body
+    (the motion over the surface); columns R, T, N in the body frame.
+    """
+    tm = 0.5 * (t[0] + t[-1])
+    c = np.polyfit(t - tm, X, 2)
+    r, v = c[2], c[1]
+    R_ = r / np.linalg.norm(r)
+    N_ = np.cross(r, v)
+    N_ /= np.linalg.norm(N_)
+    return np.column_stack([R_, np.cross(N_, R_), N_])
+
+
+def _axes(site):
+    """Analysis axes of the current arc (RTN, set by the caller as site.axes); the site ENU axes otherwise."""
+    return getattr(site, "axes", site.enu.E)
+
+
+def _propagate_od(site, x, z, times, b, n_imp=0, t_imp=None, vel=False):
+    """
+    Trajectory of one arc and its variational partials, as in JPL's ODP / MONTE.  Rotating body frame:
+        r'' = g_CH(r; c) + E a_k - 2 w x v - w x (w x r),   t in batch k,
+    with piecewise-constant stochastic accelerations a_k (ENU) IN the dynamics and an impulsive maneuver dv
+    (ENU) at t_imp.  The integration stops at every batch boundary (the forcing jumps) and at t_imp, where
+        v+ = v- + E dv,   d y+/d dv = [0; E],   d y+/d t_imp = f(y-) - f(y+) = [-E dv; 2 W E dv]
+    (position is continuous, so gravity and centrifugal terms cancel; Coriolis does not), and restarts.  The
+    other partials pass the maneuver unchanged (dv is fixed in the body-fixed ENU frame), then all follow the
+    variational equations, so that exactly
+        d y(t)/d dv = Phi(t, t_imp) [0; E],   d y(t)/d a_k = int_{b_k}^{min(t, b_k+1)} Phi(t, s) [0; E] ds.
+    x = [r0 offset (ENU 3), v0 (ENU 3), dv (ENU 3) if n_imp >= 3, t_imp [s] if n_imp == 4, a_1..a_K (ENU 3K)],
+    z: CH prior directions.  Returns body-frame positions at `times` and d pos / d [x, z] (N, 3, n); with
+    vel=True also the velocities and their partials.
+    """
+    from scipy.integrate import solve_ivp
+
+    z = np.asarray(z, float)
+    E, W, nz = _axes(site), site.W, len(z)
+    c, Qz = site.coef(z), site.Q[:, :nz]
+    K = max(len(b) - 1, 0)
+    ia = 6 + n_imp
+    nl = ia + 3 * K
+    n = nl + nz
+    a = x[ia:nl].reshape(K, 3) @ E.T if K else np.zeros((1, 3))  # body frame
+    dv = E @ x[6:9] if n_imp else np.zeros(3)
+    if n_imp == 4:
+        t_imp = float(x[9])
+
+    def rhs(t, y, k):
+        r, v = y[:3], y[3:6]
+        _, G, H = site.ch.eval(r, hess=True)
+        S = y[6:].reshape(6, n)
+        dadp = np.zeros((3, n))
+        if K:
+            dadp[:, ia + 3 * k:ia + 3 * k + 3] = E
+        dadp[:, nl:] = G[0] @ Qz
+        dS = np.vstack([S[3:], (H[0] @ c - W @ W) @ S[:3] - 2 * W @ S[3:] + dadp])
+        return np.r_[v, G[0] @ c + a[k] - 2 * W @ v - W @ (W @ r), dS.ravel()]
+
+    tt = np.asarray(times, float)
+    tu = np.unique(tt)
+    T = tu[-1]
+    imp = bool(n_imp) and t_imp is not None and 0.0 < t_imp < T
+    cut = [s for s in (list(b[1:-1]) if K else []) + ([t_imp] if imp else []) if 0.0 < s < T]
+    edges = np.unique(np.r_[0.0, cut, T])
+    S0 = np.zeros((6, n))
+    S0[:3, :3], S0[3:, 3:6] = E, E
+    y = np.r_[site.r0 + E @ x[:3], E @ x[3:6], S0.ravel()]
+    atol = np.r_[np.full(3, 1e-5), np.full(3, 1e-9), np.full(6 * n, 1e-6)]
+    Y = np.empty((len(y), len(tu)))
+    for ta, tb in zip(edges[:-1], edges[1:]):
+        if imp and abs(ta - t_imp) < 1e-9:  # impulsive maneuver: stop, jump, restart
+            S = y[6:].reshape(6, n).copy()
+            S[3:, 6:9] += E
+            if n_imp == 4:
+                S[:3, 9] -= dv
+                S[3:, 9] += 2 * W @ dv
+            y = np.r_[y[:3], y[3:6] + dv, S.ravel()]
+        k = int(np.clip(np.searchsorted(b, ta + 1e-9, side="right") - 1, 0, K - 1)) if K else 0
+        m = (tu > ta) & (tu <= tb) if ta > 0.0 else (tu <= tb)
+        tev = np.unique(np.r_[tu[m], tb])
+        sol = solve_ivp(rhs, (ta, tb), y, method="DOP853", rtol=1e-10, atol=atol, t_eval=tev, args=(k,))
+        Y[:, m] = sol.y[:, np.searchsorted(tev, tu[m])]
+        y = sol.y[:, -1]
+    Y = Y[:, np.searchsorted(tu, tt)]
+    S = Y[6:].T.reshape(len(tt), 6, n)
+    return (Y[:3].T, S[:, :3]) if not vel else (Y[:3].T, S[:, :3], Y[3:6].T, S[:, 3:])
+
+
+def _t_imp(F):
+    """Maneuver epoch of a saved fit [s from the epoch]: the estimate if estimated, else the fixed value, or None."""
+    if int(F["ni"]) == 4:
+        return float(F["p"][9])
+    return float(F["ti"]) if np.isfinite(float(F["ti"])) else None
+
+
+def srif(site, t, X, z_mean, z_cov, t_imp=None, stoch=None, high=None, weights=None):
+    """
+    Batch-sequential square-root information filter of one arc with process noise (Bierman 1977), the
+    formulation of JPL's ODP and MONTE, iterated about the reference trajectory.
+    State: [epoch position (ENU 3), epoch velocity (ENU 3), impulsive maneuver dv (ENU 3) and its epoch t_imp [s]
+    (if t_imp; epoch estimated when ARC_EST_TIMP), batch stochastic accelerations a_k (ENU 3 per batch of
+    stoch = (dt, sigma, tau)), z (CH prior directions)].
+    Reference trajectory and partials: _propagate_od (stochastic accelerations and maneuver in the dynamics,
+    variational equations, integration stopped at the batch boundaries and at the maneuver).
+    Process noise, first-order Gauss-Markov per component:
+        a_1 ~ N(0, s_1^2),   a_{k+1} = m a_k + w_k,   m = exp(-dt / tau) (0: white),   w_k ~ N(0, (1 - m^2) s_{k+1}^2),
+    s_k = sigma, or STOCH_HIGH in the `high` batches.
+    Each iteration, a forward pass over the batches: measurement update of the batch's data by Householder
+    triangularization of [R z; H y]; filtered estimate a_k|k; time update by appending the process-noise rows of
+    a_{k+1} (augmented-state form: past a_k stay in the array, so the final array is the smoothed solution,
+    identical to Bierman's square-root information smoother for this linear system).  Data weights: per ENU
+    component, the prefit RMS of the iteration with the Helmert degrees-of-freedom correction (leverages of the
+    previous iteration), floor SRIF_FLOOR; stop when the weights settle (SRIF_TOL).
+    high: boolean per batch -> STOCH_HIGH.  weights: None (the rule above), "plain" (prefit RMS without the
+    correction; sensitivity test only), or a fixed ENU triple [m] (iterate until the step is < 1e-4 sigma_ap).
     """
     from scipy.linalg import block_diag, solve_triangular
 
-    E = site.enu.E
+    E = _axes(site)
     site.r0 = X[0].copy()
     tt = t - t[0]
-    ni = 3 if t_imp is not None else 0
-    lag = np.clip(tt - t_imp, 0, None) if ni else np.zeros_like(tt)
+    ni = (4 if ARC_EST_TIMP else 3) if t_imp is not None else 0
     b = _stoch_bounds(tt[-1], stoch[0]) if stoch else np.zeros(1)
     K = len(b) - 1 if stoch else 0
-    names = [(f"r_{c}", "m", 1.0) for c in "ENU"] + [(f"v_{c}", "mm/s", 1e3) for c in "ENU"]
-    names += [(f"dv_{c}", "mm/s", 1e3) for c in "ENU"][:ni] + [(f"a_{c},{k + 1}", "nm/s^2", 1e9) for k in range(K) for c in "ENU"]
+    names = [(f"r_{c}", "m", 1.0) for c in COMP] + [(f"v_{c}", "mm/s", 1e3) for c in COMP]
+    names += ([(f"dv_{c}", "mm/s", 1e3) for c in COMP] + [("t_imp", "s", 1.0)])[:ni]
+    names += [(f"a_{c},{k + 1}", "nm/s^2", 1e9) for k in range(K) for c in COMP]
     sk = np.full(K, stoch[1] if stoch else 0.0)
     if K and high is not None:
         sk[high] = STOCH_HIGH
     D = np.repeat(sk, 3)
-    xl = np.r_[np.zeros(3), E.T @ np.polyfit(tt, X, 1)[0], np.zeros(ni + 3 * K)]  # a priori: first position, mean velocity
-    sx = np.r_[np.full(3, ARC_SIG_R0), np.full(3, ARC_SIG_V0), np.full(ni, ARC_SIG_DV), D]
-    Rl = np.diag(1.0 / sx[:6 + ni])
-    if K:
-        mk = math.exp(-stoch[0] / stoch[2]) if stoch[2] > 0 else 0.0
-        Pa = D[:, None] * np.kron(mk ** np.abs(np.subtract.outer(np.arange(K), np.arange(K))), np.eye(3)) * D[None, :]
-        Rl = block_diag(Rl, np.linalg.cholesky(np.linalg.inv(Pa)).T)
-    Rap = block_diag(Rl, np.linalg.cholesky(np.linalg.inv(z_cov)).T)  # a priori information array: Rap x = Rap xap
+    mgm = math.exp(-stoch[0] / stoch[2]) if stoch and stoch[2] > 0 else 0.0
+    ximp = np.r_[np.zeros(3), [t_imp]][:ni] if ni else np.zeros(0)
+    simp = np.r_[np.full(3, ARC_SIG_DV), ARC_SIG_TIMP][:ni] if ni else np.zeros(0)
+    xl = np.r_[np.zeros(3), E.T @ np.polyfit(tt, X, 1)[0], ximp, np.zeros(3 * K)]  # a priori: first position, mean velocity
+    sx = np.r_[np.full(3, ARC_SIG_R0), np.full(3, ARC_SIG_V0), simp, D]
+    nl, nz = len(xl), len(z_mean)
+    n, ng = nl + nz, 6 + ni
     xap = np.r_[xl, z_mean]
-    nl, n = len(xl), len(xap)
     s_ap = np.r_[sx, np.sqrt(np.diag(z_cov))]
+    perm = np.r_[np.arange(ng), np.arange(nl, n), np.arange(ng, nl)]  # array order: epoch/maneuver, z, a_1..a_K
+    n0 = ng + nz
+    Rg = block_diag(np.diag(1.0 / sx[:ng]), np.linalg.cholesky(np.linalg.inv(z_cov)).T)
+    kin = np.clip(np.searchsorted(b, tt, side="right") - 1, 0, max(K - 1, 0))  # batch of each datum
+    N = len(t)
 
     def model(x):
-        if K:
-            pos, Sr, M = _stoch_map(site, x[:6], x[nl:], tt, b, E)
-            pos = pos + M @ x[6 + ni:nl]
+        pos, Sr = _propagate_od(site, x[:nl], x[nl:], tt, b, ni, t_imp)
+        return (X - pos) @ E, np.einsum("ji,njk->nik", E, Sr)  # RTN residual, RTN partials
+
+    def pn_rows(k, xq):
+        """Process-noise (a priori) rows of a_k, array order, correction form."""
+        A = np.zeros((3, n + 1))
+        j = n0 + 3 * k
+        if k == 0:
+            A[:, j:j + 3] = np.eye(3) / sk[0]
+            A[:, n] = -xq[j:j + 3] / sk[0]
         else:
-            pos, Sr = site.propagate(np.r_[x[:6], np.zeros(3)], x[nl:], tt)
-        J = [Sr[:, :, :6]] + ([lag[:, None, None] * E[None]] if ni else []) + ([M] if K else []) + [Sr[:, :, 9:]]
-        if ni:
-            pos = pos + lag[:, None] * (E @ x[6:9])
-        return (X - pos) @ E, np.einsum("ji,njk->nik", E, np.concatenate(J, axis=2))  # ENU residual, ENU partials
+            sq = math.sqrt(1.0 - mgm ** 2) * sk[k]
+            A[:, j - 3:j] = -mgm * np.eye(3) / sq
+            A[:, j:j + 3] = np.eye(3) / sq
+            A[:, n] = -(xq[j:j + 3] - mgm * xq[j - 3:j]) / sq
+        return A
+
+    def forward(x, r, H, w):
+        xq, Hq, rq = x[perm], (H / w[None, :, None])[:, :, perm], r / w
+        A = np.hstack([Rg, np.zeros((n0, n - n0)), (Rg @ (xap[perm][:n0] - xq[:n0]))[:, None]])
+        af, saf = np.zeros((K, 3)), np.zeros((K, 3))
+        if K:
+            A = np.vstack([A, pn_rows(0, xq)])
+        for k in range(max(K, 1)):
+            sel = kin == k  # measurement update: this batch's data
+            A = np.linalg.qr(np.vstack([A, np.hstack([Hq[sel].reshape(-1, n), rq[sel].reshape(-1, 1)])]), mode="r")
+            if K:
+                na = n0 + 3 * (k + 1)  # parameters introduced so far: the leading block is their information
+                Rk = A[:na, :na]
+                dk = solve_triangular(Rk, A[:na, n])
+                Rik = solve_triangular(Rk, np.eye(na))[na - 3:]
+                af[k], saf[k] = xq[na - 3:na] + dk[na - 3:], np.sqrt((Rik ** 2).sum(1))
+                if k < K - 1:  # time update: process noise of the next batch
+                    A = np.vstack([A, pn_rows(k + 1, xq)])
+        return A, af, saf
 
     x, pre, hist, w_old, lev = xap.copy(), None, [], None, np.zeros(3)
-    N = len(t)
     for it in range(SRIF_ITERS):
         r, H = model(x)
         pre = r if pre is None else pre
         # data weight = prefit RMS of this iteration, corrected for the degrees of freedom the fit used
         # (Helmert: sum r^2 / (N - sum of leverages)); otherwise a flexible model tightens its own weights
-        w = np.maximum(np.sqrt((r ** 2).sum(0) / np.maximum(N - lev, 1.0)), SRIF_FLOOR)
-        A = np.vstack([np.hstack([Rap, (Rap @ (xap - x))[:, None]]),
-                       np.hstack([(H / w[None, :, None]).reshape(-1, n), (r / w).reshape(-1, 1)])])
-        T = np.linalg.qr(A, mode="r")  # Householder: [R z; 0 e]
-        R = T[:n, :n]
-        dx = solve_triangular(R, T[:n, n])
-        Lv = (H / w[None, :, None]).reshape(-1, n) @ solve_triangular(R, np.eye(n))
+        if weights is None or isinstance(weights, str):
+            w = np.maximum(np.sqrt((r ** 2).sum(0) / np.maximum(N - (lev if weights is None else 0.0), 1.0)), SRIF_FLOOR)
+        else:
+            w = np.asarray(weights, float)
+        A, af, saf = forward(x, r, H, w)
+        R = A[:n, :n]
+        Ri = solve_triangular(R, np.eye(n))
+        dq = Ri @ A[:n, n]
+        Lv = (H / w[None, :, None])[:, :, perm].reshape(-1, n) @ Ri
         lev = (Lv ** 2).sum(1).reshape(N, 3).sum(0)  # leverage (hat-matrix trace) per component
+        dx = np.empty(n)
+        dx[perm] = dq
         x = x + dx
         hist.append([it, *(1e3 * w), float(np.abs(dx / s_ap).max())])
-        if w_old is not None and np.all(np.abs(w - w_old) < SRIF_TOL * w_old):
+        if weights is not None and not isinstance(weights, str):
+            if hist[-1][-1] < 1e-4:
+                break
+        elif w_old is not None and np.all(np.abs(w - w_old) < SRIF_TOL * w_old):
             break
         w_old = w
-    Ri = solve_triangular(R, np.eye(n))
+    C = np.empty((n, n))
+    C[np.ix_(perm, perm)] = Ri @ Ri.T
     post = model(x)[0]
-    return dict(p=x, C=Ri @ Ri.T, pre=pre, post=post, sig=w, nl=nl, ni=ni, b=b, names=names,
-                xp=xl, sx=sx, hist=np.array(hist), sx_stoch=D)
+    return dict(p=x, C=C, pre=pre, post=post, sig=w, nl=nl, ni=ni, b=b, names=names,
+                xp=xl, sx=sx, hist=np.array(hist), sx_stoch=D, af=af, saf=saf)
 
 
 def arcs(event=None):
@@ -949,7 +1073,8 @@ def arcs(event=None):
             site = S.Site(*[float(v[0]) for v in site_latlon(X[0])])
         else:
             site = S.Site() if a["site"] is None else S.Site(*a["site"])
-        nz, E = site.Q.shape[1], site.enu.E
+        site.axes = _rtn_axes(t, X)
+        nz, E = site.Q.shape[1], site.axes
         ti = sp.str2et(a["impulse"]) - t[0] if a.get("impulse") else None
         b = _stoch_bounds(t[-1] - t[0], ARC_STOCH[0])
         tt = t - t[0]
@@ -974,11 +1099,11 @@ def arcs(event=None):
             g = E.T @ G0 @ (site.c_nom + site.Q[:, :nz] @ F["p"][nl:])
             Jg = E.T @ G0 @ site.Q[:, :nz]
             sg = np.sqrt(np.diag(Jg @ F["C"][nl:, nl:] @ Jg.T))
-            print(f"  {lab:12s} {len(F['hist'])} iterations, weights (E/N/U) {np.round(1e3 * F['sig'], 2)} mm, "
+            print(f"  {lab:12s} {len(F['hist'])} iterations, weights (R/T/N) {np.round(1e3 * F['sig'], 2)} mm, "
                   f"postfit RMS {np.round(1e3 * np.sqrt((F['post'] ** 2).mean(0)), 2)} mm; "
-                  f"g (ENU) {np.round(1e5 * g, 2)} +- {np.round(1e5 * sg, 2)} e-5 m/s^2")
+                  f"g (RTN) {np.round(1e5 * g, 2)} +- {np.round(1e5 * sg, 2)} e-5 m/s^2")
             np.savez(FIT_DIR / f"{name}__{lab.replace(' ', '_').replace('+', 'and')}.npz",
-                     name=name, case=lab, what=a["what"], cam=a["cam"], t=t, X=X, h=h, zm=zm, Pm=Pm, nz=nz, E=E,
+                     name=name, case=lab, what=a["what"], cam=a["cam"], t=t, X=X, h=h, zm=zm, Pm=Pm, nz=nz, E=E, Eg=site.enu.E,
                      O=site.enu.O, lat=site.lat, lon=site.lon, ti=np.nan if ti is None else ti, mid=mid, Jg=Jg,
                      g_nom=E.T @ G0 @ site.c_nom, h_gm=site.h_gm[:nz], Q=site.Q[:, :nz], c_nom=site.c_nom,
                      ch_m=site.ch.m, ch_keep=site.ch.keep, utc0=sp.et2utc(t[0], "ISOC", 3), stoch=np.array(ARC_STOCH),
@@ -1048,7 +1173,7 @@ def _od_parameters(F):
     Parameter list of one fit: (symbol, unit, a priori, sigma_ap, estimate, sigma_post, kind) with
     kind in {local, ch (prior directions z_k), coef (physical A_mn / B_mn), derived}, the joint covariance
     of all listed rows (coef / derived are linear in z, so exactly propagated) and
-    the index of each listed parameter.  Epoch = first image; position in the site ENU frame.
+    the index of each listed parameter.  Epoch = first image; position relative to the site, in the arc RTN frame.
     """
     import ryugu_sci_ejecta_srif as S
 
@@ -1083,7 +1208,7 @@ def _od_parameters(F):
     for j in top:
         sym = f"{'AB'[trig[j]]}_{m_all[j]},{n_all[j]}"
         rows.append((sym, "m^2/s^2", c_nom[j] + Q[j] @ zm, s_ca[j], c_nom[j] + Q[j] @ p[nl:], s_cp[j], "coef"))
-    # derived: gravity at the reference point (ENU) and GM, linear in z
+    # derived: gravity at the reference point (RTN) and GM, linear in z
     D = np.zeros((len(top) + 4, len(p)))
     D[:len(top), nl:] = Q[top]
     D[len(top):len(top) + 3, nl:] = F["Jg"]
@@ -1095,8 +1220,7 @@ def _od_parameters(F):
     c_post, c_ap = Dz @ C[nl:, nl:] @ Dz.T, Dz @ Pm @ Dz.T
     c_post[3, 3] += S.GM_SIGMA ** 2 * floor
     c_ap[3, 3] += S.GM_SIGMA ** 2 * floor
-    for j, (sym, unit, k) in enumerate((("g_E", "1e-5 m/s^2", 1e5), ("g_N", "1e-5 m/s^2", 1e5),
-                                        ("g_U", "1e-5 m/s^2", 1e5), ("GM", "m^3/s^2", 1.0))):
+    for j, (sym, unit, k) in enumerate(tuple((f"g_{c}", "1e-5 m/s^2", 1e5) for c in COMP) + (("GM", "m^3/s^2", 1.0),)):
         rows.append((sym, unit, k * val0[j], k * math.sqrt(c_ap[j, j]), k * val[j], k * math.sqrt(c_post[j, j]), "derived"))
     sel = np.array(idx)
     J = np.vstack([np.eye(len(p))[sel], D])
@@ -1123,7 +1247,7 @@ def _fmt(v, s):
 
 
 def _measurement_summary(F):
-    pe, qe = 1e3 * F["pre"], 1e3 * F["post"]  # ENU [mm]
+    pe, qe = 1e3 * F["pre"], 1e3 * F["post"]  # RTN [mm]
     return dict(n=len(F["t"]), nobs=3 * len(F["t"]), span=F["t"][-1] - F["t"][0], h=(F["h"].min(), F["h"].max()),
                 sig=1e3 * F["sig"], pre_rms=np.sqrt((pe ** 2).mean(0)), pre_mu=pe.mean(0),
                 post_rms=np.sqrt((qe ** 2).mean(0)), post_mu=qe.mean(0),
@@ -1143,18 +1267,22 @@ def report(event=None):
     fits.sort(key=lambda F: (order.get(str(F["name"]), 99), str(F["case"])))
     tex = [r"% generated by ryugu_lowalt_CH.py report", r"% requires \usepackage{booktabs}"]
     st = tuple(fits[0]["stoch"]) if fits else ARC_STOCH
-    setup = [("Filter", "Batch SRIF (Householder), JPL-style iterations; data = image-registered spacecraft positions (SfM, "
-                        "camera lever arm removed), residuals in the site East / North / Up frame; weight of each component "
+    setup = [("Filter", "Batch-sequential SRIF with process noise (Bierman; ODP / MONTE formulation): Householder measurement "
+                        "updates per stochastic batch, process-noise time updates, smoothed solution, iterated about the "
+                        "reference trajectory; data = image-registered spacecraft positions (SfM, "
+                        "camera lever arm removed), residuals in the radial / transverse / normal (RTN) frame of each arc; weight of each component "
                         f"= its prefit RMS, d.o.f. corrected (Helmert), floor {1e3 * SRIF_FLOOR:.1f} mm"),
              ("Gravity", "Cylindrical harmonics only, $(12,12)$, $\\alpha = 5$, $R = 430$ m, $H = 540$ m, base 1 m below "
                          "the site, coefficients $c = c_{\\rm nom} + Q z$ (a priori: constant-density shape model); rotating "
                          "frame (Coriolis, centrifugal), spin from the PCK"),
              ("Non-gravitational", f"Batch stochastic accelerations, {st[0]:.0f}-s batches, white, $\\sigma = "
                                    f"{1e6 * st[1]:.0f}\\times10^{{-6}}$ m/s$^2$ (${1e4 * STOCH_HIGH:.0f}\\times10^{{-4}}$ "
-                                   f"while slewing $>${SLEW_RATE} deg/s or unobserved $>${ARC_GAP_MAX:.0f} s); MASCOT "
-                                   f"separation as an impulsive maneuver"),
+                                   f"while slewing $>${SLEW_RATE} deg/s or unobserved $>${ARC_GAP_MAX:.0f} s), in the dynamics, "
+                                   f"integration restarted at each batch boundary; MASCOT separation as an impulsive "
+                                   f"maneuver (integration stopped and restarted at its epoch)"),
              ("Estimated state", f"Epoch position ($\\sigma_{{\\rm ap}}$ = {ARC_SIG_R0:.0f} m, first image), epoch velocity "
-                                 f"({ARC_SIG_V0:.1f} m/s, mean velocity), impulse ({1e3 * ARC_SIG_DV:.0f} mm/s), stochastic "
+                                 f"({ARC_SIG_V0:.1f} m/s, mean velocity), maneuver $\\Delta v$ ({1e3 * ARC_SIG_DV:.0f} mm/s) and epoch "
+                                 f"({ARC_SIG_TIMP:.0f} s), stochastic "
                                  "accelerations, CH directions $z \\sim N(0, I)$ (density Monte Carlo + bulk GM, "
                                  "field-ranked; ejecta posterior for TD2 + ejecta)"),
              ("Convergence", f"Data weights change $<${100 * SRIF_TOL:.0f}\\% between iterations (5--7 iterations)")]
@@ -1168,11 +1296,11 @@ def report(event=None):
         M = _measurement_summary(F)
         nz = int(F["nz"])
         title = f"{F['name']} / {F['case']}: {F['what']}"
-        print(f"\n{'=' * 104}\n{title}\n  epoch {F['utc0']} UTC (first image); site frame ENU at "
+        print(f"\n{'=' * 104}\n{title}\n  epoch {F['utc0']} UTC (first image); RTN frame at mid-arc, site "
               f"({float(F['lat']):.2f} deg, {float(F['lon']):.2f} deg); {M['n']} {str(F['cam']).upper()} positions, "
               f"{M['nobs']} observations over {M['span']:.1f} s, altitude {M['h'][0]:.1f}-{M['h'][1]:.1f} m")
-        if np.isfinite(float(F["ti"])):
-            print(f"  impulse epoch: t0 + {float(F['ti']):.1f} s")
+        if _t_imp(F) is not None:
+            print(f"  impulsive maneuver epoch: t0 + {_t_imp(F):.2f} s (published t0 + {float(F['ti']):.2f} s)")
         print(f"  {'parameter':10s} {'unit':11s} {'a priori':>12s} {'sigma_ap':>10s} {'estimate':>12s} {'sigma':>10s}"
               f" {'s/s_ap':>7s} {'shift/s_ap':>10s}")
         st = [r for r in rows if r[6] == "stoch"]
@@ -1201,10 +1329,10 @@ def report(event=None):
         rest = np.flatnonzero(ratio >= CH_INFORMED_LOWALT)
         print(f"  z_k, {len(rest)} other CH directions: sigma_post / sigma_prior >= {CH_INFORMED_LOWALT} "
               f"(min {ratio[rest].min():.3f}); DFS (all {nz}) = {np.sum(1 - ratio ** 2):.2f}")
-        print(f"  residuals ENU [mm]: sigma {np.round(M['sig'], 2)}; prefit RMS {np.round(M['pre_rms'], 1)}, mean "
+        print(f"  residuals RTN [mm]: sigma {np.round(M['sig'], 2)}; prefit RMS {np.round(M['pre_rms'], 1)}, mean "
               f"{np.round(M['pre_mu'], 1)}; postfit RMS {np.round(M['post_rms'], 2)}, mean {np.round(M['post_mu'], 2)}; "
               f"chi2/N {M['chi2']:.2f}")
-        print("  SRIF iterations, data weight E/N/U [mm] (prefit RMS, DOF corrected), max |step| / sigma_ap:")
+        print("  SRIF iterations, data weight R/T/N [mm] (prefit RMS, DOF corrected), max |step| / sigma_ap:")
         for h in F["hist"]:
             print(f"    {int(h[0]):2d}  {h[1]:9.3f} {h[2]:9.3f} {h[3]:9.3f}   {h[4]:.2e}")
         # LaTeX
@@ -1213,7 +1341,7 @@ def report(event=None):
         dfs = np.sum(1 - ratio ** 2)
         tex += [r"\begin{table}[t]", r"\centering\small",
                 rf"\caption{{Estimated state, {nm_tex} ({F['case']}; {F['what']}): epoch {F['utc0'][:19]} UTC, "
-                rf"site ENU frame at ({float(F['lat']):.2f}$^\circ$, {float(F['lon']):.2f}$^\circ$). "
+                rf"RTN frame at mid-arc, site ({float(F['lat']):.2f}$^\circ$, {float(F['lon']):.2f}$^\circ$). "
                 rf"{M['n']} positions, $\chi^2/N = {M['chi2']:.2f}$, DFS $= {dfs:.2f}$ of {nz}. "
                 rf"Stochastic accelerations ({len(F['b']) - 1} batches of {float(F['stoch'][0]):.0f} s, "
                 rf"$\sigma_{{\rm ap}} = {1e9 * float(F['stoch'][1]):.0f}$ nm/s$^2$) in Fig.~stochastic.}}",
@@ -1240,9 +1368,9 @@ def report(event=None):
     # measurement summary table
     tex += [r"\begin{table}[t]", r"\centering\small",
             r"\caption{Arc fits: data, final data weights (= prefit RMS of the last SRIF iteration) and residuals "
-            r"(ENU, mm).}",
+            r"(RTN, mm).}",
             r"\label{tab:od-arcs-residuals}", r"\begin{tabular}{llrrrrrr}", r"\toprule",
-            r"Arc & Case & $N$ & Span [s] & $h$ [m] & Weight (E/N/U) & Postfit RMS (E/N/U) & $\chi^2/N$ \\", r"\midrule"]
+            r"Arc & Case & $N$ & Span [s] & $h$ [m] & Weight (R/T/N) & Postfit RMS (R/T/N) & $\chi^2/N$ \\", r"\midrule"]
     for F in fits:
         M = F["_M"]
         nm_tex = str(F["name"]).replace("_", r"\_")
@@ -1322,30 +1450,23 @@ def fig_od_correlation(fits, path):
 
 
 def _dense_partials(F, site, td):
-    """Estimated trajectory at times td (s from the epoch): site-ENU positions and their partials w.r.t. the state."""
-    E, nl, ni, p, b = F["E"], int(F["nl"]), int(F["ni"]), F["p"], F["b"]
-    site.r0 = F["X"][0].copy()
-    pos, Sr, M = _stoch_map(site, p[:6], p[nl:], td, b, E)
-    pos = pos + M @ p[6 + ni:nl]
-    J = [Sr[:, :, :6]]
-    if ni:
-        lag = np.clip(td - float(F["ti"]), 0, None)
-        pos = pos + lag[:, None] * (E @ p[6:9])
-        J.append(lag[:, None, None] * E[None])
-    J += [M, Sr[:, :, 9:]]
-    return (pos - F["O"]) @ E, np.einsum("ji,njk->nik", E, np.concatenate(J, axis=2))
+    """Estimated trajectory at times td (s from the epoch): positions relative to the site in the arc RTN frame and their partials w.r.t. the state (arc RTN frame)."""
+    E, nl, p = F["E"], int(F["nl"]), F["p"]
+    site.r0, site.axes = F["X"][0].copy(), F["E"]
+    pos, Sr = _propagate_od(site, p[:nl], p[nl:], td, F["b"], int(F["ni"]), _t_imp(F))
+    return (pos - F["O"]) @ E, np.einsum("ji,njk->nik", E, Sr)
 
 
 def fig_od_residuals_jpl(fits, path):
     """
     One row per fit: prefit residuals (a-priori state and field; open markers) and postfit residuals (filled),
-    all three components (East / North / Up) together, each time series with its histogram (stacked by
+    all three components (radial / transverse / normal) together, each time series with its histogram (stacked by
     component, normal fit of all components); dashed lines: +-1 sigma data weight of each component.
     """
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    comp = [("E", "o", "#0072B2"), ("N", "s", "#009E73"), ("U", "^", "#D55E00")]
+    comp = [("R", "o", "#0072B2"), ("T", "s", "#009E73"), ("N", "^", "#D55E00")]
     fig = plt.figure(figsize=(13.4, 3.0 * len(fits) + 1.2))
     gs = fig.add_gridspec(len(fits), 5, width_ratios=[2.6, 0.9, 0.38, 2.6, 0.9], wspace=0.06, hspace=0.42)
     for r, F in enumerate(fits):
@@ -1360,8 +1481,8 @@ def fig_od_residuals_jpl(fits, path):
                     ax.plot(t, res[:, k], mk, ms=5, color=col, mec="k", mew=0.4, zorder=3)
                 ax.axhline(w[k], color=col, ls="--", lw=0.9, zorder=1)
                 ax.axhline(-w[k], color=col, ls="--", lw=0.9, zorder=1)
-            if np.isfinite(float(F["ti"])):
-                ax.axvline(float(F["ti"]), color="0.3", ls="-.", lw=0.9)
+            if _t_imp(F) is not None:
+                ax.axvline(_t_imp(F), color="0.3", ls="-.", lw=0.9)
             ax.axhline(0, color="0.3", lw=0.7)
             lim = 1.15 * max(np.abs(res).max(), w.max())
             ax.set_ylim(-lim, lim)
@@ -1377,11 +1498,13 @@ def fig_od_residuals_jpl(fits, path):
             hx.tick_params(labelleft=False)
             hx.xaxis.set_major_locator(plt.MaxNLocator(nbins=3, integer=True))
             S._grid(hx)
-            S._box(ax, "RMS E/N/U " + "/".join(f"{np.sqrt((res[:, k] ** 2).mean()):.1f}" for k in range(3)) + " mm\n"
-                   + "$\\mu$ E/N/U " + "/".join(f"{res[:, k].mean():+.1f}" for k in range(3)) + " mm", fs, "ll")
+            ax.text(0.985, 0.965, "\n".join(f"{c}: $\\mu$ = {res[:, k].mean():+.2e}, $\\sigma$ = {res[:, k].std(ddof=1):.2e} mm"
+                                           for k, (c, _, _) in enumerate(comp)),
+                    transform=ax.transAxes, ha="right", va="top", fontsize=6.6 * fs, linespacing=1.3, zorder=10,
+                    bbox=dict(fc="#F5DEB3", ec="0.6", lw=0.5, alpha=0.95, pad=2.5))
             ax.set_ylabel(f"{kind} [mm]", fontsize=9.5 * fs)
             if c0 == 0:
-                ax.set_title(_fit_label(F), fontsize=10 * fs, loc="left")
+                ax.set_title(f"SfM Position Residuals: {_fit_label(F)}", fontsize=10 * fs, loc="left")
             if r == 0:
                 hx.set_title(kind, fontsize=9.5 * fs)
             if r == len(fits) - 1:
@@ -1390,7 +1513,7 @@ def fig_od_residuals_jpl(fits, path):
     hs = [S._handle(plt, ls="", marker=mk, color=col, mec="k", mew=0.4, ms=6) for _, mk, col in comp]
     hs += [S._handle(plt, ls="", marker="o", mfc="w", mec="0.3", mew=1.1, ms=6), S._handle(plt, color="0.4", ls="--"),
            S._handle(plt, color="k", lw=1.2), S._handle(plt, color="0.3", ls="-.")]
-    S._legend_below(fig, hs, ["East", "North", "Up", "Open: Prefit (a-priori state)", r"$\pm1\sigma$ Data Weight",
+    S._legend_below(fig, hs, [*COMP_NAMES, "Open: Prefit (a-priori state)", r"$\pm1\sigma$ Data Weight",
                               "Normal Fit", "Impulse Epoch"], fs, ncol=7, bottom=0.085, tight=False)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
@@ -1401,7 +1524,7 @@ def fig_od_stochastic_jpl(fits, path):
 
     plt, G, fs = S._style()
     fits = [F for F in fits if F["case"] == "arc alone"]
-    comp = [("East", "#0072B2"), ("North", "#009E73"), ("Up", "#D55E00")]
+    comp = list(zip(COMP_NAMES, ("#0072B2", "#009E73", "#D55E00")))
     fig, axs = plt.subplots(3, len(fits), figsize=(13.4, 7.8), squeeze=False, sharex="col")
     for c, F in enumerate(fits):
         b, ni, nl = F["b"], int(F["ni"]), int(F["nl"])
@@ -1420,12 +1543,16 @@ def fig_od_stochastic_jpl(fits, path):
                 ax.add_patch(Rectangle((x0, a[j, k] - sa[j, k]), w_, 2 * sa[j, k], facecolor=col, alpha=0.55,
                                        edgecolor="k", lw=0.5, zorder=3))
                 ax.plot([x0, x0 + w_], [a[j, k], a[j, k]], color="k", lw=1.4, zorder=4)
-            ax.step(b, st(sap[:, k]), where="post", color="0.35", ls="--", lw=0.9)
-            ax.step(b, -st(sap[:, k]), where="post", color="0.35", ls="--", lw=0.9)
-            if np.isfinite(float(F["ti"])):
-                ax.axvline(float(F["ti"]), color="k", ls="-.", lw=0.9)
+            if "af" in F:  # filtered estimates a_k|k of the forward pass
+                ax.errorbar(b[:-1] + 0.93 * np.diff(b), 1e9 * F["af"][:, k], yerr=1e9 * F["saf"][:, k], fmt="D", ms=3.5,
+                            mfc="w", mec="0.15", ecolor="0.35", elinewidth=0.8, capsize=0, zorder=5)
+            ax.step(b, st(sap[:, k]), where="post", color="#C00000", ls=":", lw=1.6)
+            ax.step(b, -st(sap[:, k]), where="post", color="#C00000", ls=":", lw=1.6)
+            if _t_imp(F) is not None:
+                ax.axvline(_t_imp(F), color="k", ls="-.", lw=0.9)
             ax.axhline(0, color="0.3", lw=0.7)
-            m = 1.15 * max(np.abs(a[:, k]).max() + 3 * sa[:, k].max(), 1e9 * float(F["stoch"][1]))
+            m = 1.15 * max(np.abs(a[:, k]).max() + 3 * sa[:, k].max(), 1e9 * float(F["stoch"][1]),
+                           (1e9 * (np.abs(F["af"][:, k]) + F["saf"][:, k])).max() if "af" in F else 0.0)
             ax.set_ylim(-m, m)
             if sap.max() > 10 * 1e9 * float(F["stoch"][1]):  # high-noise batches: keep the nominal ones readable
                 ax.set_yscale("symlog", linthresh=1e9 * float(F["stoch"][1]))
@@ -1436,20 +1563,25 @@ def fig_od_stochastic_jpl(fits, path):
                 ax.set_title(str(F["name"]).replace("_", " "), fontsize=10 * fs)
             if k == 2:
                 ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
+    from matplotlib.lines import Line2D
+
     hs = [S._handle(plt, color="k", lw=1.4), S._handle(plt, color="0.6", lw=8, alpha=0.6),
-          S._handle(plt, color="0.25", lw=0.8), S._handle(plt, color="0.35", ls="--"), S._handle(plt, color="k", ls="-.")]
-    S._legend_below(fig, hs, ["Estimate (10-s Batch)", r"Candle Body: $\pm1\sigma$ Formal", r"Wick: $\pm3\sigma$",
-                              r"A Priori $\pm1\sigma$", "Impulsive Maneuver"], fs, bottom=0.08)
+          S._handle(plt, color="0.25", lw=0.8), Line2D([], [], marker="D", ls="none", ms=4, mfc="w", mec="0.15"),
+          S._handle(plt, color="#C00000", ls=":", lw=1.6), S._handle(plt, color="k", ls="-.")]
+    fig.suptitle("Estimated Stochastic Accelerations in the Arc RTN Frames", fontsize=10.5 * fs)
+    S._legend_below(fig, hs, ["Smoothed Estimate (10-s Batch)", r"Candle Body: Smoothed $\pm1\sigma$", r"Wick: $\pm3\sigma$",
+                              r"Filtered Estimate $\pm1\sigma$", r"A Priori $\pm1\sigma$", "Impulsive Maneuver"], fs,
+                    bottom=0.08)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
 
 def fig_od_uncertainty(fits, path):
-    """Formal 1-sigma position uncertainty (site ENU) of the reconstructed arcs, with the data epochs."""
+    """Formal 1-sigma position uncertainty (arc RTN frame) of the reconstructed arcs, with the data epochs."""
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    comp = [("East", "#0072B2", "-"), ("North", "#009E73", "--"), ("Up", "#D55E00", "-.")]
+    comp = list(zip(COMP_NAMES, ("#0072B2", "#009E73", "#D55E00"), ("-", "--", "-.")))
     fig, axs = plt.subplots(1, len(fits), figsize=(13.4, 3.9), squeeze=False)
     for ax, F in zip(axs[0], fits):
         site = S.Site(float(F["lat"]), float(F["lon"]))
@@ -1466,53 +1598,53 @@ def fig_od_uncertainty(fits, path):
         ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
     axs[0, 0].set_ylabel(r"Formal $1\sigma$ Position [mm]", fontsize=9.5 * fs)
     hs = [S._handle(plt, color=c, ls=ls, lw=1.6) for _, c, ls in comp] + [S._handle(plt, ls="", marker="|", color="k", ms=9)]
-    S._legend_below(fig, hs, ["East", "North", "Up", "Data Epochs"], fs, bottom=0.16)
+    S._legend_below(fig, hs, [*COMP_NAMES, "Data Epochs"], fs, bottom=0.16)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
 
 def fig_od_ch_spectrum(fits, path):
     """
-    CH spectrum by degree m (Kaula-plot analogue): RMS over orders n and A/B of the a-priori coefficients
-    (signal), of their prior sigma, of their posterior sigma, and of the estimated change, one panel per fit.
+    CH gravity RMS power by degree m (cf. French 2022, Figs. 4.25-4.26), all fits in one panel: RMS over orders n
+    and A/B of the a-priori coefficients (solid, markers), of the prior sigma (dotted) and of the posterior sigma
+    (dashed); below, the posterior-to-prior ratio.
     """
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    n = len(fits)
-    fig, axs = plt.subplots(2, n, figsize=(13.4, 6.2), squeeze=False, sharey="row", sharex=True,
-                            gridspec_kw=dict(height_ratios=[2.2, 1.0], hspace=0.08))
-    for ax, rx, F in zip(axs[0], axs[1], fits):
+    cols = ["#0072B2", "#E69F00", "#009E73", "#CC79A7"]
+    mk = ["o", "s", "^", "D"]
+    fig, (ax, rx) = plt.subplots(2, 1, figsize=(10.4, 7.4), sharex=True, gridspec_kw=dict(height_ratios=[2.3, 1.0], hspace=0.07))
+    for j, F in enumerate(fits):
         Q, nl, keep = F["Q"], int(F["nl"]), F["ch_keep"]
         m_all = np.repeat(F["ch_m"], 2)[keep]
-        Pz = F["C"][nl:, nl:]
         s_ap = np.sqrt(np.einsum("ik,kl,il->i", Q, F["Pm"], Q))
-        s_po = np.sqrt(np.einsum("ik,kl,il->i", Q, Pz, Q))
-        dc = Q @ (F["p"][nl:] - F["zm"])
+        s_po = np.sqrt(np.einsum("ik,kl,il->i", Q, F["C"][nl:, nl:], Q))
         ms = np.unique(m_all)
         rms = lambda v: np.array([np.sqrt(np.mean(v[m_all == m] ** 2)) for m in ms])  # noqa: E731
-        ax.semilogy(ms, rms(F["c_nom"]), "k-o", ms=4, lw=1.4, label="A-priori coefficients (signal)")
-        ax.semilogy(ms, rms(s_ap), color="0.5", ls="--", lw=1.4, label=r"Prior $\sigma$")
-        ax.semilogy(ms, rms(s_po), color=S.CH_VIOLET, lw=2.0, label=r"Posterior $\sigma$")
-        ax.semilogy(ms, rms(dc), color="#E69F00", ls="", marker="D", ms=4, label="Estimated change")
-        S._grid(ax)
-        ax.set_title(_fit_label(F), fontsize=9 * fs)
-        rx.plot(ms, rms(s_po) / rms(s_ap), color=S.CH_VIOLET, marker="o", ms=4, lw=1.6)
-        rx.axhline(1.0, color="0.5", ls="--", lw=1.0)
-        S._grid(rx)
-        rx.set_xlabel("CH Degree $m$", fontsize=9.5 * fs)
-    axs[1, 0].set_ylabel(r"$\sigma_{\rm post}/\sigma_{\rm prior}$", fontsize=9.5 * fs)
-    axs[0, 0].set_ylabel(r"RMS over $n$, $A/B$ [m$^2$/s$^2$]", fontsize=9.5 * fs)
-    hs, ls = axs[0, 0].get_legend_handles_labels()
-    S._legend_below(fig, hs, ls, fs, bottom=0.13, tight=False)
+        lab = _fit_label(F)
+        ax.semilogy(ms, rms(F["c_nom"]), "-", marker=mk[j], color=cols[j], ms=5, lw=1.6, label=lab)
+        ax.semilogy(ms, rms(s_ap), ":", color=cols[j], lw=1.4)
+        ax.semilogy(ms, rms(s_po), "--", color=cols[j], lw=1.6)
+        rx.plot(ms, rms(s_po) / rms(s_ap), "-", marker=mk[j], color=cols[j], ms=4, lw=1.4)
+    rx.axhline(1.0, color="0.4", lw=0.9)
+    S._grid(ax)
+    S._grid(rx)
+    ax.set_ylabel(r"RMS over $n$, $A/B$ [m$^2$/s$^2$]", fontsize=10 * fs)
+    ax.set_title("CH Gravity RMS Power", fontsize=10.5 * fs)
+    rx.set_ylabel(r"$\sigma_{\rm post}/\sigma_{\rm prior}$", fontsize=10 * fs)
+    rx.set_xlabel("CH Degree $m$", fontsize=10 * fs)
+    hs, ls = ax.get_legend_handles_labels()
+    hs += [S._handle(plt, color="0.3", lw=1.6), S._handle(plt, color="0.3", ls=":", lw=1.4), S._handle(plt, color="0.3", ls="--", lw=1.6)]
+    ls += ["A-priori coefficients", r"Prior $\sigma$", r"Posterior $\sigma$"]
+    S._legend_below(fig, hs, ls, fs, ncol=4, bottom=0.17, tight=False)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
-
 
 def fig_od_vs_bsp(fits, path):
     """
     Estimated trajectory vs the independent LIDAR-derived trajectory SPK (JAXA LIDAR team), where it covers
-    the arc: differences (estimate - LIDAR SPK) in the site ENU frame vs time, and the SfM data - LIDAR SPK.
+    the arc: differences (estimate - LIDAR SPK) in the arc RTN frame vs time, and the SfM data - LIDAR SPK.
     """
     import ryugu_sci_ejecta_srif as S
     import spiceypy as sp
@@ -1546,7 +1678,7 @@ def fig_od_vs_bsp(fits, path):
     if not rows:
         return
     plt, G, fs = S._style()
-    comp = [("East", "o", "#0072B2"), ("North", "s", "#009E73"), ("Up", "^", "#D55E00")]
+    comp = list(zip(COMP_NAMES, ("o", "s", "^"), ("#0072B2", "#009E73", "#D55E00")))
     fig, axs = plt.subplots(len(rows), 3, figsize=(13.4, 3.0 * len(rows) + 1.1), squeeze=False)
     for r, (F, tt, d_est, d_dat) in enumerate(rows):
         for k, (c, mk, col) in enumerate(comp):
@@ -1569,30 +1701,21 @@ def fig_od_vs_bsp(fits, path):
     for F, tt, d_est, _ in rows:
         A = np.column_stack([np.ones_like(tt), tt, tt ** 2])
         cq = np.linalg.lstsq(A, d_est, rcond=None)[0]
-        print(f"  {F['name']} vs LIDAR SPK: offset ENU {np.round(d_est.mean(0), 2)} m, drift {np.round(1e3 * cq[1], 2)} mm/s, "
+        print(f"  {F['name']} vs LIDAR SPK: offset RTN {np.round(d_est.mean(0), 2)} m, drift {np.round(1e3 * cq[1], 2)} mm/s, "
               f"acceleration difference {np.round(2e5 * cq[2], 2)} e-5 m/s^2")
 
 
 def _dense_track(F, site, n=400):
-    """Estimated trajectory of a fit, sampled densely (body frame): CH dynamics + the impulse."""
-    E, nl, ni, p = F["E"], int(F["nl"]), int(F["ni"]), F["p"]
-    t, X = F["t"] - F["t"][0], F["X"]
-    site.r0 = X[0].copy()
-    td = np.linspace(0.0, t[-1], n)
-    b = F["b"]
-    if len(b) > 1:
-        Pd, _, M = _stoch_map(site, p[:6], p[nl:], td, b, E)
-        Pd = Pd + M @ p[6 + ni:nl]
-    else:
-        Pd, _ = site.propagate(np.r_[p[:6], np.zeros(3)], p[nl:], td, partials=False)
-    if ni:
-        Pd = Pd + np.clip(td - float(F["ti"]), 0, None)[:, None] * (E @ p[6:9])
-    return td, Pd
+    """Estimated trajectory of a fit, sampled densely (body frame): CH dynamics, stochastic accelerations, maneuver."""
+    nl, p = int(F["nl"]), F["p"]
+    site.r0, site.axes = F["X"][0].copy(), F["E"]
+    td = np.linspace(0.0, F["t"][-1] - F["t"][0], n)
+    return td, _propagate_od(site, p[:nl], p[nl:], td, F["b"], int(F["ni"]), _t_imp(F))[0]
 
 
 def fig_od_trajectories(fits, path):
     """
-    One row per arc (CH fit of the arc alone), site ENU frame.  Left: top view (E, N).  Middle: height
+    One row per arc (CH fit of the arc alone).  Left: top view (site E, N).  Middle: height
     U vs time, with the shape-model surface under the track.  Right: departure from uniform motion
     (positions minus their best straight line), data +-1 sigma and the estimated trajectory: the
     gravity (+ rotating-frame) curvature and the impulse kink the fit resolves.
@@ -1601,16 +1724,17 @@ def fig_od_trajectories(fits, path):
 
     plt, G, fs = S._style()
     fits = [F for F in fits if F["case"] == "arc alone"]
-    comp = [("E", "o", "#0072B2"), ("N", "s", "#009E73"), ("U", "^", "#D55E00")]
+    comp = [("R", "o", "#0072B2"), ("T", "s", "#009E73"), ("N", "^", "#D55E00")]
     fig = plt.figure(figsize=(13.4, 3.6 * len(fits) + 1.2))
     gs = fig.add_gridspec(len(fits), 3, width_ratios=[1.0, 1.35, 1.6], wspace=0.3, hspace=0.45)
     for r, F in enumerate(fits):
         site = S.Site(float(F["lat"]), float(F["lon"]))
-        E, O, p = F["E"], F["O"], F["p"]
+        E, O, p = F["Eg"], F["O"], F["p"]  # geometry panels: site ENU
         t, X = F["t"] - F["t"][0], F["X"]
         td, Pd = _dense_track(F, site)
-        ti = float(F["ti"])
+        ti = _t_imp(F)
         q, qd = (X - O) @ E, (Pd - O) @ E
+        qa, qda = (X - O) @ F["E"], (Pd - O) @ F["E"]  # departure panel: arc RTN
         u = Pd / np.linalg.norm(Pd, axis=1)[:, None]  # surface under the track (radial)
         surf = np.array([site.body.surface_hit(3 * site.body.RB * ui, -ui)[0] for ui in u[::10]])
         qs = (surf - O) @ E
@@ -1642,8 +1766,8 @@ def fig_od_trajectories(fits, path):
         # departure from uniform motion
         cx = fig.add_subplot(gs[r, 2])
         A = np.column_stack([np.ones_like(t), t])
-        lin = np.linalg.lstsq(A, q, rcond=None)[0]
-        dq, dqd = 1e3 * (q - A @ lin), 1e3 * (qd - np.column_stack([np.ones_like(td), td]) @ lin)
+        lin = np.linalg.lstsq(A, qa, rcond=None)[0]
+        dq, dqd = 1e3 * (qa - A @ lin), 1e3 * (qda - np.column_stack([np.ones_like(td), td]) @ lin)
         for k, (c, mk, col) in enumerate(comp):
             cx.plot(td, dqd[:, k], color=col, lw=1.4, zorder=2)
             cx.errorbar(t, dq[:, k], yerr=sg[:, k], fmt=mk, color=col, ms=5, mec="k", mew=0.4, elinewidth=0.8,
@@ -1660,7 +1784,7 @@ def fig_od_trajectories(fits, path):
           S._handle(plt, color="0.3", ls="--")]
     hs += [S._handle(plt, color=col, marker=mk, mec="k", mew=0.4, ms=5) for _, mk, col in comp]
     S._legend_below(fig, hs, ["SfM Positions (Spacecraft Origin)", "Epoch", "Estimated Trajectory (CH)",
-                              "Shape-Model Surface Under the Track", "Impulse Epoch", "East", "North", "Up"],
+                              "Shape-Model Surface Under the Track", "Impulse Epoch", *COMP_NAMES],
                     fs, ncol=4, bottom=0.1, tight=False)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
@@ -1730,7 +1854,7 @@ def fig_od_shape(fits, path):
     # local views
     for r, (F, st, Pd) in enumerate(zip(fits, sites, tracks)):
         col = ARC_COLORS.get(str(F["name"]), "k")
-        E, O = F["E"], F["O"]
+        E, O = F["Eg"], F["O"]
         q, qd = (F["X"] - O) @ E, (Pd - O) @ E
         u = Pd / np.linalg.norm(Pd, axis=1)[:, None]
         zg = min(((body.surface_hit(3 * body.RB * ui, -ui)[0] - O) @ E)[2] for ui in u[[0, -1]])
@@ -1792,8 +1916,11 @@ def fig_od_shape(fits, path):
 SH_DEGREES = (2, 4, 6, 8, 10, 12, 16, 20, 25, 30, 40)
 
 
-def _fly_field(acc, r0, v0, ts):
-    """Rotating-frame trajectory at ts (s from the epoch) in a given gravity field acc(P) -> (N, 3)."""
+def _fly_field(acc, r0, v0, ts, t_imp=None, dv=None):
+    """
+    Rotating-frame trajectory at ts (sorted, s from the epoch) in a given gravity field acc(P) -> (N, 3).  With an
+    impulsive maneuver dv (body frame) at t_imp, the integration stops there, the velocity jumps, and it restarts.
+    """
     from scipy.integrate import solve_ivp
 
     import ryugu_sci_ejecta_CH as R
@@ -1801,31 +1928,245 @@ def _fly_field(acc, r0, v0, ts):
     def rhs(t, y):
         return np.r_[y[3:], R.rot_frame_acc(acc(y[None, :3])[0], y[:3], y[3:])]
 
-    sol = solve_ivp(rhs, (0.0, ts[-1]), np.r_[r0, v0], method="DOP853", rtol=1e-11, atol=1e-10, t_eval=ts)
-    return sol.y[:3].T
+    ts = np.asarray(ts, float)
+    kw = dict(method="DOP853", rtol=1e-11, atol=1e-10)
+    if t_imp is None or dv is None or not 0.0 < t_imp < ts[-1]:
+        return solve_ivp(rhs, (0.0, ts[-1]), np.r_[r0, v0], t_eval=ts, **kw).y[:3].T
+    m = ts <= t_imp
+    tev = np.unique(np.r_[ts[m], t_imp])
+    s1 = solve_ivp(rhs, (0.0, t_imp), np.r_[r0, v0], t_eval=tev, **kw)
+    y = s1.y[:, -1].copy()
+    y[3:] += dv
+    out = np.empty((len(ts), 3))
+    out[m] = s1.y[:3, np.searchsorted(tev, ts[m])].T
+    out[~m] = solve_ivp(rhs, (t_imp, ts[-1]), y, t_eval=ts[~m], **kw).y[:3].T
+    return out
 
 
-def _fixed_field_fit(acc, F, A0, t_imp, iters=3):
+def _fixed_field_fit(acc, F, A0, t_imp, iters=3, td=None):
     """
-    Weighted least squares of the epoch state (and an impulse at t_imp) of one arc in a FIXED gravity field, with
-    the arc's final data weights: what the real positions say about that field.  A0: partials of the ENU
-    positions w.r.t. [r0 (3), v0 (3)] (they hardly depend on the field over 80 s).  Returns ENU RMS, chi2/N.
+    Weighted least squares of the epoch state (and an impulsive maneuver at t_imp, in the dynamics) of one arc in a
+    FIXED gravity field, with the arc's final data weights: what the real positions say about that field.
+    A0: partials of the RTN positions w.r.t. [r0 (3), v0 (3) (body frame), dv (RTN 3) with a maneuver] (they hardly
+    depend on the field over 80 s).  Returns RTN RMS, chi2/N (and the reconstruction at td, arc RTN).
     """
     E, O, w, X = F["E"], F["O"], F["sig"], F["X"]
     tt = F["t"] - F["t"][0]
-    lag = np.clip(tt - t_imp, 0, None) if t_imp is not None else None
-    A = np.concatenate([A0] + ([lag[:, None, None] * np.eye(3)[None]] if lag is not None else []), axis=2)
-    x = np.r_[X[0], E @ F["p"][3:6], np.zeros(3 if lag is not None else 0)]  # body r0, v0, ENU dv
+    imp = t_imp is not None
+    x = np.r_[X[0], E @ F["p"][3:6], np.zeros(3 if imp else 0)]  # body r0, v0, RTN dv
+
+    def fly(ts):
+        return _fly_field(acc, x[:3], x[3:6], ts, t_imp, E @ x[6:9] if imp else None)
+
+    Aw = (A0 / w[None, :, None]).reshape(-1, A0.shape[2])
     for _ in range(iters):
-        P = _fly_field(acc, x[:3], x[3:6], tt)
-        y = (P - O) @ E + (lag[:, None] * x[6:9] if lag is not None else 0.0)
-        r = (X - O) @ E - y
-        Aw = (A / w[None, :, None]).reshape(-1, A.shape[2])
-        d = np.linalg.lstsq(Aw, (r / w).ravel(), rcond=None)[0]
-        x = x + np.r_[d[:3] @ np.eye(3), d[3:6] @ np.eye(3), d[6:]]
-    P = _fly_field(acc, x[:3], x[3:6], tt)
-    r = (X - O) @ E - ((P - O) @ E + (lag[:, None] * x[6:9] if lag is not None else 0.0))
-    return np.sqrt((r ** 2).mean(0)), float(((r / w) ** 2).sum() / r.size)
+        r = (X - O) @ E - (fly(tt) - O) @ E
+        x = x + np.linalg.lstsq(Aw, (r / w).ravel(), rcond=None)[0]
+    r = (X - O) @ E - (fly(tt) - O) @ E
+    out = (np.sqrt((r ** 2).mean(0)), float(((r / w) ** 2).sum() / r.size))
+    return out if td is None else out + ((fly(td) - O) @ E,)
+
+
+CH_TRUNC = (2, 4, 6, 8, 10, 12)  # CH truncations (M = N) for the prediction-error-vs-degree analysis
+MAP_L = 16  # SH degree of the surface acceleration maps (as in French 2022, Fig. 4.20)
+
+
+def _ch_truncated(site, K, P, g):
+    """CH field truncated at (K, K), least-squares fitted to the reference accelerations g at points P."""
+    import ryugu_sci_ejecta_srif as S
+
+    ch = S.CHField(site.ch.base, site.ch.axes, site.ch.radius, site.ch.height, S.CH_ALPHA, (K, K))
+    A = ch.eval(P)[1].transpose(1, 0, 2).reshape(-1, ch.K)
+    sc = np.linalg.norm(A, axis=0)
+    c = np.linalg.lstsq(A / sc, g.T.ravel(), rcond=1e-13)[0] / sc
+    return lambda X: np.einsum("nik,k->ni", ch.eval(X)[1], c)
+
+
+def _surface_hits(body, org, d, chunk=400):
+    """First intersection of rays (org, d) with the shape; NaN where missed.  Chunked: trimesh's non-embree ray
+    query holds every candidate triangle of every ray at once, which exhausted memory for a global grid."""
+    P = np.full_like(org, np.nan)
+    for i in range(0, len(org), chunk):
+        hit, iray, _ = body.tm.ray.intersects_location(org[i:i + chunk], d[i:i + chunk], multiple_hits=False)
+        P[i + iray] = hit
+    return P
+
+
+def _local_maps(body, sh, site, half=60.0, step=2.5, lift=1.0):
+    """Acceleration-magnitude error [%] of SH (degree MAP_L) and of the a-priori CH, 1 m above the terrain
+    within +-half of the site (site ENU), against the constant-density polyhedron."""
+    e = np.arange(-half, half + 1e-9, step)
+    Ge, Gn = np.meshgrid(e, e)
+    E, O = site.enu.E, site.enu.O
+    org = O + np.column_stack([Ge.ravel(), Gn.ravel(), np.full(Ge.size, 200.0)]) @ E.T
+    P = _surface_hits(body, org, np.tile(-E[:, 2], (len(org), 1))) + lift * E[:, 2]
+    ok = np.isfinite(P).all(1)
+    a_p = np.full((Ge.size, 3), np.nan)
+    a_p[ok] = body.acc(P[ok])
+    a_s = np.full_like(a_p, np.nan)
+    a_s[ok] = sh.acc(P[ok], MAP_L)
+    a_c = np.full_like(a_p, np.nan)
+    a_c[ok] = np.einsum("nik,k->ni", site.ch.eval(P[ok])[1], site.c_nom)
+    n_p = np.linalg.norm(a_p, axis=1)
+    err = lambda a: (100 * (np.linalg.norm(a, axis=1) - n_p) / n_p).reshape(Ge.shape)  # noqa: E731
+    return dict(e=e, sh=err(a_s), ch=err(a_c))
+
+
+def _global_map(body, sh, step=2.0, lift=1.0):
+    """Acceleration-magnitude error [%] of SH (degree MAP_L) 1 m above the surface, lat/lon grid."""
+    lat, lon = np.arange(-88.0, 88.1, step), np.arange(0.0, 360.0, step)
+    LA, LO = np.meshgrid(np.radians(lat), np.radians(lon), indexing="ij")
+    u = np.column_stack([(np.cos(LA) * np.cos(LO)).ravel(), (np.cos(LA) * np.sin(LO)).ravel(), np.sin(LA).ravel()])
+    P = _surface_hits(body, 3 * body.RB * u, -u) + lift * u
+    ok = np.isfinite(P).all(1)
+    a_p, a_s = np.full_like(u, np.nan), np.full_like(u, np.nan)
+    a_p[ok], a_s[ok] = body.acc(P[ok]), sh.acc(P[ok], MAP_L)
+    n_p = np.linalg.norm(a_p, axis=1)
+    return lat, lon, (100 * (np.linalg.norm(a_s, axis=1) - n_p) / n_p).reshape(LA.shape)
+
+
+def fig_surface_maps(body, sh, out, path):
+    """French-style acceleration-error maps: global SH near the surface, and SH vs CH around each arc site."""
+    import ryugu_sci_ejecta_CH as R
+    import ryugu_sci_ejecta_srif as S
+
+    plt, G, fs = S._style()
+    lat, lon, err = R.cached("lowalt_global_map", [MAP_L, 2.0, 1.0], lambda: _global_map(body, sh))
+    n = len(out)
+    fig = plt.figure(figsize=(13.4, 4.6 + 4.0 * 2))
+    gs = fig.add_gridspec(3, n, height_ratios=[1.25, 1.0, 1.0], hspace=0.42, wspace=0.18)
+    ax = fig.add_subplot(gs[0, :])
+    im = ax.pcolormesh(lon, lat, np.clip(err, -100, 100), cmap="seismic", vmin=-100, vmax=100, shading="nearest")
+    for o in out:
+        la, lo = [float(v) for v in (o["F"]["lat"], o["F"]["lon"])]
+        ax.plot(lo % 360, la, "k*", ms=13, mec="w", mew=0.8)
+        ax.annotate(o["name"].replace("_", " "), (lo % 360, la), xytext=(6, 6), textcoords="offset points",
+                    fontsize=8.5 * fs, color="k", bbox=dict(fc="white", ec="0.6", lw=0.5, alpha=0.85, pad=1.5))
+    ax.set_xlim(0, 360)
+    ax.set_ylim(-90, 90)
+    ax.set_xlabel(r"Longitude [$^\circ$]", fontsize=10 * fs)
+    ax.set_ylabel(r"Latitude [$^\circ$]", fontsize=10 * fs)
+    ax.set_title(f"Acceleration Error 1 m Above the Surface: Ryugu Exterior Harmonics {MAP_L}x{MAP_L} "
+                 f"(median $|\\epsilon|$ = {np.nanmedian(np.abs(err)):.0f}%)", fontsize=10.5 * fs)
+    cb = fig.colorbar(im, ax=ax, pad=0.01, fraction=0.03)
+    cb.set_label("Acceleration Error [%]", fontsize=9.5 * fs)
+    bxs = []
+    for c, o in enumerate(out):
+        m = o["maps"]
+        for r, (key, lab) in enumerate((("sh", f"SH {MAP_L}x{MAP_L}"), ("ch", "CH (12,12) a priori"))):
+            bx = fig.add_subplot(gs[1 + r, c])
+            bxs.append(bx)
+            im2 = bx.pcolormesh(m["e"], m["e"], np.clip(m[key], -10, 10), cmap="seismic", vmin=-10, vmax=10, shading="nearest")
+            bx.plot(0, 0, "k+", ms=10, mew=1.2)
+            bx.set_aspect("equal")
+            bx.set_title(f"{o['name'].replace('_', ' ')}: {lab}\nmedian $|\\epsilon|$ = {np.nanmedian(np.abs(m[key])):.2f}%",
+                         fontsize=9.5 * fs)
+            if r == 1:
+                bx.set_xlabel("East [m]", fontsize=9.5 * fs)
+            if c == 0:
+                bx.set_ylabel("North [m]", fontsize=9.5 * fs)
+    cb2 = fig.colorbar(im2, ax=bxs, pad=0.015, fraction=0.025)
+    cb2.set_label("Acceleration Error [%]", fontsize=9.5 * fs)
+    S._save(G, plt, fig, path)
+    print(f"  figure {path.relative_to(PROJECT_DIR)}")
+
+
+def fig_degree_errors(out, path):
+    """French-style prediction error vs degree: largest position error over each arc for SH (exterior, degree L)
+    and CH (truncated at (K, K)), the estimated epoch state propagated in each model vs the polyhedron."""
+    import ryugu_sci_ejecta_srif as S
+
+    plt, G, fs = S._style()
+    fig, axs = plt.subplots(1, len(out), figsize=(13.4, 4.4), squeeze=False)
+    for ax, o in zip(axs[0], out):
+        ax.axhspan(1e3 * o["w"].min(), 1e3 * o["w"].max(), color="0.88", zorder=0, label="Data weights")
+        ax.semilogy(SH_DEGREES, 1e3 * np.maximum(o["dr_sh"], 1e-7), "-o", color="#B2182B", ms=5, lw=1.6, label="Exterior SH")
+        ks = sorted(o["dr_trunc"])
+        ax.semilogy(ks, [1e3 * max(o["dr_trunc"][k], 1e-7) for k in ks], "-s", color=S.CH_VIOLET, ms=5, lw=1.8,
+                    label="CH (M = N = degree)")
+        S._grid(ax)
+        ax.set_xlabel("Degree", fontsize=10 * fs)
+        ax.set_title(f"{o['name'].replace('_', ' ')} ($r/R_B$ {o['rr'][0]:.2f}-{o['rr'][1]:.2f})", fontsize=10 * fs)
+    axs[0, 0].set_ylabel("Arc Position Prediction Error [mm]", fontsize=10 * fs)
+    hs, ls = axs[0, 0].get_legend_handles_labels()
+    S._legend_below(fig, hs, ls, fs, bottom=0.18)
+    S._save(G, plt, fig, path)
+    print(f"  figure {path.relative_to(PROJECT_DIR)}")
+
+
+def fig_recon_comparison(out, path):
+    """
+    French-style trajectory comparison (cf. Fig. 4.30): reconstructions of each arc in fixed fields minus the CH
+    estimate, arc RTN frame, inside the CH formal 1/2/3-sigma envelopes; grey: high-process-noise batches; dash-dot:
+    impulsive maneuver.  For the MASCOT coast also the LIDAR-derived trajectory of the archive.
+    """
+    import ryugu_sci_ejecta_srif as S
+    import spiceypy as sp
+
+    plt, G, fs = S._style()
+    comp = COMP_NAMES
+    cols = {"Constant-density polyhedron": "#E69F00", "SH 8": "#B2182B", "LIDAR-derived trajectory": "#0072B2"}
+    # (the LIDAR curve: offset and linear drift removed)
+    fig, axs = plt.subplots(len(out), 3, figsize=(13.4, 3.1 * len(out) + 1.2), squeeze=False)
+    for r, o in enumerate(out):
+        F, td, sd = o["F"], o["td"], 1e3 * o["s_ch"]
+        curves = {k: 1e3 * v for k, v in o["recon"].items()}
+        if o["name"] == "mascot_coast":  # independent reconstruction where it exists
+            kd = DATA_DIR / "kernels"
+            sp.kclear()
+            for f in ("naif0012.tls", "ryugu_v10.tpc", "hyb2_v17.tf", "hyb2_ryugu_v01.tf", "hyb2_de430.bsp",
+                      "2162173_ryugu_v02.bsp", "lidar_derived_trj_20191114_no6dofc_v03.bsp"):
+                sp.furnsh(str(kd / f))
+            B = []
+            for u in td:
+                try:
+                    B.append(np.array(sp.spkpos("HAYABUSA2", F["t"][0] + u, "RYUGU_FIXED", "NONE", "RYUGU")[0]) * 1e3)
+                except Exception:  # noqa: BLE001
+                    B.append(np.full(3, np.nan))
+            site = S.Site(float(F["lat"]), float(F["lon"]))
+            q_ch, _ = _dense_partials(F, site, td)
+            dl = (np.array(B) - F["O"]) @ F["E"] - q_ch
+            ok = np.isfinite(dl).all(1)
+            for k in range(3):  # datum offset and frame drift removed (they are m and cm/s, see fig_od_vs_bsp)
+                dl[ok, k] -= np.polyval(np.polyfit(td[ok], dl[ok, k], 1), td[ok])
+            curves["LIDAR-derived trajectory"] = 1e3 * dl
+        b, high = F["b"], np.asarray(F["high"], bool)
+        for k in range(3):
+            ax = axs[r, k]
+            for f_, col in ((3, "#F8C8C8"), (2, "#FCE8A8"), (1, "#B8DCA0")):
+                ax.fill_between(td, -f_ * sd[:, k], f_ * sd[:, k], color=col, lw=0, zorder=0)
+            ax.plot(td, 3 * sd[:, k], color="#D62728", ls="--", lw=0.8)
+            ax.plot(td, -3 * sd[:, k], color="#D62728", ls="--", lw=0.8)
+            for j in np.flatnonzero(high):
+                ax.axvspan(b[j], b[j + 1], color="0.55", alpha=0.35, lw=0, zorder=1)
+            if _t_imp(F) is not None:
+                ax.axvline(_t_imp(F), color="k", ls="-.", lw=1.0)
+            for lab, v in curves.items():
+                ax.plot(td, v[:, k], color=cols[lab], lw=1.8, ls="--" if lab.startswith("LIDAR") else "-", label=lab)
+            ax.axhline(0, color="0.3", lw=0.6)
+            lim = 1.15 * max(np.nanmax(np.abs(np.vstack([v[:, k] for v in curves.values()]))), 3 * sd[:, k].max())
+            ax.set_ylim(-lim, lim)
+            S._grid(ax)
+            ax.set_title(f"$\\Delta${comp[k]}" + (f" — {o['name'].replace('_', ' ')}" if k == 0 else ""), fontsize=9.5 * fs,
+                         loc="left")
+            if k == 0:
+                ax.set_ylabel("Difference [mm]", fontsize=9.5 * fs)
+            if r == len(out) - 1:
+                ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
+    hs = [S._handle(plt, color=c, lw=1.8, ls="--" if k.startswith("LIDAR") else "-") for k, c in cols.items()]
+    hs += [S._handle(plt, color=c, lw=8) for c in ("#B8DCA0", "#FCE8A8", "#F8C8C8")]
+    labs = ["Constant-density polyhedron", "SH 8", "LIDAR-derived (offset, drift removed)", r"CH $1\sigma$", r"$2\sigma$",
+            r"$3\sigma$"]
+    if any(np.asarray(o["F"]["high"], bool).any() for o in out):
+        hs.append(S._handle(plt, color="0.55", lw=8, alpha=0.5))
+        labs.append("High process noise")
+    hs.append(S._handle(plt, color="k", ls="-."))
+    labs.append("Impulsive maneuver")
+    fig.suptitle("Relative to the CH Reconstruction, Arc RTN Frames", fontsize=10.5 * fs, y=0.995)
+    S._legend_below(fig, hs, labs, fs, ncol=4, bottom=0.11, tight=False)
+    fig.subplots_adjust(top=0.94, hspace=0.38)
+    S._save(G, plt, fig, path)
+    print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
 
 def chsh(event=None):
@@ -1869,17 +2210,35 @@ def chsh(event=None):
                            for L in SH_DEGREES])
         dr_ch, dr_sh = drt_ch.max(), drt_sh.max(axis=1)
         Lbest = SH_DEGREES[int(np.argmin(dr_sh))]
-        # (3) the data in fixed fields: epoch-state partials by central differences in the polyhedron field
-        A0 = np.zeros((len(tt), 3, 6))
+        # (3) the data in fixed fields: partials by central differences in the polyhedron field (epoch state;
+        # maneuver dv in the dynamics at the CH-estimated epoch, or mid-gap for TD2, where the CH fit has process noise)
+        gaps = np.flatnonzero(np.diff(tt) > ARC_GAP_MAX)
+        t_imp = _t_imp(F) if _t_imp(F) is not None else (0.5 * (tt[gaps[0]] + tt[gaps[0] + 1]) if len(gaps) else None)
+        A0 = np.zeros((len(tt), 3, 6 + (3 if t_imp is not None else 0)))
         for j, (dvec, h) in enumerate([(np.eye(6)[k], 1e-3 if k < 3 else 1e-6) for k in range(6)]):
             Pp = _fly_field(body.acc, r0 + h * dvec[:3], v0 + h * dvec[3:], tt)
             Pm = _fly_field(body.acc, r0 - h * dvec[:3], v0 - h * dvec[3:], tt)
             A0[:, :, j] = ((Pp - Pm) / (2 * h)) @ F["E"]
-        gaps = np.flatnonzero(np.diff(tt) > ARC_GAP_MAX)
-        t_imp = float(F["ti"]) if np.isfinite(float(F["ti"])) else (0.5 * (tt[gaps[0]] + tt[gaps[0] + 1]) if len(gaps) else None)
+        for k in range(3 if t_imp is not None else 0):
+            Pp = _fly_field(body.acc, r0, v0, tt, t_imp, 1e-4 * F["E"][:, k])
+            Pm = _fly_field(body.acc, r0, v0, tt, t_imp, -1e-4 * F["E"][:, k])
+            A0[:, :, 6 + k] = ((Pp - Pm) / 2e-4) @ F["E"]
         models = [("Polyhedron", body.acc), ("CH a priori", ch_acc)] + \
                  [(f"SH {L}", lambda P, L=L: sh.acc(P, L)) for L in sorted({4, 8, 16, Lbest})]
         fitres = {lab: _fixed_field_fit(fn, F, A0, t_imp) for lab, fn in models}
+        # reconstructions of the arc in fixed fields (French-style comparison with the CH estimate)
+        q_ch, Hd = _dense_partials(F, site, td)
+        s_ch = np.sqrt(np.einsum("nik,kl,nil->ni", Hd, F["C"], Hd))
+        recon = {lab: _fixed_field_fit(fn, F, A0, t_imp, td=td)[2] - q_ch
+                 for lab, fn in (("Constant-density polyhedron", body.acc), ("SH 8", lambda P: sh.acc(P, 8)))}
+        # CH truncated at (K, K): least-squares fits to the polyhedron at the prior's fit points
+        Pfit = np.vstack([S._vacuum(site, S.CH_FIT_PTS[0], S.CH_R, S.CH_H, 1), S._vacuum(site, S.CH_FIT_PTS[1], 80.0, 60.0, 2)])
+        gfit = body.acc(Pfit)
+        dr_trunc = {}
+        for K in CH_TRUNC:
+            fn = _ch_truncated(site, K, Pfit, gfit)
+            dr_trunc[K] = np.linalg.norm(_fly_field(fn, r0, v0, td) - Tp, axis=1).max()
+        print("  max position error, CH truncated at (K, K): " + ", ".join(f"{K}: {1e3 * v:.2f}" for K, v in dr_trunc.items()) + " mm")
         # model bias at the reference point against the fit's posterior covariance of g (Mahalanobis, in sigma)
         mid = F["mid"][None]
         Cg = F["Jg"] @ F["C"][int(F["nl"]):, int(F["nl"]):] @ F["Jg"].T
@@ -1891,17 +2250,22 @@ def chsh(event=None):
         b_sh = np.array([bias(F["E"].T @ cum_m[L]) for L in SH_DEGREES])
         out.append(dict(name=name, rr=(rr.min(), rr.max()), e_ch=e_ch, e_sh=e_sh, dr_ch=dr_ch, dr_sh=dr_sh, Lbest=Lbest,
                         w=F["sig"], fit=fitres, b_ch=b_ch, b_sh=b_sh, sg=np.sqrt(np.diag(Cg)), g=g_p, td=td,
-                        drt_ch=drt_ch, drt_sh=drt_sh))
-        print(f"\n{name}: r/R_B {rr.min():.3f}-{rr.max():.3f}; data weights E/N/U {np.round(1e3 * F['sig'], 2)} mm")
+                        drt_ch=drt_ch, drt_sh=drt_sh, recon=recon, s_ch=s_ch, dr_trunc=dr_trunc, F=F,
+                        maps=R.cached("lowalt_local_map", [name, float(F["lat"]), float(F["lon"]), MAP_L, 60.0, 2.5, 1.0],
+                                      lambda: _local_maps(body, sh, site))))
+        print(f"\n{name}: r/R_B {rr.min():.3f}-{rr.max():.3f}; data weights R/T/N {np.round(1e3 * F['sig'], 2)} mm")
         print(f"  acceleration error vs polyhedron (median over the arc): CH {100 * np.median(e_ch):.3f} %; SH "
               + ", ".join(f"{L}: {100 * np.median(e):.2f} %" for L, e in zip(SH_DEGREES, e_sh)))
         print(f"  max position error over the arc: CH {1e3 * dr_ch:.2f} mm; SH "
               + ", ".join(f"{L}: {1e3 * d:.1f}" for L, d in zip(SH_DEGREES, dr_sh)) + f" mm (best SH degree {Lbest})")
         for lab, (rms, chi) in fitres.items():
-            print(f"  data in the fixed field {lab:12s}: postfit RMS E/N/U {np.round(1e3 * rms, 2)} mm, chi2/N {chi:7.2f}")
+            print(f"  data in the fixed field {lab:12s}: postfit RMS R/T/N {np.round(1e3 * rms, 2)} mm, chi2/N {chi:7.2f}")
         print(f"  model bias of g at the reference point / posterior sigma (Mahalanobis): CH {b_ch:.2f}; SH "
               + ", ".join(f"{L}: {v:.2f}" for L, v in zip(SH_DEGREES, b_sh)))
     fig_ch_vs_sh(out, IMG_OUT / "ryugu_lowalt_ch_vs_sh.pdf")
+    fig_degree_errors(out, IMG_OUT / "ryugu_lowalt_degree_errors.pdf")
+    fig_recon_comparison(out, IMG_OUT / "ryugu_lowalt_recon_comparison.pdf")
+    fig_surface_maps(body, sh, out, IMG_OUT / "ryugu_lowalt_surface_maps.pdf")
     tex = [r"% generated by ryugu_lowalt_CH.py chsh", r"\begin{table}[t]", r"\centering\small",
            r"\caption{CH versus SH on the arcs.  Reference: the constant-density polyhedron.  Acceleration error: median "
            r"along the arc; position error: largest after propagating the estimated epoch state over the arc; data "
@@ -1977,14 +2341,115 @@ def fig_ch_vs_sh(out, path):
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
+def nuisance(event=None):
+    """
+    Nuisance-parameter and arc-length sensitivity of the arc fits (CH prior alone), for a reviewer's questions
+    "are 35-80-s arcs enough?" and "why 10-s white stochastic batches?":
+      (1) batch length 2-40 s at a constant power spectral density (sigma^2 dt fixed: the same velocity random
+          walk), one batch per arc (a constant acceleration, which over a short arc is degenerate with gravity),
+          first-order Gauss-Markov correlation times, and no stochastic accelerations;
+      (2) arc length: the fits repeated on the first 40-100 % of each arc (radial gravity g_R at the middle of the full arc).
+    Table tables/ryugu_lowalt_nuisance.tex, figure Images/ryugu_lowalt_arc_length.pdf.
+    """
+    import ryugu_sci_ejecta_srif as S
+
+    dt0, sg0 = ARC_STOCH[0], ARC_STOCH[1]
+    pretty = {"mascot_coast": "MASCOT Coast", "tdr1a_ascent": "TD1-R1-A Ascent", "td2_fall": "TD2 Descent"}
+    variants = [(f"white, {d:g}-s batches", (d, sg0 * math.sqrt(dt0 / d), 0.0)) for d in (2.0, 5.0, 10.0, 20.0, 40.0)]
+    variants += [(f"Gauss-Markov, tau = {tau:g} s", (dt0, sg0, tau)) for tau in (30.0, 300.0)]
+    variants += [(f"constant per arc, sigma = {sg:.0e}", (1e4, sg, 0.0)) for sg in (1e-7, 1e-6, 1e-5)]
+    variants += [("none", None)]
+    rows, curves = {}, {}
+    for name, a in ARCS.items():
+        if event and a["event"] != event:
+            continue
+        sp, t, X = arc_data(name)
+        site = S.Site(*[float(v[0]) for v in site_latlon(X[0])]) if a["site"] == "below" else (S.Site() if a["site"] is None else S.Site(*a["site"]))
+        site.axes = _rtn_axes(t, X)
+        nz, E = site.Q.shape[1], site.axes
+        ti = sp.str2et(a["impulse"]) - t[0] if a.get("impulse") else None
+        mid = X[np.argmin(np.abs(t - t.mean()))]
+        G0 = site.ch.eval(mid[None])[1][0]
+        Jg, g0 = (E.T @ G0 @ site.Q[:, :nz])[0], (E.T @ G0 @ site.c_nom)[0]  # radial gravity g_R
+
+        def fit(tk, Xk, stoch, tim):
+            site.r0 = Xk[0].copy()
+            F = srif(site, tk, Xk, np.zeros(nz), np.eye(nz), t_imp=tim, stoch=stoch)
+            nl = F["nl"]
+            Pz = F["C"][nl:, nl:]
+            return g0 + Jg @ F["p"][nl:], math.sqrt(Jg @ Pz @ Jg), nz - np.trace(Pz)
+
+        print(f"\n{name}: {len(t)} images over {t[-1] - t[0]:.1f} s; prior g_R {1e5 * g0:.2f} +- {1e5 * np.linalg.norm(Jg):.2f} e-5 m/s^2")
+        rows[name] = []
+        for lab, st in variants:
+            g, sg, dfs = fit(t, X, st, ti)
+            rows[name].append((lab, g, sg, dfs))
+            print(f"  {lab:34s} g_R {1e5 * g:7.2f} +- {1e5 * sg:.2f}  DFS {dfs:.2f}", flush=True)
+        tt = t - t[0]
+        cv = []
+        for fr in (0.4, 0.5, 0.6, 0.7, 0.8, 0.9, 1.0):
+            k = tt <= fr * tt[-1] + 1e-6
+            if k.sum() < 5 or (ti is not None and tt[k][-1] < ti + 5.0):
+                continue
+            g, sg, dfs = fit(t[k], X[k], ARC_STOCH, ti)
+            cv.append((tt[k][-1], k.sum(), g, sg, dfs))
+            print(f"  first {fr:4.0%}: {k.sum():2d} images over {tt[k][-1]:5.1f} s  g_R {1e5 * g:7.2f} +- {1e5 * sg:.2f}  DFS {dfs:.2f}", flush=True)
+        curves[name] = (np.array(cv), np.linalg.norm(Jg))
+    if event:
+        return
+    # table: one row per stochastic model, g_U and DFS per arc
+    names = list(rows)
+    tex = ["% generated by ryugu_lowalt_CH.py nuisance", r"\begin{tabular}{l" + "rr" * len(names) + "}", r"\hline\hline",
+           "Stochastic model & " + " & ".join(rf"\multicolumn{{2}}{{c}}{{{pretty.get(n, n)}}}" for n in names) + r" \\",
+           " & " + " & ".join(r"$g_R$ & DFS" for _ in names) + r" \\", r"\hline"]
+    for i, (lab, _st) in enumerate(variants):
+        import re
+        tl = re.sub(r"sigma = 1e-0(\d)", lambda m: rf"$\sigma = 10^{{-{m.group(1)}}}$ m/s$^2$", lab).replace("tau = ", r"$\tau$ = ")
+        tex.append(tl + " & " + " & ".join(
+            rf"${1e5 * rows[n][i][1]:.2f}\pm{1e5 * rows[n][i][2]:.2f}$ & {rows[n][i][3]:.2f}" for n in names) + r" \\")
+    tex += [r"\hline\hline", r"\end{tabular}"]
+    (TAB_DIR / "ryugu_lowalt_nuisance.tex").write_text("\n".join(tex) + "\n")
+    print(f"\n  table {(TAB_DIR / 'ryugu_lowalt_nuisance.tex').relative_to(PROJECT_DIR)}")
+    # figure: posterior sigma(g_U) versus arc length, with the prior and a T^-5/2 reference
+    plt, G, fs = S._style()
+    fig, ax = plt.subplots(figsize=(8.6, 5.0))
+    cols = ["#0072B2", "#D55E00", "#009E73"]
+    hs, ls = [], []
+    for (n, (cv, s0)), col in zip(curves.items(), cols):
+        lab = pretty.get(n, n)
+        ax.plot(cv[:, 0], 1e5 * cv[:, 3], "-o", color=col, lw=1.8, ms=6)
+        ax.axhline(1e5 * s0, color=col, ls=":", lw=1.3)
+        hs.append(S._handle(plt, color=col, marker="o", lw=1.8, ms=6))
+        ls.append(lab)
+    hs += [S._handle(plt, color="k", ls=":", lw=1.3)]
+    ls += ["A Priori $1\\sigma$"]
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    from matplotlib.ticker import FixedLocator, NullFormatter, ScalarFormatter
+    for axis, ticks in ((ax.xaxis, [10, 15, 20, 30, 40, 60, 80]), (ax.yaxis, [0.3, 0.5, 0.7, 1.0, 1.5, 2.0])):
+        axis.set_major_locator(FixedLocator(ticks))
+        axis.set_major_formatter(ScalarFormatter())
+        axis.set_minor_formatter(NullFormatter())
+    ax.set_xlim(12, 85)
+    ax.set_ylim(0.25, 2.0)
+    S._grid(ax)
+    ax.set_xlabel("Arc Length $T$ [s]", fontsize=10 * fs)
+    ax.set_ylabel(r"Formal $1\sigma$ of $g_R$ [$10^{-5}$ m/s$^2$]", fontsize=10 * fs)
+    ax.set_title("Radial Gravity Uncertainty Versus Arc Length", fontsize=11 * fs)
+    S._legend_below(fig, hs, ls, fs, bottom=0.2)
+    path = IMG_OUT / "ryugu_lowalt_arc_length.pdf"
+    S._save(G, plt, fig, path)
+    print(f"  figure {path.relative_to(PROJECT_DIR)}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("command", choices=("download", "inventory", "geometry", "measure", "information", "arcs", "scan", "report", "chsh"))
+    ap.add_argument("command", choices=("download", "inventory", "geometry", "measure", "information", "arcs", "scan", "report", "chsh", "nuisance"))
     ap.add_argument("--event", default=None, choices=tuple(EVENTS))
     a = ap.parse_args()
     {"download": download, "inventory": inventory, "geometry": geometry, "measure": measure,
      "information": information, "arcs": arcs, "scan": scan, "report": report,
-     "chsh": chsh}[a.command](a.event if a.command in ("arcs", "scan", "report", "chsh") else (a.event or "mascot"))
+     "chsh": chsh, "nuisance": nuisance}[a.command](a.event if a.command in ("arcs", "scan", "report", "chsh", "nuisance") else (a.event or "mascot"))
 
 
 if __name__ == "__main__":
