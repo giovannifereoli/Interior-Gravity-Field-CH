@@ -50,7 +50,8 @@ Pipeline
     the mass that moved — ejecta beyond the meshed patch, or mass moved to
     ρ > R*, is not counted.
 
-    The cutoff can be chosen WITHOUT the true ΔM by `calibration_sweep`: over a
+    The cutoff can be chosen WITHOUT the true ΔM by `basis_calibration` (the
+    rule below, with the basis as extra axes): over a
     log grid of cutoffs, several field draws and two clearances, reject
     cutoffs whose held-out misfit (fit on one draw, predict the others)
     exceeds kappa x the best, then take the admissible cutoff where ΔM is
@@ -70,10 +71,18 @@ Pipeline
     (measured equivalence and the N_field choice: note in Section 5b).
 8.  Geometric ground truth: ΔM_true = ρ_bulk ∫∫ Δh dA over the footprint,
     Δσ_true = ρ_bulk Δh — a direct validation of the inversion.
-9.  Assumed OD uncertainty via GLOBAL.od_sigma (CH mode: the growth factor
-    rides the azimuthal order m), booked on EACH epoch's full CS and
-    kept separate: Σ_ΔCS = diag(σ_pre² + σ_post² − 2k·σ_pre·σ_post), default
-    k = 0 (independent epochs).  od_sigma is relative and anchored per block,
+9.  Uncertainty, two routes (noise_route).  "field" (default): white noise on
+    each epoch's field SAMPLES (σ_g = 1 µGal per acceleration component,
+    σ_U = σ_g·R*), carried exactly through the same truncated fit,
+    Σ_ΔCS = 2·M Σ_b Mᵀ (field_sample_covariance).  Nothing is assumed about
+    how the epochs' coefficient errors correlate, and a static background
+    cannot change it.  "od": assumed OD uncertainty via GLOBAL.od_sigma (CH
+    mode: the growth factor rides the azimuthal order m), booked on EACH
+    epoch's full CS and kept separate: Σ_ΔCS = diag(σ_pre² + σ_post² −
+    2k·σ_pre·σ_post), default k = 1 (fully correlated epochs, the most
+    optimistic end; k = 0 is independent epochs).  That √Σ_ΔM rests on k —
+    0.09 % at k = 1, 39 % at k = 0 — so the od route is printed beside the
+    field one as a comparison, with its k sweep.  od_sigma is relative and anchored per block,
     so this σ responds to any field common to both epochs even though ΔM does
     not; covariance_report prints the sweep in k and a point-mass background
     check that measures the size of that response rather than assuming it.  Σ_ΔCS is propagated
@@ -127,9 +136,6 @@ from concurrent.futures import ThreadPoolExecutor
 # Import before this module's rcParams setup so its plotting defaults win here.
 from cylinder_mass_estimation_GLOBAL import od_sigma
 from cylinder_mass_estimation_GLOBAL import OD_RISE_DEC as G_OD_RISE_DEC
-
-# TODO: How much SH would do here? Is CH needed?
-# TODO: Justify a for od_sigma
 
 # ── physical constants (SI) ────────────────────────────────────────────────
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1317,6 +1323,47 @@ def coefficient_difference_covariance(
     )
 
 
+def field_sample_covariance(A_des, cond, sigma_g, sigma_U, n_epochs=2):
+    """
+    Σ_ΔCS from white noise on the FIELD SAMPLES, carried through the fit itself.
+
+    The od_sigma route above has to postulate how the two epochs' coefficient
+    errors correlate (k), and the answer moves 400-fold between k = 1 and k = 0.
+    Here nothing is postulated about coefficients: each epoch's samples carry
+    independent white noise — σ_U on every potential sample, σ_g on every
+    acceleration component — and the coefficients are what the SAME truncated
+    unweighted LS makes of it.  With c = M b, M = V_k S_k⁻¹ U_kᵀ (SciPy's lstsq
+    rule, s > cond·s_max) and both epochs flown on the same points,
+
+        Σ_ΔCS = n_epochs · M Σ_b Mᵀ
+              = n_epochs · W (σ_U² U_Uᵀ U_U + σ_g² (I − U_Uᵀ U_U)) Wᵀ,
+
+    W = V_k S_k⁻¹, U_U the potential rows of U_k (U_k has orthonormal columns,
+    so the acceleration rows' Gram is I − U_Uᵀ U_U).  Exact for this estimator;
+    it does not depend on the coefficients, so a static background common to
+    both epochs changes nothing.  Correlated sample noise (attitude, orbit
+    error along a track) would need a full Σ_b; white noise on 10⁴ samples is
+    the optimistic end.  Returns Σ_ΔCS and its potential / acceleration parts.
+    """
+    Uu, sv, Vt = np.linalg.svd(np.asarray(A_des, float), full_matrices=False)
+    tol = (np.finfo(float).eps * max(A_des.shape) if cond is None else cond) * sv[0]
+    keep = sv > tol
+    Uk, W = Uu[:, keep], Vt[keep].T / sv[keep]
+    G_U = Uk[0::4].T @ Uk[0::4]
+    S_U = n_epochs * sigma_U**2 * (W @ G_U @ W.T)
+    S_g = n_epochs * sigma_g**2 * (W @ (np.eye(G_U.shape[0]) - G_U) @ W.T)
+    S = S_U + S_g
+    return dict(
+        Sigma_cs=(S + S.T) / 2,
+        Sigma_cs_U=S_U,
+        Sigma_cs_g=S_g,
+        field_sigma_g=sigma_g,
+        field_sigma_U=sigma_U,
+        field_n_kept=int(keep.sum()),
+        field_n_samples=A_des.shape[0] // 4,
+    )
+
+
 def _coefficient_covariance_factor(Sigma_cs, n_coeff):
     """Validate a coefficient covariance and factor it, allowing zero modes."""
     S = np.asarray(Sigma_cs, float)
@@ -1495,7 +1542,30 @@ def covariance_report(cov, res, verbose=True):
     print(
         f"\n{DASH}\n  COVARIANCE ANALYSIS  (formal 1σ — dispersion, not accuracy)\n{DASH}"
     )
-    if "coeff_rel" in cov:
+    if cov.get("route") == "field":
+        f = cov["f_dM"]
+        vU = max(0.0, float(f @ cov["Sigma_cs_U"] @ f))
+        vg = max(0.0, float(f @ cov["Sigma_cs_g"] @ f))
+        print(
+            f"    noise model     : white noise on each epoch's field samples, "
+            f"σ_g = {cov['field_sigma_ugal']:g} µGal per component,\n"
+            f"                      σ_U = {cov['field_sigma_U'] * TO_SI['potential']:.2e} "
+            f"{_U['pot']} (σ_g·R*), {cov['field_n_samples']} points × 2 epochs, "
+            f"through the cond-truncated fit ({cov['field_n_kept']} directions)"
+        )
+        print(
+            f"                      Σ_ΔM split: potential rows {100 * vU / (vU + vg):.1f} %,"
+            f" acceleration rows {100 * vg / (vU + vg):.1f} %;  √Σ_ΔM ∝ σ (linear)\n"
+            f"                      acceleration noise alone (σ_U = 0): √Σ_ΔM = "
+            f"{np.sqrt(vg):.3e} {_U['mass']} — σ_U is a convention (no instrument"
+            f" measures U),\n                      so quote both"
+        )
+        print(
+            "                      Σ_ΔCS does not depend on the coefficients: a static"
+            " background\n                      common to both epochs cannot change it"
+            " (exact, by construction)"
+        )
+    if "coeff_rel" in cov and cov.get("route", "od") == "od":
         print(
             f"    noise model     : od_sigma on each epoch's full CS, "
             f"σ_pre² + σ_post² − 2k·σ_pre·σ_post, k={cov['k_epoch']:.3f}"
@@ -1515,7 +1585,7 @@ def covariance_report(cov, res, verbose=True):
             )
             + ", azimuthal order m (not k_mn)"
         )
-    else:
+    elif cov.get("route") != "field":
         print("    noise model     : supplied covariance of ΔCS")
     print("    propagation     : Σ_ΔCS → fᵀ Σ_ΔCS f and diag(F Σ_ΔCS Fᵀ)")
     rel_sd = sd / abs(dM) if dM else float("nan")
@@ -1525,11 +1595,17 @@ def covariance_report(cov, res, verbose=True):
     )
     print(f"    ΔM = {dM:+.3e} ± {sd:.2e} {_U['mass']}  (1σ, formal)")
     scale = cov.get("coeff_rel", 0.0)
-    if scale > 0:
+    if scale > 0 and cov.get("route") == "field":
+        print(
+            f"    od_sigma route for comparison (eps={scale:.1%}, k={cov['k_epoch']:g}): "
+            f"√Σ_ΔM = {cov['sigma_dM_od']:.3e} {_U['mass']} — it rests on k:"
+        )
+    elif scale > 0:
         print(
             f"      √Σ_ΔM scales linearly with eps: "
             f"{sd/(100*scale):.2e} {_U['mass']} per 1% coefficient precision."
         )
+    if scale > 0:
         # How much of √Σ_ΔM is the assumption that the epochs share no error:
         # the same eps, read across the whole range of the epoch correlation k.
         kw = dict(
@@ -1587,10 +1663,16 @@ def covariance_report(cov, res, verbose=True):
         f"      lowest k={ka[o][0]:.3f} → σ={sa[o][0]:.2e};  "
         f"largest σ at k={ka[i_pk]:.3f} → σ={sa[i_pk]:.2e}"
     )
-    print(
-        "      This covariance is assigned to CS after fitting.  It is not "
-        "inferred from the field samples or their SVD cutoff."
-    )
+    if cov.get("route") == "field":
+        print(
+            "      This covariance is inferred from white noise on the field "
+            "samples, through the fit's truncated SVD."
+        )
+    else:
+        print(
+            "      This covariance is assigned to CS after fitting.  It is not "
+            "inferred from the field samples or their SVD cutoff."
+        )
     print(
         "    → Σ_Δσ carries k² on top of that growth (the inversion is a "
         "differentiation);\n      Σ_ΔM carries none — the k from the derivative is "
@@ -1618,7 +1700,7 @@ def covariance_report(cov, res, verbose=True):
             print(
                 f"      static background (Bennu-mass point {st['bg_depth']:.0f} "
                 f"{_U['len']} below the sheet) added to both epochs:\n"
-                f"      ΔM changes by {st['bg_dM']:.1e} (rel.), √Σ_ΔM "
+                f"      ΔM changes by {st['bg_dM']:.1e} (rel.), od-route √Σ_ΔM "
                 f"×{st['bg_epoch']:.1e} at the run's k={st['bg_k']:.3f}, "
                 f"×{st['bg_common']:.1e} at k=1."
             )
@@ -1699,16 +1781,50 @@ def latex_tables(res, cov=None):
         return
     sd, dM = cov["sigma_dM"], res["dM_est"]
     rel = cov.get("coeff_rel", float("nan"))
-    rows = [
-        ("Assumed per-epoch coefficient precision", 100 * rel, "\\%"),
-        ("Coefficient floor fraction", cov.get("coeff_floor_frac", float("nan")), "--"),
-        (
-            "OD order growth parameter",
-            cov.get("od_alpha") if cov.get("od_alpha") is not None else "shaped",
-            "--",
-        ),
-        ("Pre/post coefficient correlation", cov.get("k_epoch", float("nan")), "--"),
-    ]
+    field = cov.get("route") == "field"
+    if field:
+        rows = [
+            (
+                "Sample noise, acceleration (per component)",
+                cov["field_sigma_ugal"],
+                "$\\mu$Gal",
+            ),
+            (
+                "Sample noise, potential",
+                cov["field_sigma_U"] * TO_SI["potential"],
+                "m$^2$\\,s$^{-2}$",
+            ),
+            ("Field samples per epoch", cov["field_n_samples"], "--"),
+        ]
+        scale_row = (
+            "scaling, per 1\\,$\\mu$Gal sample noise",
+            sd / cov["field_sigma_ugal"],
+            "kg",
+        )
+    else:
+        rows = [
+            ("Assumed per-epoch coefficient precision", 100 * rel, "\\%"),
+            (
+                "Coefficient floor fraction",
+                cov.get("coeff_floor_frac", float("nan")),
+                "--",
+            ),
+            (
+                "OD order growth parameter",
+                cov.get("od_alpha") if cov.get("od_alpha") is not None else "shaped",
+                "--",
+            ),
+            (
+                "Pre/post coefficient correlation",
+                cov.get("k_epoch", float("nan")),
+                "--",
+            ),
+        ]
+        scale_row = (
+            "scaling, per 1\\% coefficient precision",
+            sd / (100 * rel) if rel > 0 else float("nan"),
+            "kg",
+        )
     print("\n  % Table — formal uncertainty of the moved mass (dispersion only)")
     for lab, v, u in rows + [
         ("$\\sqrt{\\Sigma_{\\Delta M}}$", sd, "kg"),
@@ -1717,11 +1833,7 @@ def latex_tables(res, cov=None):
             100 * sd / abs(dM) if dM else float("nan"),
             "\\%",
         ),
-        (
-            "scaling, per 1\\% coefficient precision",
-            sd / (100 * rel) if rel > 0 else float("nan"),
-            "kg",
-        ),
+        scale_row,
         ("Map-error correlation length", cov["corr_len"], "m"),
         ("Shortest included basis wavelength", cov["lam_min"], "m"),
     ]:
@@ -1795,7 +1907,9 @@ def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
 
     # formal 1σ of both products across the pre/post correlation κ
     kw = dict(
-        eps=cov["coeff_rel"], floor_frac=cov["coeff_floor_frac"], od_alpha=cov["od_alpha"]
+        eps=cov["coeff_rel"],
+        floor_frac=cov["coeff_floor_frac"],
+        od_alpha=cov["od_alpha"],
     )
     f, F = cov["f_dM"], cov["F_sigma"]
     sweep = []
@@ -1820,11 +1934,28 @@ def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
             f"${relative_error_percent(dM, dM_t):+.2f}$\\%",
             f"${map_err:.1f}$\\%",
         ),
-        (r"Formal $1\sigma$, $\kappa=1$", num(cov["sigma_dM"], 1) + kg, num(sd_map, 1) + sd_u),
+        (
+            (
+                rf"Formal $1\sigma$, field noise ${cov['field_sigma_ugal']:g}\,\mu$Gal"
+                if cov.get("route") == "field"
+                else rf"Formal $1\sigma$, $\kappa={cov['k_epoch']:g}$"
+            ),
+            num(cov["sigma_dM"], 1) + kg,
+            num(sd_map, 1) + sd_u,
+        ),
     ]
+    if cov.get("route") == "field":
+        s_f = 100 * cov["sigma_dM"] / abs(dM)
+        rows.append(
+            (
+                r"Formal $1\sigma$ / recovered, field noise",
+                f"${s_f:.2f}$\\%",
+                f"${100 * sd_map / pk:.2f}$\\%",
+            )
+        )
     rows += [
         (
-            rf"Formal $1\sigma$ / recovered, $\kappa={k:g}$",
+            rf"OD rule: formal $1\sigma$ / recovered, $\kappa={k:g}$",
             f"${a:.2f}$\\%",
             f"${b:.2f}$\\%",
         )
@@ -2022,7 +2153,8 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
     fig4.colorbar(cr, ax=axs4[2], **CBAR).set_label(
         r"$(\sigma_{\Delta\varrho,\mathrm{MC}}"
         r"-\sigma_{\Delta\varrho,\mathrm{Analytic}})"
-        r"/\sigma_{\Delta\varrho,\mathrm{Analytic}}$  " + (r"[\%]" if USE_TEX else "[%]")
+        r"/\sigma_{\Delta\varrho,\mathrm{Analytic}}$  "
+        + (r"[\%]" if USE_TEX else "[%]")
     )
     _decor(axs4[2])
     _save(fig4, outdir, "fig4_covariance_map.pdf")
@@ -2123,9 +2255,9 @@ def _selftest_covariance(res, cov):
     f = cov["f_dM"]
 
     def sd(cp, cq, k):
-        S = coefficient_difference_covariance(
-            cp, cq, res["n_max"], k_epoch=k, **kw
-        )["Sigma_cs"]
+        S = coefficient_difference_covariance(cp, cq, res["n_max"], k_epoch=k, **kw)[
+            "Sigma_cs"
+        ]
         return np.sqrt(f @ S @ f)
 
     cp, cq = res["c_pre"], res["c_post"]
@@ -2154,12 +2286,13 @@ def run_bennu_tag(
     path_pre: str = "3dmeshes/Bennu_preTag.obj",
     path_post: str = "3dmeshes/Bennu_afterTag.obj",
     density: float = RHO_BULK,  # bulk density (1 in NORM)
-    grid_res: float = 0.30,  # DTM raster resolution [m]
+    grid_res: float = 0.30 / L_REF,  # DTM raster resolution (0.30 m)
     # Cylinder / basis parameters (SI metres)
     site_center=None,  # (x, y) [m]; None → auto-detect from Δh
     R_star: float = R_STAR_SI / L_REF,  # cylinder radius (1 in NORM)
     H: float = 16.0 / L_REF,  # cylinder height above the sheet
-    clearance: float = 0.5,  # local terrain clearance of field points [m]
+    clearance: float = 0.5
+    / L_REF,  # local terrain clearance (0.5 m; __main__ uses 0.25 m)
     alpha: float = CH_ALPHA,  # Bessel extension (α > 1)
     m_max: int = CH_M_MAX,  # azimuthal orders 0..m_max−1
     n_max=CH_N_MAX,  # radial modes 1..n_max; int, or "auto" for bandlimit only
@@ -2169,6 +2302,9 @@ def run_bennu_tag(
     k_target_R: float = KR_TARGET_DEFAULT,  # bandlimit target for n_max="auto"
     # covariance analysis (Section 4b)
     do_covariance: bool = True,
+    noise_route: str = "field",  # "field": white sample noise; "od": od_sigma on CS
+    field_sigma_ugal: float = 1.0,  # per-component acceleration noise [µGal]
+    field_sigma_U=None,  # potential noise [working units]; None → σ_g·R*
     coeff_rel: float = 0.004,  # od_sigma eps on each epoch's CS
     coeff_floor_frac: float = 0.1,  # floor relative to the CS RMS it is applied to
     od_alpha: float | None = None,  # None: od_sigma's shaped rule; not Bessel alpha
@@ -2183,10 +2319,12 @@ def run_bennu_tag(
     Fit PRE/POST coefficients once, on the same N_field points for both
     epochs; field-sampling scatter is reduced by raising N_field, not by
     averaging repeated fits (Section 5b measures both).
-    Separately, assign OD uncertainty with GLOBAL's od_sigma on EACH epoch's
-    coefficients and combine them as σ_pre² + σ_post² − 2k·σ_pre·σ_post (see
-    coefficient_difference_covariance), then propagate Σ_ΔCS to mass and
-    density.  Call covariance_mc(res, res['cov']) to draw coefficient
+    Separately, build Σ_ΔCS — by default from white noise on the field samples
+    pushed through the fit (noise_route="field", field_sample_covariance); with
+    noise_route="od", from GLOBAL's od_sigma on EACH epoch's coefficients
+    combined as σ_pre² + σ_post² − 2k·σ_pre·σ_post (see
+    coefficient_difference_covariance) — then propagate it to mass and
+    density.  The od numbers are kept in `cov` either way, for comparison.  Call covariance_mc(res, res['cov']) to draw coefficient
     realizations; field points and gravity are not redrawn in that Monte Carlo.
     Neither number includes terrain or thin-sheet model bias.
 
@@ -2436,9 +2574,15 @@ def run_bennu_tag(
         )
 
     # ── 6b. COVARIANCE PROPAGATION (Section 4b) ────────────────────────
-    # Assume the fitted CS and their OD uncertainties are the available data.
-    # Form Σ_ΔCS (see coefficient_difference_covariance), then propagate.
+    # Two routes to Σ_ΔCS.  "field" (default): white noise on each epoch's
+    # samples, pushed through the fit (field_sample_covariance) — no assumption
+    # on how the epochs' coefficient errors correlate.  "od": od_sigma on each
+    # epoch's CS combined with correlation k (coefficient_difference_covariance).
+    # The od numbers are always computed and kept, so the report can print the
+    # k sweep beside the field answer and the LaTeX tables keep their rows.
     cov = None
+    if noise_route not in ("field", "od"):
+        raise ValueError(f"noise_route must be 'field' or 'od', got {noise_route!r}")
     if do_covariance:
         od = coefficient_difference_covariance(
             c_pre,
@@ -2449,8 +2593,16 @@ def run_bennu_tag(
             od_alpha=od_alpha,
             k_epoch=k_epoch,
         )
+        route = dict(route="od")
+        Sigma_use = od["Sigma_cs"]
+        if noise_route == "field":
+            sg = field_sigma_ugal * UGAL / TO_SI["acceleration"]
+            sU = sg * R_star if field_sigma_U is None else field_sigma_U
+            route = field_sample_covariance(A_des, cond, sg, sU)
+            route.update(route="field", field_sigma_ugal=field_sigma_ugal)
+            Sigma_use = route["Sigma_cs"]
         cov = propagate_covariance(
-            od["Sigma_cs"],
+            Sigma_use,
             R_star,
             alpha,
             m_max,
@@ -2460,6 +2612,11 @@ def run_bennu_tag(
             PHI,
         )
         cov.update({k: v for k, v in od.items() if k != "Sigma_cs"})
+        cov.update({k: v for k, v in route.items() if k != "Sigma_cs"})
+        # the od route's own √Σ_ΔM at the run's k, for side-by-side quoting
+        cov["sigma_dM_od"] = float(
+            np.sqrt(max(0.0, cov["f_dM"] @ od["Sigma_cs"] @ cov["f_dM"]))
+        )
 
     # ── 7. DERIVED QUANTITIES & TRUTH COMPARISON ───────────────────────
 
@@ -2490,10 +2647,12 @@ def run_bennu_tag(
     # modes and the inversion can smooth a sharp central peak.  Quantify it
     # separately from mass recovery; the finite-footprint integral is not
     # guaranteed to be preserved by truncation or the thin-sheet model.
-    core = RHO[:, 0] < 1.0
+    core = RHO[:, 0] < 1.0 / L_REF  # ρ < 1 m in either unit system
     sigma_peak_rec = float(sigma_map[core].mean())
     sigma_peak_true = float(sigma_true[core].mean())
-    sigma_peak_true_pix = density * float(dh[np.hypot(GX - cx, GY - cy) < 1.0].min())
+    sigma_peak_true_pix = density * float(
+        dh[np.hypot(GX - cx, GY - cy) < 1.0 / L_REF].min()
+    )
     z_resolution = float(zp.min())  # field-point altitude above expansion plane
     if verbose:
         print(
@@ -2558,7 +2717,7 @@ def run_bennu_tag(
         print(
             f"  Δρ_eff (ΔM/V_cyl)     = {delta_rho:+.4f} {_U['dens']}  (V_cyl={V_cyl:.0f} {_U['len']}³)"
         )
-        print(f"  Δgz RMS               = {np.std(dgz)/UGAL:.2f} {_U['acc']}")
+        print(f"  Δgz RMS               = {np.std(dgz)/ACC_SCALE:.2f} {_U['acc']}")
         print(f"  ΔU/U                  = {sig_ratio:.3e}")
         print(f"  ||Δc||/||c||          = {coeff_ratio:.3e}")
         print(DASH)
@@ -2584,7 +2743,7 @@ def run_bennu_tag(
         m_max=m_max,
         n_max=n_max,
         R_alpha=R_alpha,
-        # field points (draw 0) and the sampling settings calibration_sweep reuses
+        # field points (draw 0) and the sampling settings basis_calibration reuses
         rp=rp,
         pp=pp,
         zp=zp,
@@ -2711,77 +2870,6 @@ def calibration_draws(res, seeds=range(1, 9), clearances=(0.25, 0.5), verbose=Tr
     return draws
 
 
-def calibration_report(sw):
-    """Print the sweep table, the truth-free choice, and its validation."""
-    c, i_s, band = sw["conds"], sw["i_star"], sw["band"]
-    dM, ratio, error, rank = sw["dM"], sw["ratio"], sw["error_percent"], sw["rank"]
-    print(
-        f"\n{DASH}\n  SVD-CUTOFF CALIBRATION  (truth-free choice; truth only validates)\n{DASH}"
-    )
-    print(
-        f"    draws: seeds {sw['seeds'][0]}..{sw['seeds'][-1]} × clearances "
-        f"{', '.join(f'{x:g}' for x in sw['clearances'])} {_U['len']}; "
-        f"{c.size} cutoffs {c[0]:.0e}..{c[-1]:.0e}"
-    )
-    print(
-        f"    rule : CV ≤ {sw['kappa']:g}·min CV at every clearance, then minimize ΔM "
-        f"instability pooled over ±{sw['half_window']:g} decade"
-    )
-    print(
-        f"    {'cond':>9} {'rank':>7} {'CV/min':>7} {'I(c) %':>7} "
-        f"{'ΔM median':>11} {'σ_OD %':>7} | {'error %':>8}  (validation)"
-    )
-    for i in range(c.size):
-        tag = (
-            "c*"
-            if i == i_s
-            else ("band" if band[i] else ("" if sw["admissible"][i] else "rejected"))
-        )
-        print(
-            f"    {c[i]:9.2e} {int(rank[..., i].min()):3d}-{int(rank[..., i].max()):<3d} "
-            f"{sw['cv_norm'][:, i].max():7.2f} {100*sw['instab'][i]:7.2f} "
-            f"{np.median(dM[..., i]):+11.4e} {100*np.median(sw['sig_delta'][..., i]):7.2f} "
-            f"| {np.median(error[..., i]):+8.1f}  {tag}"
-        )
-    lo, hi = sw["band_range"]
-    b_dM = dM[..., band].ravel()
-    print(
-        f"\n    c*   = {sw['cond_star']:.3e}  (rank {int(rank[..., i_s].min())}–"
-        f"{int(rank[..., i_s].max())}; nearest singular value "
-        f"{100*sw['gap_star']:.1f} % away, one rank step moves ΔM ≤ "
-        f"{100*sw['step_star']:.1f} %, worst draw)"
-    )
-    print(
-        f"    band = [{lo:.3e}, {hi:.3e}]  (admissible, I ≤ {sw['band_tol']:g}·I(c*))"
-    )
-    print(
-        f"    ΔM over the band (truth-free): median {np.median(b_dM):+.4e} "
-        f"{_U['mass']}, spread {100*b_dM.std(ddof=1)/abs(b_dM.mean()):.2f} % "
-        f"(all draws, clearances, cutoffs)"
-    )
-    print(
-        f"    OD σ_ΔM at c* (per-epoch rule): median "
-        f"{100*np.median(sw['sig_delta'][..., i_s]):.2f} % of ΔM"
-    )
-
-    def val(e):
-        e = np.ravel(e)
-        return (
-            f"median {np.median(e):+.1f} %  [{e.min():+.1f}, {e.max():+.1f}]  "
-            f"RMSE {np.sqrt(np.mean(e ** 2)):.1f} %"
-        )
-
-    print("    validation against the geometric truth (NOT used above):")
-    print(f"      at c*               : {val(error[..., i_s])}")
-    print(f"      over the band       : {val(error[..., band])}")
-    print(
-        f"      at cond_ref {sw['cond_ref']:.2e}: {val(sw['error_ref_percent'])}  (rank "
-        f"{int(sw['rank_ref'].min())}–{int(sw['rank_ref'].max())}, nearest singular "
-        f"value {100*sw['gap_ref']:.1f} % away, one rank step moves ΔM ≤ "
-        f"{100*sw['step_ref']:.1f} %)"
-    )
-
-
 def basis_calibration(
     res,
     alphas=CAL_ALPHAS,
@@ -2800,15 +2888,15 @@ def basis_calibration(
     """
     Choose the basis (alpha, m_max, n_max) AND the cutoff WITHOUT the true ΔM.
 
-    `calibration_sweep`'s rule with the basis as extra axes, on one shared set
-    of field draws:
+    The cutoff rule of the module docstring (step 6) with the basis as extra
+    axes, on one shared set of field draws:
       1. CV(b, c): held-out relative misfit of basis b at cutoff c (fit one
          draw, predict the other draws at the same clearance; median over the
          fitted draw).  Admissible: CV ≤ kappa·min CV at every clearance, the
          minimum taken over ALL bases and cutoffs — a basis that cannot
          represent the Δ-field is rejected like a cutoff that cuts signal.
       2. I(b, c): relative std of ΔM pooled over draws, clearances and cutoffs
-         within ±half_window decades, as in calibration_sweep.
+         within ±half_window decades.
       3. Candidates: admissible (b, c) with I ≤ band_tol·min I.  Take the basis
          with the fewest coefficients among them (ties: lower I), then its
          admissible cutoff of least I.  Minimizing I alone over ~10⁵ noisy
@@ -4299,7 +4387,8 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
     )
     cb.set_label(
         r"RMS$(\widehat{\Delta\varrho}-\Delta\varrho_{\rm true})\,/\,"
-        r"\max|\Delta\varrho_{\rm true}|$  " f"[{pct}]",
+        r"\max|\Delta\varrho_{\rm true}|$  "
+        f"[{pct}]",
         fontsize=10 * FONT_SCALE,
     )
     # Plain numbers on a sub-decade log bar: 10^1/10^2 alone would label almost
@@ -4488,7 +4577,9 @@ if __name__ == "__main__":
     result = run_bennu_tag(
         **setup,
         cond=selected_cond,
-        coeff_rel=0.004,  # od_sigma eps on each epoch's CS
+        noise_route="field",  # white noise on the field samples, through the fit
+        field_sigma_ugal=1.0,  # per acceleration component, per sample
+        coeff_rel=0.004,  # od_sigma eps on each epoch's CS (comparison route)
         coeff_floor_frac=0.1,
         od_alpha=None,  # None: od_sigma's shaped rule; 0 disables growth in m
         k_epoch=1.0,  # pre/post errors fully correlated: the common field cancels

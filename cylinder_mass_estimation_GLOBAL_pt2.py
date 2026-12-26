@@ -22,7 +22,12 @@ against the constant-density model — what is fitted is ΔU = U_measured − U_
 and there is no Σβ = 1 pseudo-observation, the budget being structural.  Two
 consequences for the experiment: pt1's "core" mascon stood in for the bulk, so
 here the deep mascon is a genuine deep ANOMALY; and the noise is referred to the
-full measured field (bulk included), which the anomalies perturb by a few %.
+full measured field (bulk included), which the anomalies perturb by a few
+tenths of a per cent — the most Eros' measured COM−COF offset (≤ 52 m) allows.
+
+Limitation: the mass experiment holds the positions at the truth and the
+position experiment holds the masses at the truth; TABLE 2c prints what freeing
+both together (one (β, p) Fisher at the nominal interior) costs.
 
 Idea
 ----
@@ -84,15 +89,30 @@ SEP = "=" * 72
 # ── CH truncation: which version of the results ────────────────────────────
 # "old"  reproduces the earlier network tables/figures: (6,6) modes, rcond 1e-4.
 # "new"  fits the anomaly field (see G.CH_RCOND): (12,12) modes, rcond 1e-6.
-# The cutoff lives in GLOBAL, so this switch sets it there for every Φ⁺ built
-# through G; pt1's own CH_VERSION is not consulted.
+# pt2 keeps its OWN cutoff and hands it to every G.ch_pinv_for / G.ch_fit_report
+# call explicitly.  It used to overwrite G.CH_RCOND at import, which silently
+# changed pt1's truncation for anyone importing both modules.
 CH_VERSION = "old"
 CH_PRESETS = {
     "old": dict(ch_modes=(6, 6), rcond=1e-4),
     "new": dict(ch_modes=(12, 12), rcond=1e-6),
 }
 CH_MODES = CH_PRESETS[CH_VERSION]["ch_modes"]
-G.CH_RCOND = CH_PRESETS[CH_VERSION]["rcond"]
+CH_RCOND = CH_PRESETS[CH_VERSION]["rcond"]
+
+# ── cylinder orientation ────────────────────────────────────────────────────
+# "normal": axis along the LOCAL outward surface normal (area-weighted over the
+#           footprint) and the base lifted `gap` above the highest terrain
+#           inside the footprint, so every body point under the patch lies
+#           below the base plane.  The basis J_m(kρ)e^{-kz} is the field of
+#           sources BELOW z = 0; terrain rising into the cylinder puts sources
+#           inside the domain it claims is empty.
+# "radial": the pre-2026-12-26 geometry — axis along the radius vector from the
+#           origin, base at surf + gap.  On Eros' curved sides the radius vector
+#           is far from the surface normal and the terrain rose 0.03–0.09 LU
+#           (0.6–2.0 km, up to 29 % of the cylinder height) above the base
+#           plane inside four of the six footprints (C1, C2, C4, C5).
+NET_AXIS = "normal"
 
 # ═══════════════════════════════════════════════════════════════════════════
 # NETWORK OF CH CYLINDERS
@@ -164,17 +184,40 @@ def build_network(
     cylinders sit on the curved sides rather than flat on the +z pole, where a
     thinner gap lets the rim cut back into the body.
 
-    Returns a list of dicts: {cyl, obs, dir, surf}.
+    With NET_AXIS = "normal" (default) the axis is the local outward surface
+    normal and `gap` is measured from the highest terrain inside the footprint
+    rather than from the anchor vertex (`lift` in the returned dict is the
+    extra height that took); "radial" keeps the old radius-vector geometry.
+
+    Returns a list of dicts: {cyl, obs, dir, surf, lift}.
     """
     Rb = float(np.linalg.norm(V, axis=1).max())
     surf = V[np.linalg.norm(V, axis=1) < brillouin_frac * Rb]  # sides / waist
     start_idx = int(np.argmin(surf[:, 2]))  # anchor the first cylinder below
     idx = farthest_point_sample(surf, n_cyl, start_idx=start_idx, seed=seed)
+    if NET_AXIS == "normal":
+        Fa = np.asarray(F, int)
+        tri = V[Fa]
+        f_ctr = tri.mean(axis=1)
+        f_nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])  # 2·area·n̂
     net = []
     for s in surf[idx]:
-        d = s / np.linalg.norm(s)  # outward radial normal
+        lift = 0.0
+        if NET_AXIS == "radial":
+            d = s / np.linalg.norm(s)  # radius vector, NOT the surface normal
+        elif NET_AXIS == "normal":
+            near = np.linalg.norm(f_ctr - s, axis=1) < radius
+            d = f_nrm[near].sum(axis=0)  # area-weighted mean normal
+            d = d / np.linalg.norm(d)
+            if np.dot(d, s) < 0:  # winding-agnostic: point away from the body
+                d = -d
+            loc = (V - s) @ rot_z_to(d)
+            fp = np.hypot(loc[:, 0], loc[:, 1]) < radius
+            lift = max(0.0, float(loc[fp, 2].max())) if fp.any() else 0.0
+        else:
+            raise ValueError(f"NET_AXIS must be 'normal' or 'radial', got {NET_AXIS!r}")
         cyl = G.Cylinder(
-            center=s + gap * d,
+            center=s + (lift + gap) * d,
             radius=radius,
             height=height,
             alpha=alpha,
@@ -182,7 +225,12 @@ def build_network(
         )
         obs = G.cylinder_points(cyl, n=n_pts, seed=seed + 1)
         obs = obs[~G.inside_body(tm, V, F, obs)]  # vacuum only
-        net.append(dict(cyl=cyl, obs=obs, dir=d, surf=s))
+        # `dir` is the cylinder AXIS (drawing, label offsets); `site` is the
+        # radius vector of the anchor vertex, which NAMES where the patch sits
+        # and so stays the same whichever NET_AXIS built the cylinder
+        net.append(
+            dict(cyl=cyl, obs=obs, dir=d, site=s / np.linalg.norm(s), surf=s, lift=lift)
+        )
     return net
 
 
@@ -199,26 +247,42 @@ def place_mascons(net, seed=2):
     cylinder sites so that "covered" and "uncovered" cases both exist; the names
     say where things sit, not who owns what.
 
-    Returns names, positions and truth mass fractions β_j = m_j/M* — a few per
-    cent each, mixed signs (over- and under-dense), NOT ratios summing to one:
-    the remaining β̃ = 1 − Σβ stays in the constant-density polyhedron.
+    Returns names, positions and truth mass fractions β_j = m_j/M* — a few
+    tenths of a per cent each, mixed signs (over- and under-dense), NOT ratios
+    summing to one: the remaining β̃ = 1 − Σβ stays in the constant-density
+    polyhedron.  The draw is repeated until the anomalies' dipole |Σ β_j p_j|
+    is inside Eros' measured COM−COF offset (G.COM_COF_MAX, 52 m): a network of
+    few-per-cent anomalies under the surface puts the COM hundreds of metres
+    off, which NEAR's tracking rules out.
     """
     names, pos = [], []
     for i, c in enumerate(net[:-1]):
-        names.append(_site_name(c["dir"], names))
-        pos.append(0.72 * c["surf"])  # just inside the surface, under cylinder i
+        names.append(_site_name(c["site"], names))
+        # under cylinder i, ON its axis, 0.28 (s·d) below the anchor vertex s —
+        # i.e. at the depth below the local tangent plane that the old 0.72·s
+        # had.  With a radial axis (d = ŝ) this is exactly 0.72·s; with the
+        # surface-normal axis (NET_AXIS = "normal") 0.72·s would sit about one
+        # cylinder radius off the axis, breaking the deliberate under-the-patch
+        # pairing.
+        s_, d_ = c["surf"], c["dir"]
+        pos.append(s_ - 0.28 * float(s_ @ d_) * d_)
     # NOT the bulk — that is the polyhedron carrying beta~ = 1 - sum(beta).
-    # This is a genuine deep ANOMALY, ~4% of the body mass, and it is the hard
-    # case: the one anomaly with no near-surface patch above it.  Avoid "core"
+    # This is a genuine deep ANOMALY and it is the hard case: the one anomaly
+    # with no near-surface patch above it.  Its size is DRAWN below like every
+    # other beta (|beta| ~ U[0.0015, 0.005], forced positive), so whatever value
+    # the tables print for it is the seed's draw, not a design value.  Avoid "core"
     # in the name; in the old parameterization a "core" mascon stood in for the
     # body, and the word still reads that way.
     names.append("Deep Interior")
     pos.append(np.array([0.08, 0.0, 0.0]))
     pos = np.array(pos)
     rng = np.random.default_rng(seed)
-    f = rng.uniform(0.015, 0.05, len(pos)) * rng.choice([-1.0, 1.0], len(pos))
-    f[-1] = abs(f[-1])  # keep the deep one an EXCESS (a dense concentration)
-    return names, pos, f
+    for _ in range(100000):
+        f = rng.uniform(0.0015, 0.005, len(pos)) * rng.choice([-1.0, 1.0], len(pos))
+        f[-1] = abs(f[-1])  # keep the deep one an EXCESS (a dense concentration)
+        if G.com_offset(f, pos) <= G.COM_COF_MAX:
+            return names, pos, f
+    raise RuntimeError("no anomaly draw satisfies the COM−COF bound")
 
 
 # A readable name per outward direction, in place of m0/m1/...  Farthest-point
@@ -345,10 +409,12 @@ def _ch_data(net, use_net, pinv_list, ch_modes):
     # Phi and its pseudo-inverse do not depend on the truth, so a caller looping
     # over truths can build them once and pass them in; without that this
     # rebuilds a (n_pts x n_modes) SVD on every single call.
+    if pinv_list is None and G.NOISE_MODEL != "od":
+        raise ValueError("pass pinv_list: the normalized CH maps from precompute_ch")
     pv = (
         pinv_list
         if pinv_list is not None
-        else [G.ch_pinv_for(c["cyl"], c["obs"], ch_modes) for c in net]
+        else [G.ch_pinv_for(c["cyl"], c["obs"], ch_modes, rcond=CH_RCOND) for c in net]
     )
     return [(pv[k], net[k]["obs"]) for k in idx], idx
 
@@ -453,13 +519,22 @@ def precompute_ch(P, bulk, net, ch_modes):
     the CH design it induces.  Neither depends on the truth, so both are built
     ONCE and reused for every drawn interior — otherwise each truth would pay
     for `n_cyl` SVDs of a (4*n_pts x n_modes) matrix.
+
+    Under the default noise model the map is each cylinder's normalized CH
+    model instead (G.ch_model_for, cached, so its prior fit runs once per
+    cylinder) and `chm` carries it; under GLOBAL_NOISE=od it is the truncated
+    Φ⁺ above and `chm` is None.
     """
     out = []
     for c in net:
-        pinv = G.ch_pinv_for(c["cyl"], c["obs"], ch_modes)
+        chm = G.ch_model_for(c["cyl"], c["obs"], bulk, len(P))
+        pinv = G.ch_operator(c["cyl"], c["obs"], ch_modes, chm, rcond=CH_RCOND)
         out.append(
             dict(
-                pinv=pinv, obs=c["obs"], A=pinv @ G.A_field_contrast(P, bulk, c["obs"])
+                pinv=pinv,
+                chm=chm,
+                obs=c["obs"],
+                A=pinv @ G.A_field_contrast(P, bulk, c["obs"]),
             )
         )
     return out
@@ -518,7 +593,7 @@ def truth_mc_masses_net(
     c1,
     n_truth=400,
     seed=101,
-    mag=(0.015, 0.05),
+    mag=(0.0015, 0.005),
 ):
     """
     Redraw the truth MASS FRACTIONS; for each interior rebuild every sigma from
@@ -541,9 +616,8 @@ def truth_mc_masses_net(
     is minus the sum of the anomaly errors — never a free parameter.
     """
     rng = np.random.default_rng(seed)
-    betas = rng.uniform(mag[0], mag[1], size=(n_truth, len(P))) * rng.choice(
-        [-1.0, 1.0], size=(n_truth, len(P))
-    )
+    # same rule as pt1: |beta| ~ U(mag), random sign, COM−COF offset ≤ 52 m
+    betas = G.draw_truth_masses(n_truth, rng, mag=mag, P=P)
     A_sh = G.A_stokes_contrast(P, bulk, G.SH_LMIN, Lmax, Rref)
     pre = precompute_ch(P, bulk, net, ch_modes)
     keys = list(case_blocks(pre, A_sh, None, [None] * n_cyl, n_cyl, c0, c1))
@@ -555,17 +629,15 @@ def truth_mc_masses_net(
     dev = {k: np.empty((n_truth, len(P))) for k in keys}
     dev_bulk = {k: np.empty(n_truth) for k in keys}
     for i, b in enumerate(betas):
-        sig_sh = G.od_sigma(
-            G.sh_coefficients_total(b, P, bulk, G.SH_LMIN, Lmax, Rref),
-            eps,
-            Lmin=G.SH_LMIN,
+        sig_sh = G.sh_noise(
+            G.sh_coefficients_total(b, P, bulk, G.SH_LMIN, Lmax, Rref), eps, Rref, bulk
         )
         sig_ch = [
-            G.od_sigma(
+            G.ch_noise(
                 G.ch_coefficients_total(b, P, bulk, q["obs"], q["pinv"]),
                 eps,
-                kind="ch",
-                n_max=ch_modes[1],
+                ch_modes,
+                q["chm"],
             )
             for q in pre
         ]
@@ -647,18 +719,23 @@ def truth_mc_position_net(
     cor = {k: np.empty((n_truth, 3 * len(P), 3 * len(P))) for k in keys}
     ch_all, _ = _ch_data(net, True, pinv_list, ch_modes)
     for i in range(n_truth):
-        Pi = np.array([_jitter_inside(p, spread, V, F, tm, rng) for p in P])
-        sig_sh = G.od_sigma(
+        # moving the anomalies moves the COM too: keep it inside NEAR's 52 m
+        for _ in range(200):
+            Pi = np.array([_jitter_inside(p, spread, V, F, tm, rng) for p in P])
+            if G.com_offset(beta_true, Pi) <= G.COM_COF_MAX:
+                break
+        sig_sh = G.sh_noise(
             G.sh_coefficients_total(beta_true, Pi, bulk, G.SH_LMIN, Lmax, Rref),
             eps,
-            Lmin=G.SH_LMIN,
+            Rref,
+            bulk,
         )
         sig_ch = [
-            G.od_sigma(
+            G.ch_noise(
                 G.ch_coefficients_total(beta_true, Pi, bulk, q["obs"], q["pinv"]),
                 eps,
-                kind="ch",
-                n_max=ch_modes[1],
+                ch_modes,
+                q["chm"],
             )
             for q in pre
         ]
@@ -775,7 +852,7 @@ def run(
     n_cyl=6,
     # ── truth-mass draws (experiment A) ────────────────────────────────────
     n_truth_m=400,
-    truth_mag=(0.015, 0.05),
+    truth_mag=(0.0015, 0.005),
     seed_mass=101,
     # ── truth-position draws (experiment B) ────────────────────────────────
     n_truth_p=400,
@@ -791,7 +868,7 @@ def run(
     names, P, beta_true = place_mascons(net)
     bulk = G.Bulk(V, F)
     beta_bulk = G.bulk_fraction(beta_true)
-    c0, c1 = _axis_label(net[0]["dir"]), _axis_label(net[1]["dir"])
+    c0, c1 = _axis_label(net[0]["site"]), _axis_label(net[1]["site"])
 
     if verbose:
         print(SEP)
@@ -805,11 +882,18 @@ def run(
             f"  BULK: constant-density polyhedron, β̃ = 1 − Σβ = {beta_bulk:.3f}"
             " of M*"
         )
-        print(
-            f"  weights: OD-like σ, {eps:.1%} of the block anchor (SH deg "
-            f"{G.SH_LMIN}, CH m=0), graded up with index; the "
-            "Φ-to-field fit is unweighted"
-        )
+        if G.NOISE_MODEL == "od":
+            print(
+                f"  weights: OD-like σ, {eps:.1%} of the block anchor (SH deg "
+                f"{G._od_sh_anchor()}, CH m=0), graded up with index; the "
+                "Φ-to-field fit is unweighted"
+            )
+        else:
+            print(
+                f"  weights: σ = noise / mode sensitivity — SH {eps:.1%} of the bulk's "
+                f"degree-2 power at r_h = {G.SH_R_HOME_KM:g} km; CH normalized, "
+                f"σ_eff = {G.CH_SIGMA_EFF_UGAL:g} µGal per cylinder (SRIF-calibrated)"
+            )
         print("  CH cylinder sites (farthest-point order; all enter the joint fit):")
         for i_c, c in enumerate(net):
             tag = (
@@ -818,22 +902,30 @@ def run(
                 else "   <- added by the 2-CH case" if i_c == 1 else ""
             )
             print(
-                f"    C{i_c} {_axis_label(c['dir']):>3s}  surface="
-                f"{np.round(c['surf'], 3)}  |r|={np.linalg.norm(c['surf']):.2f}" + tag
+                f"    C{i_c} {_axis_label(c['site']):>3s}  surface="
+                f"{np.round(c['surf'], 3)}  |r|={np.linalg.norm(c['surf']):.2f}  "
+                f"axis∠radius={np.degrees(np.arccos(np.clip(c['dir'] @ c['site'], -1, 1))):4.1f}°  "
+                f"lift={c['lift']:.3f} LU  vacuum pts {len(c['obs'])}" + tag
             )
         # Per site: does the truncated Bessel-Fourier fit represent the field it
         # is handed?  Bulk field and the nominal-truth discrepancy ΔF.
         for i_c, c in enumerate(net):
+            chm = G.ch_model_for(c["cyl"], c["obs"], bulk, len(P))
+            if chm is not None:
+                print(f"    C{i_c}:")
+                G.ch_model_report(chm, indent="      ")
+                continue
             f_bulk = bulk.field(c["obs"])
             dF = (
                 G.field_samples_total(beta_true, P, bulk, c["obs"]) - beta_bulk * f_bulk
             )
-            pinv = G.ch_pinv_for(c["cyl"], c["obs"], ch_modes)
+            pinv = G.ch_pinv_for(c["cyl"], c["obs"], ch_modes, rcond=CH_RCOND)
             n_kept, n_cols, fit = G.ch_fit_report(
-                c["cyl"], c["obs"], ch_modes, pinv, {"bulk": f_bulk, "ΔF": dF}
+                c["cyl"], c["obs"], ch_modes, pinv, {"bulk": f_bulk, "ΔF": dF},
+                rcond=CH_RCOND,
             )
             print(
-                f"    C{i_c} CH fit {n_kept}/{n_cols} kept | rel. residual "
+                f"    C{i_c} CH fit {n_kept}/{n_cols} kept (rcond {CH_RCOND:.0e}) | rel. residual "
                 + " | ".join(
                     f"{k} {v[0]:.1e} [" + " ".join(f"{b:.1e}" for b in v[1]) + "]"
                     for k, v in fit.items()
@@ -887,19 +979,20 @@ def run(
     # exactly as a single patch does in pt1.
     pre_ch = precompute_ch(P, bulk, net, ch_modes)
     A_sh_n = G.A_stokes_contrast(P, bulk, G.SH_LMIN, Lmax_sh, Rref)
-    sig_sh_n = G.od_sigma(
+    sig_sh_n = G.sh_noise(
         G.sh_coefficients_total(beta_true, P, bulk, G.SH_LMIN, Lmax_sh, Rref),
         eps,
-        Lmin=G.SH_LMIN,
+        Rref,
+        bulk,
     )
     A_ch_n = np.vstack([q["A"] for q in pre_ch])
     sig_ch_n = np.concatenate(
         [
-            G.od_sigma(
+            G.ch_noise(
                 G.ch_coefficients_total(beta_true, P, bulk, q["obs"], q["pinv"]),
                 eps,
-                kind="ch",
-                n_max=ch_modes[1],
+                ch_modes,
+                q["chm"],
             )
             for q in pre_ch
         ]
@@ -916,19 +1009,35 @@ def run(
         Lmax=Lmax_sh,
         ch_modes=ch_modes,
         n_cyl=n_cyl,
-        sh=dict(sigma=sig_sh_n, data=dat_sh, model=A_sh_n @ beta_hat),
-        ch=dict(sigma=sig_ch_n, data=dat_ch, model=A_ch_n @ beta_hat),
+        # `homog`: the homogeneous body's coefficients, so homog + data is the
+        # MEASURED field (body + anomalies + noise) the power spectra plot
+        sh=dict(
+            sigma=sig_sh_n,
+            data=dat_sh,
+            model=A_sh_n @ beta_hat,
+            homog=bulk.stokes(G.SH_LMIN, Lmax_sh, Rref),
+        ),
+        ch=dict(
+            sigma=sig_ch_n,
+            data=dat_ch,
+            model=A_ch_n @ beta_hat,
+            homog=np.concatenate([q["pinv"] @ bulk.field(q["obs"]) for q in pre_ch]),
+        ),
+        # normalized CH: order m and k·R of every delivered coefficient, pooled
+        # over the network in the same order as sig_ch_n; None under "od"
+        ch_m=None if pre_ch[0]["chm"] is None else np.concatenate([q["chm"].m for q in pre_ch]),
+        ch_kR=None if pre_ch[0]["chm"] is None else np.concatenate([q["chm"].kR for q in pre_ch]),
     )
 
     # ── REACH: where each model can see an anomaly at all ─────────────────
     # `G.reach_map` takes LISTS, so the whole network goes in as-is and the
     # CH information sums over the patches exactly as the joint fit does.
     sig_ch_nom = [
-        G.od_sigma(
+        G.ch_noise(
             G.ch_coefficients_total(beta_true, P, bulk, q["obs"], q["pinv"]),
             eps,
-            kind="ch",
-            n_max=ch_modes[1],
+            ch_modes,
+            q["chm"],
         )
         for q in pre_ch
     ]
@@ -945,6 +1054,16 @@ def run(
         tm,
         n=map_n,
     )
+    # What TABLES 1-2's split design hides: one joint (β, p) Fisher per case at
+    # the nominal interior, same blocks, same priors (see G.mass_position_coupling)
+    J_nom = _pos_jacobian_net(
+        P, beta_true, Lmax_sh, Rref, [(q["pinv"], q["obs"]) for q in pre_ch]
+    )
+    coupling = {}
+    for k, (sub, use_sh) in case_config(list(tmm["cases"]), n_cyl).items():
+        blocks = [(A_sh_n, J_nom[0], sig_sh_n)] if use_sh else []
+        blocks += [(pre_ch[c]["A"], J_nom[1 + c], sig_ch_nom[c]) for c in sub]
+        coupling[k] = G.mass_position_coupling(blocks, len(P))
     # POSITION reach, joint with the six like every other position result here;
     # the mass panel keeps pt1's lone test anomaly
     reach["sigma_pos"] = reach_position_joint(
@@ -975,6 +1094,7 @@ def run(
         pos_spread=pos_spread,
         spectra=spectra,
         reach=reach,
+        coupling=coupling,
         adm=dict(a_min=a_min, d_surf=d_surf, d_obs=d_obs, b_max=b_max),
         # not diagnostics: `sweep_lmax_sh` reads these back so the sweep runs on
         # the same configuration as the tables it extends
@@ -1111,6 +1231,13 @@ def results_report(res):
         " box\n  stands in for, so a model that cannot see an anomaly saturates"
         " rather than diverging)"
     )
+    print(
+        "\n  TABLE 2c — mass/position coupling, nominal interior (analytic Fisher):"
+        "\n  TABLES 1-2 hold the other set at the truth; here β and p are free"
+        " together.\n  ratio = free/known; 1.00 means the split design hides"
+        " nothing for that row."
+    )
+    G.coupling_table(list(names), cases, res["coupling"], name_w=16, case_w=20)
 
     # ── TABLE 2b — the small-multiple panels' SHAPE ────────────────────────
     # TABLES 1 and 2 give every panel's location (RMS, median) and its gain;
@@ -1336,7 +1463,7 @@ def make_plots(res, outdir="Images"):
                 t[0],
                 t[1],
                 t[2],
-                f"C{i_c} ({_axis_label(c['dir'])})",
+                f"C{i_c} ({_axis_label(c['site'])})",
                 fontsize=8 * FONT_SCALE,
                 color=ACCENT,
                 ha="center",
@@ -1841,6 +1968,13 @@ def make_plots(res, outdir="Images"):
     n_m, n_n = sp["ch_modes"]
 
     def _groups(key):
+        if key == "ch_kr":  # normalized CH: unit-wide bins of k·R, pooled
+            b = np.floor(sp["ch_kR"]).astype(int)
+            xs = np.unique(b)
+            return xs + 0.5, [np.where(b == v)[0] for v in xs]
+        if key == "ch" and sp.get("ch_m") is not None:  # normalized CH, pooled by m
+            xs = np.unique(sp["ch_m"])
+            return xs, [np.where(sp["ch_m"] == m)[0] for m in xs]
         if key == "sh":  # group by degree n
             xs, gr, acc = [], [], 0
             for n in range(Lmin, Lmax + 1):
@@ -1855,12 +1989,15 @@ def make_plots(res, outdir="Images"):
         xs = np.arange(n_m)
         return xs, [np.where(azi == m)[0] for m in xs]
 
-    for key, xlab in [
+    fig4_keys = [
         ("sh", r"SH degree $n$  [-]"),
         ("ch", r"CH azimuthal order $m$  [-]"),
-    ]:
+    ]
+    if sp.get("ch_kR") is not None:
+        fig4_keys.append(("ch_kr", r"CH radial wavenumber $kR$  [-]"))
+    for key, xlab in fig4_keys:
         fig, ax = plt.subplots(figsize=FS)
-        d = sp[key]
+        d = sp["ch" if key == "ch_kr" else key]
         pre, post = d["data"], d["data"] - d["model"]
         xs, gr = _groups(key)
         r = lambda v: np.array([np.sqrt(np.mean(v[g] ** 2)) for g in gr])
@@ -1921,6 +2058,39 @@ def make_plots(res, outdir="Images"):
             fig,
             os.path.join(outdir, f"global_pt2_fig5_coefficients_{key}.pdf"),
             bbox_inches="tight",
+        )
+
+    # ---- FIG 5b: power spectrum of the MEASURED field, and its uncertainty ----
+    # pt1's fig 4b (`G.power_spectrum_plot`): the whole measured coefficients
+    # (body + anomalies + noise), as power per group.  The CH network is pooled
+    # as in fig 5 and divided by n_cyl, so the CH curves are the MEAN
+    # single-patch spectrum and sit on the same scale as pt1's one patch.
+    sh_ok = G.sh_real_mask(Lmin, Lmax)
+    psd_ylab = {
+        "sh": r"Power per Degree  $\sum_m (\bar C_{nm}^2+\bar S_{nm}^2)$  [-]",
+        "ch": "Power per Azimuthal Order  [-]",
+        "ch_kr": r"Power per Unit $kR$  [-]",
+    }
+    for key, xlab in fig4_keys:
+        d = sp["ch" if key == "ch_kr" else key]
+        xs, gr = _groups(key)
+        if key == "sh":
+            gr = [g[sh_ok[g]] for g in gr]
+        G.power_spectrum_plot(
+            xs,
+            gr,
+            d["homog"] + d["data"],
+            d["sigma"],
+            xlab,
+            psd_ylab[key],
+            os.path.join(outdir, f"global_pt2_fig5b_psd_{key}.pdf"),
+            scale=1.0 if key == "sh" else 1.0 / sp["n_cyl"],
+            meas_label=(
+                "Measured: body + anomalies + noise"
+                if key == "sh"
+                else f"Measured: body + anomalies + noise, mean over {sp['n_cyl']} patches"
+            ),
+            xticks=np.arange(0, xs.max() + 1.5, 2) if key == "ch_kr" else None,
         )
 
 
@@ -2055,12 +2225,12 @@ def sweep_lmax_sh(res, L_values=None, alphas=(None,), ch_alpha=None):
     for a in alphas:
         a_ch = a if ch_alpha is None else ch_alpha
         sig_ch = [
-            G.od_sigma(
+            G.ch_noise(
                 G.ch_coefficients_total(beta_true, P, bulk, q["obs"], q["pinv"]),
                 eps,
+                ch_modes,
+                q["chm"],
                 alpha=a_ch,
-                kind="ch",
-                n_max=ch_modes[1],
             )
             for q in pre
         ]
@@ -2075,11 +2245,17 @@ def sweep_lmax_sh(res, L_values=None, alphas=(None,), ch_alpha=None):
         for L in L_values:
             k_n = G._sh_count(L)
             A_sh = A_sh_top[:k_n]
-            # sigma rebuilt from the TRUNCATED measured vector: a solution that
-            # stops at L never saw the degrees above it, and the noise floor is
-            # a fraction of the RMS of what was actually measured
-            sig_sh = G.od_sigma(
-                cs_top[:k_n] + A_sh @ beta_true, eps, alpha=a, Lmin=G.SH_LMIN
+            # sigma from the TRUNCATED measured vector, with the shaped rule
+            # calibrated over the NOMINAL band, so a degree's sigma does not
+            # change with where the expansion is cut (see the same note in
+            # G.sweep_lmax_sh and G.od_sigma's `index_top`)
+            sig_sh = G.sh_noise(
+                cs_top[:k_n] + A_sh @ beta_true,
+                eps,
+                Rref,
+                bulk,
+                alpha=a,
+                index_top=res["Lmax_sh"],
             )
             for k in keys:
                 idx_k, use_sh_k = cfg[k]
@@ -2146,7 +2322,8 @@ def sweep_report(sw):
         f"  covered anomaly: {names[sw['i_cov']]} | deep anomaly: "
         f"{names[sw['i_deep']]}"
     )
-    print(f"  {sw['n_cyl']} cylinders, CH modes {sw['ch_modes']}, eps = {sw['eps']}")
+    ch_lab = f"CH modes {sw['ch_modes']}" if G.NOISE_MODEL == "od" else "CH normalized (α = 100)"
+    print(f"  {sw['n_cyl']} cylinders, {ch_lab}, eps = {sw['eps']}")
     print(
         f"  Prior-dominated: R = posterior sigma / prior sigma >= "
         f"{sw['prior_ratio_threshold']:.2f}."
@@ -2487,6 +2664,8 @@ if __name__ == "__main__":
         "global_pt2_fig4b_separability_position_net.pdf",
         "global_pt2_fig5_coefficients_sh.pdf",
         "global_pt2_fig5_coefficients_ch.pdf",
+        "global_pt2_fig5b_psd_sh.pdf",
+        "global_pt2_fig5b_psd_ch.pdf",
         "global_pt2_fig6c_lsh_mass_prior_ratio.pdf",
         "global_pt2_fig6d_lsh_position_prior_ratio.pdf",
     ):
