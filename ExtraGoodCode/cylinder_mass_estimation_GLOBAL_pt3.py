@@ -105,6 +105,9 @@ import time
 import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from scipy.spatial import cKDTree
 from scipy.stats import spearmanr
 
@@ -113,7 +116,6 @@ import cylinder_mass_estimation_GLOBAL_pt2 as P2  # pt2 network machinery
 
 COLOR = G.COLOR
 ACCENT = G.ACCENT
-mpl.rcParams.update({"axes.prop_cycle": mpl.cycler(color=COLOR), "figure.dpi": 110})
 SEP = "=" * 78
 
 # cylinder geometry — identical to pt2 so the networks are comparable
@@ -1111,14 +1113,14 @@ def make_plots(res, outdir="Images"):
     fps = picks["FPS (geometry)"]
 
     # ---- FIG 1: criterion maps + what each strategy picks ------------------
-    fig = plt.figure(figsize=(18.5, 9.5))
+    fig = plt.figure(figsize=(FIG.TXT_W, 3.68))
     ax = fig.add_subplot(2, 3, 1, projection="3d")
     step = max(1, len(F) // 9000)
     ax.add_collection3d(
         Poly3DCollection(
             V[F[::step]],
             alpha=0.10,
-            facecolor="#9ecae1",
+            facecolor=FIG.SKY,
             edgecolor="0.6",
             linewidths=0.1,
         )
@@ -1131,17 +1133,17 @@ def make_plots(res, outdir="Images"):
             p[0],
             p[1],
             p[2],
-            s=80,
+            s=39,
             depthshade=False,
             edgecolor="k",
             color=G.COLOR[0] if b > 0 else G.COLOR[2],
         )
         # name only: this panel is one of six, and the β values are in the
         # printed table — full labels collide at this size
-        ax.text(p[0], p[1], p[2], f"  {nm.split()[0]}", fontsize=7.5)
-    ax.plot([], [], color=ACCENT, lw=2, label="FPS network")
-    ax.scatter([], [], color=G.COLOR[0], label=r"anomaly $\beta_j>0$")
-    ax.scatter([], [], color=G.COLOR[2], label=r"anomaly $\beta_j<0$")
+        ax.text(p[0], p[1], p[2], f"  {nm.split()[0]}", fontsize=FIG.FS_TEXT)
+    ax.plot([], [], color=ACCENT, lw=1.4, label="FPS Network")
+    ax.scatter([], [], color=G.COLOR[0], label=r"Anomaly $\beta_j>0$")
+    ax.scatter([], [], color=G.COLOR[2], label=r"Anomaly $\beta_j<0$")
     ax.set_xlabel("x [LU]")
     ax.set_ylabel("y [LU]")
     ax.set_zlabel("z [LU]")
@@ -1160,7 +1162,7 @@ def make_plots(res, outdir="Images"):
         ax.set_box_aspect([1, 1, 1])
     except Exception:
         pass
-    ax.legend(fontsize=8, loc="upper left")
+    ax.legend(loc="upper left")
 
     lon, lat = _lonlat(cand)
     panels = [
@@ -1202,47 +1204,45 @@ def make_plots(res, outdir="Images"):
     mlon, mlat = _lonlat(P)
     for pos, score, key, title in panels:
         a = fig.add_subplot(2, 3, pos)
-        sc = a.scatter(lon, lat, c=score, s=42, cmap="viridis")
+        sc = a.scatter(lon, lat, c=score, s=21, cmap="viridis")
         a.scatter(
-            mlon, mlat, marker="x", s=70, color=ACCENT, lw=2, label="mascon (sub-point)"
+            mlon, mlat, marker="x", s=34, color=ACCENT, lw=1.4, label="Mascon (Sub-point)"
         )
         a.scatter(
             lon[fps],
             lat[fps],
-            s=230,
+            s=113,
             marker="s",
             facecolor="none",
             edgecolor="k",
-            lw=1.1,
-            label="FPS picks (baseline)",
+            lw=0.75,
+            label="FPS Picks (Baseline)",
         )
         if key is not None:
             a.scatter(
                 lon[picks[key]],
                 lat[picks[key]],
-                s=150,
+                s=73,
                 facecolor="none",
                 edgecolor="k",
-                lw=2.4,
-                label="this criterion's picks",
+                lw=1.7,
+                label="This Criterion's Picks",
             )
         if pos == 5:  # show where the tracking data are missing
             for g in res["gap_lon"]:
-                a.axvline(((g + 180) % 360) - 180, color=ACCENT, ls="--", lw=1.2)
-        plt.colorbar(sc, ax=a, label="score")
-        a.set_xlabel("longitude [deg]")
-        a.set_ylabel("latitude [deg]")
-        a.set_title(title, fontsize=10)
-        a.legend(fontsize=7, loc="lower left", framealpha=0.9)
+                a.axvline(((g + 180) % 360) - 180, color=ACCENT, ls="--", lw=0.85)
+        plt.colorbar(sc, ax=a, label="Score")
+        a.set_xlabel("Longitude [deg]")
+        a.set_ylabel("Latitude [deg]")
+        a.set_title(title)
+        a.legend(loc="lower left")
     fig.suptitle(
         "Where should the cylinders go?  SH-aware criterion maps on the "
         "common candidate pool",
-        fontsize=13,
     )
     fig.tight_layout()
     fig.savefig(
         os.path.join(outdir, "global_pt3_fig1_criteria.pdf"),
-        dpi=180,
         bbox_inches="tight",
     )
 
@@ -1253,7 +1253,7 @@ def make_plots(res, outdir="Images"):
     fig, axes = plt.subplots(
         1,
         ncol,
-        figsize=(19 if has_sweep else 15.5, 5.8),
+        figsize=FIG.size(19 if has_sweep else 15.5, 5.8),
         gridspec_kw={"width_ratios": [2.4, 1, 1.3][:ncol]},
     )
     a1, a2 = axes[0], axes[1]
@@ -1269,35 +1269,35 @@ def make_plots(res, outdir="Images"):
             w,
             color=col,
             edgecolor="k",
-            lw=0.5,
+            lw=0.35,
             label=k,
         )
-    a1.axvline(len(P) - 0.5, color="0.6", ls="--", lw=1.2)
+    a1.axvline(len(P) - 0.5, color="0.6", ls="--", lw=0.85)
     a1.set_yscale("log")
     a1.set_xticks(x)
     a1.set_xticklabels(
-        [n.replace(" ", "\n") for n in names] + ["BODY\n$\\tilde\\beta$"], fontsize=8
+        [n.replace(" ", "\n") for n in names] + ["BODY\n$\\tilde\\beta$"]
     )
-    a1.set_ylabel(r"mass-fraction 1$\sigma$ uncertainty $\sigma_\beta$  [-]  (MC)")
+    a1.set_ylabel(r"Mass-fraction 1$\sigma$ Uncertainty $\sigma_\beta$  [-]  (MC)")
     a1.set_title(
         "Mass-fraction recovery per anomaly (sorted shallow to deep)\n"
         r"plus the derived body fraction $\tilde\beta=1-\sum\beta_j$"
     )
-    a1.grid(True, axis="y", which="both", alpha=0.3)
-    a1.legend(fontsize=8)
+    a1.grid(True, axis="y", which="both")
+    a1.legend()
 
     gm = [np.exp(np.mean(np.log(sig[k]))) for k in cases]
     wc = [sig[k].max() for k in cases]
     xx = np.arange(len(cases))
-    a2.bar(xx - 0.2, gm, 0.4, color=COLOR[2], edgecolor="k", label="geometric mean")
-    a2.bar(xx + 0.2, wc, 0.4, color=COLOR[0], edgecolor="k", label="worst case")
+    a2.bar(xx - 0.2, gm, 0.4, color=COLOR[2], edgecolor="k", label="Geometric Mean")
+    a2.bar(xx + 0.2, wc, 0.4, color=COLOR[0], edgecolor="k", label="Worst Case")
     a2.set_yscale("log")
     a2.set_xticks(xx)
-    a2.set_xticklabels([_SHORT.get(k, k) for k in cases], fontsize=8)
+    a2.set_xticklabels([_SHORT.get(k, k) for k in cases])
     a2.set_ylabel(r"$\sigma_\beta$  [-]  (MC)")
-    a2.set_title("Aggregate on THIS interior:\ncoverage is the worst-case bar")
-    a2.grid(True, axis="y", which="both", alpha=0.3)
-    a2.legend(fontsize=8)
+    a2.set_title('Aggregate on THIS Interior:\nCoverage is the Worst-case Bar')
+    a2.grid(True, axis="y", which="both")
+    a2.legend()
 
     if has_sweep:  # the verdict panel: does any criterion survive averaging?
         a3 = axes[2]
@@ -1309,38 +1309,37 @@ def make_plots(res, outdir="Images"):
                 np.full_like(v, i)
                 + np.random.default_rng(i).uniform(-0.13, 0.13, len(v)),
                 v,
-                s=26,
+                s=13,
                 color=cols[cases.index(k)],
                 edgecolor="k",
-                lw=0.4,
+                lw=0.3,
                 zorder=3,
             )
             a3.plot(
-                [i - 0.28, i + 0.28], [np.median(v)] * 2, color="k", lw=2.2, zorder=4
+                [i - 0.28, i + 0.28], [np.median(v)] * 2, color="k", lw=1.55, zorder=4
             )
         a3.axhline(
-            1.0, color=ACCENT, ls="--", lw=1.5, label="parity with farthest-point"
+            1.0, color=ACCENT, ls="--", lw=1.05, label="Parity with Farthest-point"
         )
         a3.set_yscale("log")
         a3.set_xticks(range(len(keys)))
-        a3.set_xticklabels([_SHORT.get(k, k) for k in keys], fontsize=8)
-        a3.set_ylabel(r"worst-case $\sigma_\beta$ improvement over FPS  [-]  (MC)")
+        a3.set_xticklabels([_SHORT.get(k, k) for k in keys])
+        a3.set_ylabel(r"Worst-case $\sigma_\beta$ Improvement over FPS  [-]  (MC)")
         a3.set_title(
             f"Across {len(sw[keys[0]])} independent interiors\n"
             "(bar = median; below the line = worse than geometry)"
         )
-        a3.grid(True, axis="y", which="both", alpha=0.3)
-        a3.legend(fontsize=8)
+        a3.grid(True, axis="y", which="both")
+        a3.legend()
     fig.tight_layout()
     fig.savefig(
         os.path.join(outdir, "global_pt3_fig2_massratio.pdf"),
-        dpi=180,
         bbox_inches="tight",
     )
 
     # ---- FIG 3: position recovery ------------------------------------------
     if res["pos_rms"]:
-        fig, ax = plt.subplots(figsize=(13.5, 5.6))
+        fig, ax = plt.subplots(figsize=(FIG.TXT_W, 2.97))
         pr = res["pos_rms"]
         # NOT fig 2's `x`: that one carries an extra slot for the derived body
         # fraction, which has no position — this axis is one bar per anomaly
@@ -1352,23 +1351,22 @@ def make_plots(res, outdir="Images"):
                 w,
                 color=col,
                 edgecolor="k",
-                lw=0.5,
+                lw=0.35,
                 label=k,
             )
         ax.set_yscale("log")
         ax.set_xticks(xp)
-        ax.set_xticklabels([n.replace(" ", "\n") for n in names], fontsize=8)
-        ax.set_ylabel("position RMS error [LU]  (MC)")
+        ax.set_xticklabels([n.replace(" ", "\n") for n in names])
+        ax.set_ylabel("Position RMS Error [LU]  (MC)")
         ax.set_title(
             "Position recovery of randomly placed mascons: "
             "geometric vs SH-aware networks"
         )
-        ax.grid(True, axis="y", which="both", alpha=0.3)
-        ax.legend(fontsize=8)
+        ax.grid(True, axis="y", which="both")
+        ax.legend()
         fig.tight_layout()
         fig.savefig(
             os.path.join(outdir, "global_pt3_fig3_position.pdf"),
-            dpi=180,
             bbox_inches="tight",
         )
     plt.show()

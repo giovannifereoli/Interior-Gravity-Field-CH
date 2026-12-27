@@ -123,6 +123,7 @@ from dataclasses import dataclass
 import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from mpl_toolkits.mplot3d import proj3d
 from scipy.special import jv as BesselJ, jvp as BesselJp, jn_zeros
@@ -171,7 +172,7 @@ CH_MODES = CH_PRESETS[CH_VERSION]["ch_modes"]
 #   3 bluish green third configuration, truth draws
 #   4 purple       spare / accents
 #   5 sky blue     sixth series (the CH patch curves in pt2 fig 5)
-COLOR = ["#D55E00", "#E69F00", "#0072B2", "#009E73", "#CC79A7", "#56B4E9"]
+COLOR = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.GREEN, FIG.PURPLE, FIG.SKY]
 # ── the observation models, named once ──────────────────────────────────────
 # Every table column, every curve and every Monte-Carlo output in this file is
 # keyed by one of these, and pt2 keys its own (longer) list the same way.  The
@@ -189,7 +190,7 @@ CASES = (SH_ONLY, CH_ONLY, SH_CH)
 # be confused with either the mid blue or the vermillion, and is separable under
 # the common colour-vision deficiencies (it differs from both in lightness as
 # well as in hue, so it survives greyscale too).
-CH_VIOLET = "#5D3A9B"
+CH_VIOLET = FIG.VIOLET
 CASE_COLOR = {SH_ONLY: COLOR[2], CH_ONLY: CH_VIOLET, SH_CH: COLOR[0]}
 CASE_MARKER = {SH_ONLY: "o", CH_ONLY: "^", SH_CH: "s"}
 CASE_LS = {SH_ONLY: "-", CH_ONLY: ":", SH_CH: "--"}
@@ -214,78 +215,18 @@ def case_blocks(A_sh, sig_sh, A_ch, sig_ch):
 
 # structural elements (cylinder outlines and their labels), kept clear of the
 # data colours above
-ACCENT = "#882255"
+ACCENT = FIG.WINE
 # Filename stem for every figure this module writes.  A variant script can
 # reassign it so its figures land beside these instead of overwriting them.
 PREFIX = "global_"
-# Render figure text with a real LaTeX engine (exact document fonts) or with
-# matplotlib's own mathtext (much faster).  A full run is several times slower
-# with USE_TEX on, because every label is a separate LaTeX compile.
-# Override from the shell without editing:  GLOBAL_NO_TEX=1 python ...
-USE_TEX = False  # os.environ.get("GLOBAL_NO_TEX", "") == ""
+# Figure style (fonts, sizes, colours, grids) comes from figstyle, shared with every
+# script of the repository and with the MCMC repository: figures are drawn at their
+# printed size (FIG.COL_W / FIG.TXT_W) with 7-8 pt Computer Modern text.
+# USE_TEX mirrors figstyle's renderer (FIGSTYLE_TEX=1 selects real LaTeX).
+USE_TEX = FIG.USE_TEX
+# Legacy multiplier of explicit text sizes, kept at 1 for modules that still read it.
+FONT_SCALE = 1.0
 
-
-# ── font scale ──────────────────────────────────────────────────────────────
-# ONE knob for every text size in this file: the rcParams below and every
-# explicit `fontsize=` / `labelsize=` are written as (base * FONT_SCALE).
-# Why it is needed: a 7.2 in wide figure dropped into a two-column paper at
-# \linewidth (~3.4 in) is scaled by ~0.47, so 12 pt is drawn on the page at
-# ~6 pt.  Raising this raises everything together and keeps the relative
-# hierarchy (axis labels > ticks > legends > inset labels) intact.
-#   1.00  on-screen sizes, correct if the figure is placed at its natural size
-#   1.35  legible at ~0.7 x reduction (single-column, 6.5 in text width)
-#   1.60  legible at ~0.5 x reduction (two-column journal)
-FONT_SCALE = 1.35
-
-mpl.rcParams.update(
-    {
-        "axes.prop_cycle": mpl.cycler(color=COLOR),
-        # USE_TEX (above) picks the renderer.  Every label in these scripts is
-        # written to be valid in BOTH modes — maths in $...$, no bare unicode,
-        # no % — so flipping the switch changes only the typeface and the speed.
-        "text.usetex": USE_TEX,
-        "font.family": "serif" if USE_TEX else "STIXGeneral",
-        "mathtext.fontset": "stix",
-        "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
-        "font.size": 12 * FONT_SCALE,
-        "axes.labelsize": 13 * FONT_SCALE,
-        "axes.titlesize": 13 * FONT_SCALE,
-        # ── journal styling ────────────────────────────────────────────
-        # Ticks inward on all four sides with minors, hairline spines, frameless
-        # legends, faint grids and 300 dpi output: the conventions AAS/Icarus
-        # figures follow.  Titles are NOT bold — a bold title inside a
-        # single-column figure competes with the caption below it.
-        "axes.linewidth": 0.8,
-        "axes.titleweight": "normal",
-        "axes.titlepad": 8.0,
-        "axes.labelpad": 3.5,
-        "xtick.direction": "in",
-        "ytick.direction": "in",
-        "xtick.top": True,
-        "ytick.right": True,
-        "xtick.minor.visible": True,
-        "ytick.minor.visible": True,
-        "xtick.major.width": 0.8,
-        "ytick.major.width": 0.8,
-        "xtick.minor.width": 0.6,
-        "ytick.minor.width": 0.6,
-        "xtick.major.size": 4.0,
-        "ytick.major.size": 4.0,
-        "xtick.minor.size": 2.2,
-        "ytick.minor.size": 2.2,
-        "legend.frameon": False,
-        "legend.handlelength": 1.8,
-        "legend.borderaxespad": 0.6,
-        "grid.linewidth": 0.5,
-        "grid.alpha": 0.25,
-        "lines.linewidth": 1.8,
-        "lines.markeredgewidth": 0.7,
-        "savefig.dpi": 300,
-        "savefig.bbox": "tight",
-        "pdf.fonttype": 42,  # editable text in the PDF, not outlines
-        "figure.dpi": 110,
-    }
-)
 G = 1.0  # gravitational constant in normalized units
 G_SI = 6.67430e-11  # polyhedral_gravity works in SI; divided out to get G = 1
 SEP = "=" * 70
@@ -4065,7 +4006,7 @@ def shaded_body(
     ax,
     V,
     F,
-    color="#9ecae1",
+    color=FIG.SKY,
     alpha=0.20,
     lw=0.0,
     zorder=1,
@@ -4373,7 +4314,7 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
             zorder=1,
         )
     for k in (3, 2, 1):
-        ax.plot(xe, k * ye, color="#9aa6bd", lw=0.6, zorder=1)
+        ax.plot(xe, k * ye, color=FIG.GREY, lw=0.4, zorder=1)
         # outside the frame: inside, the label would sit on its own hairline,
         # which now runs on to the right spine
         ax.annotate(
@@ -4382,7 +4323,7 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
             xycoords=("axes fraction", "data"),
             xytext=(4, 0),
             textcoords="offset points",
-            fontsize=8 * FONT_SCALE,
+            fontsize=FIG.FS_NOTE,
             color="0.45",
             ha="left",
             va="center",
@@ -4444,17 +4385,17 @@ def power_spectrum_plot(
         zorder=1,
         label=r"Uncertainty: $\sum\sigma^2$ (1$\sigma$)",
     )
-    ax.plot(xe, ye, color="#9aa6bd", lw=1.2, zorder=2)
+    ax.plot(xe, ye, color=FIG.GREY, lw=0.85, zorder=2)
     ok = P > 0  # an all-zero group (e.g. degree 1 of a centred body) has no log
     ax.plot(
         xs[ok],
         P[ok],
         "-o",
         color=COLOR[2],
-        lw=1.8,
-        ms=9,
+        lw=1.25,
+        ms=6.3,
         mec="k",
-        mew=0.7,
+        mew=0.5,
         zorder=5,
         label=meas_label,
     )
@@ -4465,7 +4406,7 @@ def power_spectrum_plot(
     ax.set_yscale("log")
     lo = min(E.min(), P[ok].min()) if ok.any() else E.min()
     ax.set_ylim(0.3 * lo, 3.0 * max(P.max(), E.max()))
-    ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+    ax.grid(True, axis="y", which="both")
     ax.set_axisbelow(True)
     # legend below the axes in a reserved strip, one column (as fig 4)
     handles, labels = ax.get_legend_handles_labels()
@@ -4475,7 +4416,6 @@ def power_spectrum_plot(
         labels,
         loc="lower center",
         ncol=1,
-        fontsize=9.5 * FONT_SCALE,
         frameon=False,
         bbox_to_anchor=(0.5, 0.012),
     )
@@ -4513,7 +4453,7 @@ def lognormal_overlay(ax, v, bins, color, ls="-", name="", npts=400):
         rf"{name} Log-normal fit: $\mu={med / 10 ** e:.2f}"
         rf"\times 10^{{{e}}}$, $\sigma=\times{fac:.2f}$"
     ).lstrip()
-    ax.plot(x, y, color=color, lw=2.0, ls=ls, zorder=7, label=lab)
+    ax.plot(x, y, color=color, lw=1.4, ls=ls, zorder=7, label=lab)
     return med, fac
 
 
@@ -4566,15 +4506,14 @@ def draw_silhouette(ax, V, F, i, j, color="0.82", edge="0.6", zorder=0):
 # individually, so nothing is composed into a multi-panel sheet here.  The sizes
 # are single-panel canvases; `bbox_inches="tight"` trims whatever the
 # equal-aspect panels leave over.
-FS = (7.2, 5.4)  # default standalone panel
-FS_SQ = (6.6, 6.2)  # equal-aspect scatter (the position clouds)
-FS_WIDE = (8.4, 5.0)  # equal-aspect panel with a wide footprint (silhouette)
+FS = (FIG.COL_W, 2.63)  # default standalone panel
+FS_SQ = (FIG.COL_W, 3.29)  # equal-aspect scatter (the position clouds)
+FS_WIDE = (FIG.TXT_W, 4.26)  # equal-aspect panel with a wide footprint (silhouette)
 
 
 # 3-D axis labels sit BEYOND their tick labels, and mplot3d's default labelpad
-# of 4 pt was already marginal — at FONT_SCALE > 1 the label lands on top of the
-# numbers.  Scale the pad with the text so the gap stays proportional.
-LPAD3D = 10 * FONT_SCALE
+# of 4 pt is marginal: the label lands on top of the numbers.
+LPAD3D = 6.0
 
 
 def _save3d(fig, outdir, name, **box):
@@ -4584,8 +4523,7 @@ def _save3d(fig, outdir, name, **box):
     mplot3d places the axis labels outside the axes' reported bounding box, so
     `bbox_inches="tight"` computes a crop that does not contain them and slices
     the z label off the right edge.  pad_inches only buys margin until the label
-    grows again — measured, it overhangs the tight bbox by ~0.42 in at
-    FONT_SCALE 1.35, and the fix would have to be re-tuned on every font change.
+    grows again, and the fix would have to be re-tuned on every font change.
     Reserving the margin inside the figure and saving the whole canvas is exact
     and costs no extra white border.  (A 3-D panel carrying a colour bar does not
     need this: the bar sits outboard of the z label and pulls the tight bbox out
@@ -4652,15 +4590,14 @@ def hist_legend(ax):
     column-wise, so each histogram lands directly above its own fit.
     """
     ax.legend(
-        fontsize=8 * FONT_SCALE,
         ncol=2,
         frameon=False,
-        loc="lower left",
-        bbox_to_anchor=(0.0, 1.01, 1.0, 0.2),
-        mode="expand",
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.01),  # centred, sized by its content (expand overlaps at print size)
         borderaxespad=0.0,
-        handletextpad=0.5,
-        columnspacing=1.2,
+        handlelength=1.4,
+        handletextpad=0.4,
+        columnspacing=0.9,
     )
 
 
@@ -4775,7 +4712,7 @@ def bouguer_map(
         dgr = 100.0 * dgr / g_cd
     dgr = dgr.reshape(LAT.shape)
 
-    fig, ax = plt.subplots(figsize=(10.2, 5.2))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 3.65))
     v = float(np.percentile(np.abs(dgr), 99)) or 1.0
     # gouraud, not flat: the disturbance is a smooth potential field and the
     # cell edges of a flat mesh read as structure that is not there
@@ -4798,12 +4735,12 @@ def bouguer_map(
         dgr,
         levels=lv[lv != 0],
         colors="k",
-        linewidths=0.45,
+        linewidths=0.3,
         alpha=0.35,
         zorder=2,
     )
     ax.contour(
-        lon, lat, dgr, levels=[0.0], colors="k", linewidths=1.3, alpha=0.8, zorder=3
+        lon, lat, dgr, levels=[0.0], colors="k", linewidths=0.9, alpha=0.8, zorder=3
     )
     # let the locator pick round ticks: the contour levels are a linspace and
     # reusing them put values like 0.2631 on the bar
@@ -4831,9 +4768,9 @@ def bouguer_map(
             lo_,
             la_,
             MK[j % len(MK)],
-            ms=10,
+            ms=7,
             mec="k",
-            mew=0.9,
+            mew=0.65,
             ls="none",
             zorder=6,
             color=COLOR[0] if beta[j] > 0 else COLOR[2],
@@ -4849,8 +4786,8 @@ def bouguer_map(
             marker="o",
             mfc="none",
             mec=ACCENT,
-            mew=2.0,
-            ms=19,
+            mew=1.4,
+            ms=13.3,
             ls="none",
             zorder=5,
         )
@@ -4861,8 +4798,8 @@ def bouguer_map(
             marker="o",
             mfc="none",
             mec=ACCENT,
-            mew=2.0,
-            ms=13,
+            mew=1.4,
+            ms=9.1,
             ls="none",
             label="CH Cylinder",
         )
@@ -4875,11 +4812,10 @@ def bouguer_map(
     ax.set_yticks(np.arange(-90, 91, 30))
     ax.set_xlabel(r"Longitude  [$^\circ$]")
     ax.set_ylabel(r"Latitude  [$^\circ$]")
-    ax.grid(True, which="both", ls=":", alpha=0.45)
+    ax.grid(True, which="both", ls=":", color="0.35", alpha=0.5)  # graticule over the map
     ax.set_axisbelow(False)
     n_e = len(Pa) + (1 if marks else 0)
     ax.legend(
-        fontsize=8.5 * FONT_SCALE,
         ncol=min(4, n_e),
         frameon=False,
         loc="lower left",
@@ -4893,7 +4829,7 @@ def bouguer_map(
     return fig
 
 
-def centred_rows_legend(ax, ncol, fontsize=7.5, y0=1.02, dy=0.075, **kw):
+def centred_rows_legend(ax, ncol, fontsize=FIG.FS_TEXT, y0=1.02, dy=0.075, **kw):
     """
     A legend above `ax` whose every ROW is centred.
 
@@ -4915,7 +4851,7 @@ def centred_rows_legend(ax, ncol, fontsize=7.5, y0=1.02, dy=0.075, **kw):
             loc="lower center",
             ncol=len(idx),
             frameon=False,
-            fontsize=fontsize * FONT_SCALE,
+            fontsize=fontsize,
             bbox_to_anchor=(0.5, y0 + dy * r),
             **kw,
         )
@@ -4942,7 +4878,7 @@ def case_hist(ax, series, xlabel, n_label):
             color=CASE_COLOR[k],
             alpha=0.75,
             edgecolor="k",
-            lw=0.5,
+            lw=0.35,
             label=k,
         )
     # the fitted PDF carries the centre AND the width, and its legend entry
@@ -4952,7 +4888,7 @@ def case_hist(ax, series, xlabel, n_label):
     ax.set_xscale("log")
     ax.set_xlabel(xlabel)
     ax.set_ylabel(f"Truth Interiors  (of {n_label})  [-]")
-    ax.grid(True, which="both", ls=":", alpha=0.45)
+    ax.grid(True, which="both")
     ax.set_axisbelow(True)
     hist_legend(ax)
 
@@ -4992,7 +4928,7 @@ def reach_panels(
     """
     fin = np.concatenate([maps[k][np.isfinite(maps[k])] for k in CASES])
     vmin, vmax = float(np.percentile(fin, 1)), float(min(fin.max(), ceiling))
-    fig, axes = plt.subplots(1, 3, figsize=(12.6, 3.3), sharex=True, sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(FIG.TXT_W, 1.88), sharex=True, sharey=True)
     for axm, key in zip(axes, CASES):
         cmesh = axm.pcolormesh(
             x,
@@ -5010,7 +4946,7 @@ def reach_panels(
             maps[key],
             levels=list(levels),
             colors="k",
-            linewidths=0.45,
+            linewidths=0.3,
             alpha=0.35,
             zorder=3,
         )
@@ -5028,11 +4964,11 @@ def reach_panels(
                 "*" if j == star else "o",
                 color="w",
                 mec="k",
-                mew=0.8,
+                mew=0.55,
                 ms=14 if j == star else 9,
                 zorder=5,
             )
-        axm.set_title(titles[key], fontsize=10.5 * FONT_SCALE)
+        axm.set_title(titles[key])
         axm.set_xlabel("x [LU]")
         # Limits from the BODY, not from the data: the cylinder outlines reach
         # far outside it (in pt2 they point six ways and would widen x by 40%),
@@ -5047,7 +4983,7 @@ def reach_panels(
     # shrink: the panels are equal-aspect and do not fill the canvas height, so
     # an unshrunk bar stands taller than the maps it describes
     cbm = fig.colorbar(cmesh, ax=axes, pad=0.02, fraction=0.030, shrink=0.95)
-    cbm.set_label(cbar_label, fontsize=10.5 * FONT_SCALE)
+    cbm.set_label(cbar_label)
     fig.savefig(path, bbox_inches="tight")
 
 
@@ -5061,7 +4997,7 @@ def make_plots(res, outdir="Images"):
     # ---- FIG 1: the interior model in 3-D -----------------------------------
     det = res["det"]
     ft = res["beta_true"]
-    fig = plt.figure(figsize=(8.6, 7.2))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.99))
     ax = fig.add_subplot(111, projection="3d")
     step = max(1, len(F) // 8000)
     shaded_body(ax, V, F[::step])
@@ -5086,17 +5022,17 @@ def make_plots(res, outdir="Images"):
                 p_a[1],
                 p_a[2],
                 nm.split()[0],
-                fontsize=9.5 * FONT_SCALE,
+                fontsize=FIG.FS_TEXT,
                 va="center",
-                bbox=dict(fc="white", ec="none", alpha=0.72, pad=1.4),
+                bbox=FIG.BOX,
             )
         )
     ax.set_xlabel("x [LU]", labelpad=LPAD3D)
     ax.set_ylabel("y [LU]", labelpad=LPAD3D)
     ax.set_zlabel("z [LU]", labelpad=LPAD3D)
     set_axes_true_shape(ax, np.vstack([V, cylinder_hull(cyl)]))
-    ax.scatter([], [], color=COLOR[0], s=70, label=r"Anomaly $\beta_j>0$")
-    ax.scatter([], [], color=COLOR[2], s=70, label=r"Anomaly $\beta_j<0$")
+    ax.scatter([], [], color=COLOR[0], s=34, label=r"Anomaly $\beta_j>0$")
+    ax.scatter([], [], color=COLOR[2], s=34, label=r"Anomaly $\beta_j<0$")
     # The target used to be a star among dots, then the BIG ball — which it can
     # no longer be, since it is also the shallowest anomaly and `mascon_radii`
     # has to shrink it to keep it inside the body.  Nothing in the scene singles
@@ -5106,10 +5042,10 @@ def make_plots(res, outdir="Images"):
         [],
         [],
         color=COLOR[0] if ft[tgt] > 0 else COLOR[2],
-        s=70,
+        s=34,
         label=f"{names[tgt].split()[0]} (CH Target)",
     )
-    ax.legend(loc="upper left", fontsize=8 * FONT_SCALE)
+    ax.legend(loc="upper left")
     # last, and after the limits: the names are placed on the page, not in LU
     place_labels(fig, ax, tx, P, rb)
 
@@ -5163,41 +5099,43 @@ def make_plots(res, outdir="Images"):
         ax.scatter(
             xk,
             bts[:, k],
-            s=26,
+            s=13,
             color=COLOR[3],
             edgecolor="k",
-            lw=0.35,
+            lw=0.3,
             alpha=0.8,
             zorder=3,
             label="Truth Draws" if k == 0 else None,
         )
-    ax.plot(range(len(ft)), ft, "k*", ms=17, zorder=6, label="Nominal Truth")
+    ax.plot(range(len(ft)), ft, "k*", ms=11.9, zorder=6, label="Nominal Truth")
     ax.plot(
         range(len(ft)),
         tmc["m_rep_beta"],
         "P",
         color=ACCENT,
-        ms=11,
+        ms=7.7,
         zorder=5,
         label="Interior Used for the Ellipses",
     )
-    ax.axhline(0.0, color="k", lw=0.8)
+    ax.axhline(0.0, color="k", lw=0.55)
     ax.set_xticks(range(len(names)))
-    ax.set_xticklabels([n.split()[0] for n in names], fontsize=10 * FONT_SCALE)
+    ax.set_xticklabels([n.split()[0] for n in names])
     ax.set_xlim(-0.55, len(names) - 0.45)
     ax.set_ylabel(r"Truth Mass Fraction  $\beta_j$  [-]")
-    ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+    ax.grid(True, axis="y", which="both")
     ax.set_axisbelow(True)
     # above the axes: the draws fill the panel top to bottom, so any in-axes
     # legend lands on data
     ax.legend(
-        fontsize=9 * FONT_SCALE,
         ncol=3,
         frameon=False,
-        loc="lower left",
-        bbox_to_anchor=(0.0, 1.01, 1.0, 0.2),
-        mode="expand",
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.01),
         borderaxespad=0.0,
+        handlelength=1.4,
+        handletextpad=0.4,
+        columnspacing=0.9,
+        markerscale=0.7,
     )
     _save(fig, outdir, PREFIX + "fig2a_massfraction_truths.pdf")
 
@@ -5223,7 +5161,7 @@ def make_plots(res, outdir="Images"):
         axc.scatter(
             cA[:, 0],
             cA[:, 1],
-            s=36,
+            s=18,
             color=COLOR[2],
             edgecolor="none",
             alpha=0.40,
@@ -5236,7 +5174,7 @@ def make_plots(res, outdir="Images"):
             mu_sh,
             cov_sh,
             "k",
-            lw=2.4,
+            lw=1.7,
             zorder=6,
             label=rf"SH Analytical {COV_NSIG:.0f}$\sigma$" if first else None,
         )
@@ -5248,7 +5186,7 @@ def make_plots(res, outdir="Images"):
         axc.scatter(
             c_ch[:, 0],
             c_ch[:, 1],
-            s=26,
+            s=13,
             color=CASE_COLOR[CH_ONLY],
             edgecolor="none",
             alpha=0.45,
@@ -5260,7 +5198,7 @@ def make_plots(res, outdir="Images"):
             mu_ch,
             cov_ch,
             "k",
-            lw=2.2,
+            lw=1.55,
             ls="-.",
             zorder=6.5,
             label=(rf"{CH_ONLY} Analytical {COV_NSIG:.0f}$\sigma$" if first else None),
@@ -5268,7 +5206,7 @@ def make_plots(res, outdir="Images"):
         axc.scatter(
             cB[:, 0],
             cB[:, 1],
-            s=22,
+            s=11,
             color=COLOR[0],
             edgecolor="none",
             alpha=0.65,
@@ -5280,7 +5218,7 @@ def make_plots(res, outdir="Images"):
             mu_shch,
             cov_shch,
             "k",
-            lw=2.4,
+            lw=1.7,
             ls=":",
             zorder=7,
             label=rf"SH + CH Analytical {COV_NSIG:.0f}$\sigma$" if first else None,
@@ -5289,9 +5227,9 @@ def make_plots(res, outdir="Images"):
             *tru,
             "*",
             color="w",
-            ms=15,
+            ms=10.5,
             mec="k",
-            mew=1.1,
+            mew=0.75,
             zorder=8,
             label="Truth" if first else None,
         )
@@ -5310,11 +5248,11 @@ def make_plots(res, outdir="Images"):
         axc.set_xlim(mu_sh[0] - rx, mu_sh[0] + rx)
         axc.set_ylim(mu_sh[1] - ry, mu_sh[1] + ry)
         axc.set_ylabel(
-            rf"$\beta$  {names[ko].split()[0]}  [-]", fontsize=10 * FONT_SCALE
+            rf"$\beta$  {names[ko].split()[0]}  [-]"
         )
         axc.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
         axc.yaxis.get_offset_text().set_fontsize(8)
-        axc.grid(True, which="both", ls=":", alpha=0.45)
+        axc.grid(True, which="both")
         axc.set_axisbelow(True)
 
         # SH+CH is ~20x tighter in the target direction, so at the SH scale its
@@ -5344,7 +5282,7 @@ def make_plots(res, outdir="Images"):
         axin.scatter(
             cB[:, 0],
             cB[:, 1],
-            s=26,
+            s=13,
             color=COLOR[0],
             edgecolor="none",
             alpha=0.45,
@@ -5356,7 +5294,7 @@ def make_plots(res, outdir="Images"):
         axin.scatter(
             c_ch[:, 0],
             c_ch[:, 1],
-            s=26,
+            s=13,
             color=CASE_COLOR[CH_ONLY],
             edgecolor="none",
             alpha=0.45,
@@ -5371,12 +5309,12 @@ def make_plots(res, outdir="Images"):
             mu_ch,
             cov_ch,
             "k",
-            lw=1.8,
+            lw=1.25,
             ls="-.",
             zorder=5,
         )
-        cov_ellipse_nsig(axin, mu_shch, cov_shch, "k", lw=2.2, ls=":", zorder=6)
-        axin.plot(*tru, "*", color="w", ms=12, mec="k", mew=0.9, zorder=8)
+        cov_ellipse_nsig(axin, mu_shch, cov_shch, "k", lw=1.55, ls=":", zorder=6)
+        axin.plot(*tru, "*", color="w", ms=8.4, mec="k", mew=0.65, zorder=8)
         axin.set_xlim(mu_shch[0] - rbx, mu_shch[0] + rbx)
         axin.set_ylim(mu_shch[1] - rby, mu_shch[1] + rby)
         # same wording as the position panel's inset.  White backing: the title
@@ -5384,12 +5322,12 @@ def make_plots(res, outdir="Images"):
         # points showing through the letters make it hard to read at print size.
         axin.set_title(
             "CH / SH + CH Zoom",
-            fontsize=7 * FONT_SCALE,
+            fontsize=FIG.FS_TEXT,
             color=COLOR[0],
             pad=4,  # clears the inset's own top spine
-            bbox=dict(fc="white", ec="none", pad=1.5),
+            bbox=FIG.BOX,
         )
-        axin.tick_params(labelsize=5.5 * FONT_SCALE, pad=1)
+        axin.tick_params(labelsize=FIG.FS_SMALL, pad=1)
         # 3 ticks collide at this width, so 2 -- and the TOP y label is pruned:
         # it sits at the frame's top-left corner, exactly where the title is, and
         # once the component is negative the minus sign makes it wide enough to
@@ -5411,7 +5349,7 @@ def make_plots(res, outdir="Images"):
                 fill=False,
                 ec="0.35",
                 ls="--",
-                lw=1.1,
+                lw=0.75,
                 zorder=9,
             )
         )
@@ -5423,7 +5361,7 @@ def make_plots(res, outdir="Images"):
             axc, 4, y0=1.06, dy=0.075, handletextpad=0.4, columnspacing=1.0
         )
         axc.set_xlabel(
-            rf"$\beta$  {names[jt].split()[0]}  [-]", fontsize=10 * FONT_SCALE
+            rf"$\beta$  {names[jt].split()[0]}  [-]"
         )
         _save(fig, outdir, f"{PREFIX}fig2a_massfraction_cov{row + 1}.pdf")
 
@@ -5441,12 +5379,12 @@ def make_plots(res, outdir="Images"):
     # there are three models now: at 7.6 in the six entries ran off the right
     # edge of the axes whatever the column count, and the threshold annotation
     # collided with the gain bar underneath it.
-    fig, ax = plt.subplots(figsize=(10.4, 5.9))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.06))
     mug, acc = det["mu_grid"], det["acc"]
     rel = {k: 100.0 * det["rms"][k] / mug for k in CASES}
 
     ax.axhspan(acc, 1e6, color="0.5", alpha=0.15, lw=0, zorder=1)
-    ax.axhline(acc, color="0.3", ls="-", lw=1.4, zorder=4)
+    ax.axhline(acc, color="0.3", ls="-", lw=1, zorder=4)
     # RIGHT end of the threshold line, not the left: the curves fall with slope
     # -1, so the left end is where they are highest and the gain bar sits, and
     # the label had to squeeze between them.  Above the line on the right there
@@ -5455,7 +5393,7 @@ def make_plots(res, outdir="Images"):
         mug.max() * 1.35,
         acc * 1.14,
         rf"Identifiability Threshold: {acc:.0f}" + (r"$\%$" if USE_TEX else "%"),
-        fontsize=9 * FONT_SCALE,
+        fontsize=FIG.FS_TEXT,
         ha="right",
         va="bottom",
         color="0.15",
@@ -5467,7 +5405,7 @@ def make_plots(res, outdir="Images"):
             mug,
             100.0 * det["sd"][k] / mug,
             color=CASE_COLOR[k],
-            lw=1.4,
+            lw=1,
             ls="--",
             alpha=0.85,
             zorder=3,
@@ -5478,9 +5416,9 @@ def make_plots(res, outdir="Images"):
             rel[k],
             CASE_MARKER[k],
             color=CASE_COLOR[k],
-            ms=6,
+            ms=4.2,
             mec="k",
-            mew=0.5,
+            mew=0.35,
             ls="none",
             zorder=5,
             label=rf"{k}: MC RMS Error",
@@ -5490,9 +5428,9 @@ def make_plots(res, outdir="Images"):
     # spans SH-only to SH+CH, the two ends of the argument; CH-only gets a tick
     # of its own so its detection limit can be read off the same line.
     xs = {k: 100.0 * det["sd"][k] / acc for k in CASES}
-    ax.plot([xs[SH_CH], xs[SH_ONLY]], [acc, acc], color="k", lw=1.8, zorder=6)
+    ax.plot([xs[SH_CH], xs[SH_ONLY]], [acc, acc], color="k", lw=1.25, zorder=6)
     for k in CASES:
-        ax.plot([xs[k], xs[k]], [acc / 1.7, acc * 1.7], color="k", lw=1.8, zorder=6)
+        ax.plot([xs[k], xs[k]], [acc / 1.7, acc * 1.7], color="k", lw=1.25, zorder=6)
 
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -5503,11 +5441,11 @@ def make_plots(res, outdir="Images"):
     # actively misleading in an asteroid-gravity paper.
     ax.set_xlabel(r"Anomaly Mass Fraction $\beta_0$ (Truth)  [-]")
     ax.set_ylabel(r"MC RMS Error / $\beta_0$  " + (r"[$\%$]" if USE_TEX else "[%]"))
-    ax.grid(True, which="both", ls=":", alpha=0.45)
+    ax.grid(True, which="both")
     ax.set_axisbelow(True)
     # three models x two entries each: three columns of two, which is symmetric
     # and, on the wider canvas, fits inside the axes
-    ax.legend(fontsize=8.5 * FONT_SCALE, loc="lower left", framealpha=0.93, ncol=3)
+    ax.legend(loc="lower left", ncol=3)
     _save(fig, outdir, PREFIX + "fig2b_detection.pdf")
 
     # ---- FIG 3: EXPERIMENT 2 — position recovery over TRUTH POSITIONS -------
@@ -5539,7 +5477,7 @@ def make_plots(res, outdir="Images"):
     ax.scatter(
         other[:, 0],
         other[:, 2],
-        s=20,
+        s=10,
         color="0.55",
         edgecolor="none",
         alpha=0.55,
@@ -5549,28 +5487,28 @@ def make_plots(res, outdir="Images"):
     ax.scatter(
         pos[:, 0],
         pos[:, 2],
-        s=34,
+        s=17,
         color=COLOR[3],
         edgecolor="k",
-        lw=0.4,
+        lw=0.3,
         alpha=0.85,
         zorder=5,
         label="CH Target Draws",
     )
-    ax.plot(P[:, 0], P[:, 2], "k*", ms=17, zorder=7, label="Nominal Sites")
+    ax.plot(P[:, 0], P[:, 2], "k*", ms=11.9, zorder=7, label="Nominal Sites")
     ax.plot(
         cylc[0],
         cylc[2],
         marker="v",
         color=ACCENT,
-        ms=12,
+        ms=8.4,
         zorder=6,
         label="CH Cylinder",
     )
     ax.set_xlabel("x [LU]")
     ax.set_ylabel("z [LU]")
     ax.set_aspect("equal")
-    ax.legend(fontsize=9 * FONT_SCALE, loc="lower right")
+    ax.legend(loc="lower right")
     _save(fig, outdir, PREFIX + "fig3_position_truths.pdf")
 
     # (c) ONE truth: every anomaly, every plane, every model.
@@ -5591,7 +5529,7 @@ def make_plots(res, outdir="Images"):
 
     planes = ((0, 1, "x", "y"), (0, 2, "x", "z"), (1, 2, "y", "z"))
     n_a = len(P)
-    fig, axs = plt.subplots(n_a, 3, figsize=(11.0, 3.5 * n_a))
+    fig, axs = plt.subplots(n_a, 3, figsize=FIG.size(11.0, 3.5 * n_a))
     axs = np.atleast_2d(axs)
     for ja in range(n_a):
         tru3 = tmc["rep_truths"][ja]
@@ -5623,7 +5561,7 @@ def make_plots(res, outdir="Images"):
                 axg.scatter(
                     cl[:, 0],
                     cl[:, 1],
-                    s=20,
+                    s=10,
                     color=CASE_COLOR[cse],
                     edgecolor="none",
                     alpha=0.40,
@@ -5638,7 +5576,7 @@ def make_plots(res, outdir="Images"):
                     tmc["cloud"][case][ja][:, [ia, ib]].mean(axis=0),
                     tmc["cov"][case][ja][ixp],
                     "k",
-                    lw=1.8,
+                    lw=1.25,
                     ls=ls_,
                     zorder=6,
                     label=(
@@ -5652,9 +5590,9 @@ def make_plots(res, outdir="Images"):
                 tru3[ib],
                 "*",
                 color="w",
-                ms=13,
+                ms=9.1,
                 mec="k",
-                mew=1.0,
+                mew=0.7,
                 zorder=8,
                 label="Truth" if (ja == 0 and ic == 0) else None,
             )
@@ -5663,16 +5601,15 @@ def make_plots(res, outdir="Images"):
             axg.set_xlim(c_[0] - r_, c_[0] + r_)
             axg.set_ylim(c_[1] - r_, c_[1] + r_)
             axg.set_aspect("equal")
-            axg.set_xlabel(f"{la} [LU]", fontsize=9 * FONT_SCALE)
-            axg.set_ylabel(f"{lb} [LU]", fontsize=9 * FONT_SCALE)
+            axg.set_xlabel(f"{la} [LU]")
+            axg.set_ylabel(f"{lb} [LU]")
             axg.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
-            axg.tick_params(labelsize=7.5 * FONT_SCALE)
             axg.xaxis.get_offset_text().set_fontsize(7)
             axg.yaxis.get_offset_text().set_fontsize(7)
-            axg.grid(True, which="both", ls=":", alpha=0.45)
+            axg.grid(True, which="both")
             axg.set_axisbelow(True)
             if ic == 1:
-                axg.set_title(names[ja], fontsize=10.5 * FONT_SCALE)
+                axg.set_title(names[ja])
 
             # THE ZOOM, and only when it would actually zoom.  In cells where
             # the three models are within a few x of each other the inset
@@ -5697,7 +5634,7 @@ def make_plots(res, outdir="Images"):
                     azi.scatter(
                         cl[:, 0],
                         cl[:, 1],
-                        s=14,
+                        s=7,
                         color=CASE_COLOR[cse],
                         edgecolor="none",
                         alpha=0.45,
@@ -5709,12 +5646,12 @@ def make_plots(res, outdir="Images"):
                         tmc["cloud"][case][ja][:, [ia, ib]].mean(axis=0),
                         tmc["cov"][case][ja][ixp],
                         "k",
-                        lw=1.4,
+                        lw=1,
                         ls=LS_OF_CASE[case],
                         zorder=6,
                     )
                 azi.plot(
-                    tru3[ia], tru3[ib], "*", color="w", ms=8, mec="k", mew=0.8, zorder=8
+                    tru3[ia], tru3[ib], "*", color="w", ms=5.6, mec="k", mew=0.55, zorder=8
                 )
                 azi.set_xlim(cz[0] - rz, cz[0] + rz)
                 azi.set_ylim(cz[1] - rz, cz[1] + rz)
@@ -5725,7 +5662,7 @@ def make_plots(res, outdir="Images"):
                 # outside its frame and would float onto the parent), spines in
                 # the zoomed model's colour, and a white-backed title carrying
                 # the model and the magnification.
-                azi.tick_params(labelsize=5.5 * FONT_SCALE, pad=1)
+                azi.tick_params(labelsize=FIG.FS_SMALL, pad=1)
                 azi.xaxis.set_major_locator(mpl.ticker.MaxNLocator(nbins=2))
                 # Y ticks chosen from the MIDDLE of the range only.  Left to a
                 # locator over the whole range, the topmost round value sat at
@@ -5751,10 +5688,10 @@ def make_plots(res, outdir="Images"):
                     sp_.set_edgecolor(CASE_COLOR[small])
                 azi.set_title(
                     f"{small} Zoom  ({r_ / rz:.0f}" + r"$\times$)",
-                    fontsize=6.5 * FONT_SCALE,
+                    fontsize=FIG.FS_TEXT,
                     color=CASE_COLOR[small],
                     pad=4,  # clears the inset's own top spine
-                    bbox=dict(fc="white", ec="none", pad=1.5),
+                    bbox=FIG.BOX,
                 )
                 # the zoom REGION on the parent, as fig 2a marks it: a dashed
                 # grey box, never a ring — a ring in a model's colour reads as
@@ -5767,7 +5704,7 @@ def make_plots(res, outdir="Images"):
                         fill=False,
                         ec="0.35",
                         ls="--",
-                        lw=1.0,
+                        lw=0.7,
                         zorder=9,
                     )
                 )
@@ -5779,7 +5716,7 @@ def make_plots(res, outdir="Images"):
         ax0.scatter(
             [],
             [],
-            s=20,
+            s=10,
             color=CASE_COLOR[c],
             edgecolor="none",
             alpha=0.6,
@@ -5792,7 +5729,6 @@ def make_plots(res, outdir="Images"):
         labels,
         loc="lower center",
         ncol=4,
-        fontsize=9 * FONT_SCALE,
         frameon=False,
         bbox_to_anchor=(0.5, 0.008),
     )
@@ -5900,10 +5836,10 @@ def make_plots(res, outdir="Images"):
             y_pre,
             "-o",
             color=COLOR[2],
-            lw=1.8,
-            ms=9,
+            lw=1.25,
+            ms=6.3,
             mec="k",
-            mew=0.7,
+            mew=0.5,
             zorder=5,
             label=r"PRE-Fit: Measured $-$ Homogeneous",
         )
@@ -5912,10 +5848,10 @@ def make_plots(res, outdir="Images"):
             y_post,
             "-s",
             color=COLOR[0],
-            lw=1.8,
-            ms=8,
+            lw=1.25,
+            ms=5.6,
             mec="k",
-            mew=0.7,
+            mew=0.5,
             zorder=6,
             label=r"POST-Fit: Measured $-$ (Homog. $+$ A$\hat\beta$)",
         )
@@ -5934,7 +5870,7 @@ def make_plots(res, outdir="Images"):
         # the bands reach down to zero, which a log axis cannot show, so the
         # floor still comes from the CURVES
         ax.set_ylim(0.5 * min(y_post.min(), y_sig.min()), 2.5 * y_pre.max())
-        ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+        ax.grid(True, axis="y", which="both")
         ax.set_axisbelow(True)
 
         # legend in a reserved strip under the axes — an in-axes legend here
@@ -5947,7 +5883,6 @@ def make_plots(res, outdir="Images"):
             labels,
             loc="lower center",
             ncol=1,
-            fontsize=9.5 * FONT_SCALE,
             frameon=False,
             bbox_to_anchor=(0.5, 0.012),
         )
@@ -6311,7 +6246,7 @@ def make_sweep_plots(sw, outdir="Images"):
     # alpha by default, and a cell already carries one curve per case
     d_main = sw["by_alpha"][sw["alphas"][0]]
 
-    def _centred_legend(fig, handles, labels, ncol, fontsize=9.0):
+    def _centred_legend(fig, handles, labels, ncol, fontsize=FIG.FS_TEXT):
         """
         pt2's legend: rows of at most `ncol`, each its own CENTRED figure legend
         hung below the canvas (`bbox_inches="tight"` grows the crop to take it
@@ -6327,7 +6262,7 @@ def make_sweep_plots(sw, outdir="Images"):
                 [labels[i] for i in idx],
                 loc="upper center",
                 ncol=len(idx),
-                fontsize=fontsize * FONT_SCALE,
+                fontsize=fontsize,
                 frameon=False,
                 bbox_to_anchor=(0.5, -(0.096 + 0.371 * r) / h),
             )
@@ -6338,7 +6273,7 @@ def make_sweep_plots(sw, outdir="Images"):
         ncols = 3
         nrows = int(np.ceil(n / ncols))
         fig, axs = plt.subplots(
-            nrows, ncols, figsize=(11.4, 3.2 * nrows), sharex=True, sharey=True
+            nrows, ncols, figsize=FIG.size(11.4, 3.2 * nrows), sharex=True, sharey=True
         )
         axs = np.atleast_2d(axs)
         for j, (ax, nm) in enumerate(zip(axs.ravel(), names)):
@@ -6371,25 +6306,25 @@ def make_sweep_plots(sw, outdir="Images"):
                     y[fl],
                     ls="none",
                     marker="x",
-                    ms=9,
+                    ms=6.3,
                     color="0.15",
-                    mew=1.3,
+                    mew=0.9,
                     zorder=10 + rank,
                 )
-            ax.axhline(1.0, color="0.35", lw=1.0, zorder=1, label=r"Prior $R = 1$")
-            ax.axvline(Ln, color="0.55", lw=1.0, ls=":", zorder=1)
-            ax.set_title(nm, fontsize=10.5 * FONT_SCALE)
+            ax.axhline(1.0, color="0.35", lw=0.7, zorder=1, label=r"Prior $R = 1$")
+            ax.axvline(Ln, color="0.55", lw=0.7, ls=":", zorder=1)
+            ax.set_title(nm)
             ax.set_yscale("log")
-            ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+            ax.grid(True, axis="y", which="both")
             ax.set_axisbelow(True)
         for ax in axs.ravel()[n:]:
             ax.set_visible(False)
         for ax in axs[-1]:
             ax.set_xlabel(
-                r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]", fontsize=10 * FONT_SCALE
+                r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]"
             )
         # ONE label for the whole figure: the quantity is the same in every cell
-        fig.supylabel(ylab, fontsize=10.5 * FONT_SCALE)
+        fig.supylabel(ylab)
         axs[0, 0].set_xlim(L[0] - 0.4, L[-1] + 0.4)
         axs[0, 0].set_xticks(L[:: max(1, len(L) // 6)])
         axs[0, 0].set_ylim(*ylim)  # axes are shared, so one call sets all
@@ -6397,7 +6332,7 @@ def make_sweep_plots(sw, outdir="Images"):
         if any(np.any(flags(d_main, k, j)) for k in CASES for j in range(n)):
             handles.append(
                 mpl.lines.Line2D(
-                    [], [], ls="none", marker="x", ms=9, color="0.15", mew=1.3
+                    [], [], ls="none", marker="x", ms=6.3, color="0.15", mew=0.9
                 )
             )
             labels.append(rf"Cross: Prior-Dominated ($R \geq {thr:.2f}$)")

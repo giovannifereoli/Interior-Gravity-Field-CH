@@ -28,24 +28,17 @@ from scipy.special import (
 )
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import matplotlib as mpl
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from scipy.integrate import solve_ivp
 from datetime import datetime
 
 
 # Use a colorblind-friendly color palette
 
-COLOR_PALETTE = ["#E6001A", "#F08C00", "#0077BB", "#2c7bb6"]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLOR_PALETTE)
+COLOR_PALETTE = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.PURPLE]
 
-# Set LaTeX formatting
-mpl.rcParams["text.usetex"] = True
-mpl.rcParams["font.family"] = "serif"
-mpl.rcParams["font.size"] = 16  # Increase font size for better readability in papers
-mpl.rcParams["axes.labelsize"] = 18
-mpl.rcParams["axes.titlesize"] = 20
-mpl.rcParams["legend.fontsize"] = 14
-mpl.rcParams["xtick.labelsize"] = 14
-mpl.rcParams["ytick.labelsize"] = 14
 
 # Meshes from https://github.com/darioizzo/geodesyNets/tree/master/3dmeshes
 vertices, faces = mesh_utility.read_pk_file("3dmeshes/eros.pk")
@@ -379,7 +372,7 @@ def compute_and_plot_covariance(cov_matrix, n_n, n_m):
             idx += 2
 
     # Plot the standard deviations as a scatter plot
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
     plt.scatter(
         m_values,
         sigma_values_A,
@@ -398,20 +391,17 @@ def compute_and_plot_covariance(cov_matrix, n_n, n_m):
         color=COLOR_PALETTE[2],
         edgecolor="black",
     )
-    plt.xlabel("Order m (-)", labelpad=10)
+    plt.xlabel("Order m [-]", labelpad=10)
     plt.yscale("log")
-    plt.ylabel("Standard Deviation (-)", labelpad=10)
+    plt.ylabel("Standard Deviation [-]", labelpad=10)
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.grid(True, linestyle="--", linewidth=0.7, alpha=0.8)
+    plt.grid(True)
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
-    plt.savefig("Images/covariances_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.grid(which="minor")
+    plt.savefig("Images/covariances_plot.pdf", bbox_inches="tight")
 
 
 # Call the function to compute and plot standard deviations
@@ -458,7 +448,7 @@ def plot_coefficients_semilogy(A, B, n_n, n_m):
         n_n: Number of terms in the n series.
         n_m: Number of terms in the m series.
     """
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Define colors for each coefficient type
     colors = {
@@ -488,21 +478,18 @@ def plot_coefficients_semilogy(A, B, n_n, n_m):
 
     # Set y-axis to logarithmic scale
     plt.yscale("log")
-    plt.xlabel("Order m (-)", labelpad=10)
-    plt.ylabel("Coefficient Magnitude (-)", labelpad=10)
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.xlabel("Order m [-]", labelpad=10)
+    plt.ylabel("Coefficient Magnitude [-]", labelpad=10)
+    plt.grid(True, which="both")
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    plt.grid(which="minor")
 
     # Add legend with color information
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.savefig("Images/coefficients_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig("Images/coefficients_plot.pdf", bbox_inches="tight")
 
 
 # Function to display coefficients in matrix form
@@ -514,7 +501,7 @@ def plot_coefficient_matrices(A, B):
         A, B: Coefficient matrices of shape (n_m, n_n).
     """
     # Create figure
-    fig, axs = plt.subplots(1, 2, figsize=(12, 8))
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 4.77))
 
     # Plot each coefficient matrix
     matrices = [
@@ -523,13 +510,13 @@ def plot_coefficient_matrices(A, B):
     ]
 
     for matrix, label, ax in matrices:
-        c = ax.imshow(np.abs(matrix), aspect="auto", cmap="plasma")
+        c = ax.imshow(np.abs(matrix), aspect="auto", cmap="viridis")
         fig.colorbar(c, ax=ax)
         ax.set_title(
             f"Matrix of {label} Coefficients",
         )
-        ax.set_xlabel("Order n (-)", labelpad=10)
-        ax.set_ylabel("Order m (-)", labelpad=10)
+        ax.set_xlabel("Order n [-]", labelpad=10)
+        ax.set_ylabel("Order m [-]", labelpad=10)
         ax.grid(False)
 
     plt.tight_layout(rect=[0, 0, 1, 0.95])
@@ -544,7 +531,7 @@ plot_coefficient_matrices(A, B)
 
 
 def plot_histogram_with_gaussian(percentage_error, title="Percentage Error"):
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Plot histogram
     n, bins, patches = plt.hist(
@@ -566,33 +553,29 @@ def plot_histogram_with_gaussian(percentage_error, title="Percentage Error"):
         p,
         color=COLOR_PALETTE[0],
         linestyle="--",
-        linewidth=2,
+        linewidth=1.4,
         label=rf"Gaussian Fit: $\mu={mu:.6f}, \sigma={std:.6f}$",
     )
 
     # Add labels and title
-    plt.xlabel("Relative Error (%)", labelpad=10)
-    plt.ylabel("Frequency Density (-)", labelpad=10)
+    plt.xlabel("Relative Error [%]", labelpad=10)
+    plt.ylabel("Frequency Density [-]", labelpad=10)
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.grid(True, linestyle="--", linewidth=0.7, alpha=0.8)
+    plt.grid(True)
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    plt.grid(which="minor")
     plt.savefig(
         f"Images/histo_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        dpi=1200,
         bbox_inches="tight",
     )
 
 
 ## Plot percentage error on the cylinder
 def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage Error"):
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot asteroid mesh
@@ -611,23 +594,22 @@ def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage 
         cylinder_points[:, 1],
         cylinder_points[:, 2],
         c=percentage_error,
-        cmap="plasma",
-        s=5,
+        cmap="viridis",
+        s=2.4,
         label="Percentage Error",
     )
 
     # Add color bar
     cbar = plt.colorbar(scatter, ax=ax, shrink=0.5, aspect=10, pad=0.11)
-    cbar.set_label("Relative Error (%)")
+    cbar.set_label("Relative Error [%]")
 
     # Set labels and title
-    ax.set_xlabel("$X$ (LU)", labelpad=10)
-    ax.set_ylabel("$Y$ (LU)", labelpad=10)
-    ax.set_zlabel("$Z$ (LU)", labelpad=10)
+    ax.set_xlabel("$X$ [LU]", labelpad=10)
+    ax.set_ylabel("$Y$ [LU]", labelpad=10)
+    ax.set_zlabel("$Z$ [LU]", labelpad=10)
     ax.set_aspect("equal")
     plt.savefig(
         f"Images/cylerror_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        dpi=1200,
         bbox_inches="tight",
     )
 
@@ -793,7 +775,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
     None
     """
 
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot constant-density polyhedron trajectory
@@ -802,7 +784,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         y_poly[1, :],
         y_poly[2, :],
         label="Constant Density Polyhedron",
-        linewidth=2,
+        linewidth=1.4,
         color=COLOR_PALETTE[0],
     )
 
@@ -812,7 +794,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         y_fitted[1, :],
         y_fitted[2, :],
         label="Interior Bessel Cylindrical Harmonics",
-        linewidth=2,
+        linewidth=1.4,
         color=COLOR_PALETTE[1],
     )
 
@@ -846,24 +828,21 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         x_cylinder,
         y_cylinder,
         z_cylinder,
-        color="lightyellow",
+        color="white",
         alpha=0.3,  # Low opacity for a subtle appearance
         edgecolor="none",
     )
 
     # Set labels and title
-    ax.set_xlabel("$X$ (LU)", labelpad=10)
-    ax.set_ylabel("$Y$ (LU)", labelpad=10)
-    ax.set_zlabel("$Z$ (LU)", labelpad=10)
+    ax.set_xlabel("$X$ [LU]", labelpad=10)
+    ax.set_ylabel("$Y$ [LU]", labelpad=10)
+    ax.set_zlabel("$Z$ [LU]", labelpad=10)
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
     ax.set_aspect("equal")
-    plt.savefig(f"Images/trajectory_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig(f"Images/trajectory_plot.pdf", bbox_inches="tight")
 
 
 def cylindrical_to_cartesian_acceleration(points, cylindrical_accelerations):
@@ -985,7 +964,7 @@ def plot_differences_semilogy(t, y_poly, y_fitted):
     ]
     marker_styles = ["o", "s", "^", "D", "v", "<"]
 
-    fig, axs = plt.subplots(2, 3, figsize=(12, 8), sharex=True, sharey=True)
+    fig, axs = plt.subplots(2, 3, figsize=(FIG.TXT_W, 4.77), sharex=True, sharey=True)
     axs = axs.ravel()  # Flatten the axes array for easier indexing
 
     for i in range(6):
@@ -996,21 +975,18 @@ def plot_differences_semilogy(t, y_poly, y_fitted):
             marker=marker_styles[i],
             label=f"{labels[i]}",
             linestyle="-",
-            markersize=4,
+            markersize=2.8,
         )
-        axs[i].set_xlabel("Time (s)", fontsize=14, labelpad=10)
-        axs[i].set_ylabel("Absolute Difference (-)", fontsize=14, labelpad=10)
-        axs[i].grid(True, which="both", linestyle="--", alpha=0.7)
+        axs[i].set_xlabel("Time [s]", labelpad=10)
+        axs[i].set_ylabel("Absolute Difference [-]", labelpad=10)
+        axs[i].grid(True, which="both")
         axs[i].legend(
             loc="best",
             frameon=True,
-            fancybox=True,
-            edgecolor="black",
-            fontsize=14,
         )
 
     plt.tight_layout(rect=[0, 0, 1, 0.95])
-    plt.savefig(f"Images/trajectory_diff_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig(f"Images/trajectory_diff_plot.pdf", bbox_inches="tight")
 
 
 # Plot differences in trajectories
@@ -1060,7 +1036,7 @@ def plot_top_coefficients(top_coefficients):
     magnitudes = [abs(c[3]) for c in top_coefficients]
 
     # Plot
-    plt.figure(figsize=(10, 6))
+    plt.figure(figsize=(FIG.TXT_W, 4.3))
     plt.bar(
         range(len(magnitudes)),
         magnitudes,
@@ -1070,12 +1046,12 @@ def plot_top_coefficients(top_coefficients):
     )
     plt.xticks(range(len(labels)), labels, rotation=45, ha="right")
     plt.xlabel("Coefficient ($A_{mn}$, $B_{mn}$)", labelpad=10)
-    plt.ylabel("Magnitude (-)", labelpad=10)
-    plt.grid(True, linestyle="--", axis="y", linewidth=0.7, alpha=0.8)
+    plt.ylabel("Magnitude [-]", labelpad=10)
+    plt.grid(True, axis="y")
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    plt.grid(which="minor")
     plt.tight_layout()
-    plt.savefig(f"Images/topcoeff_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig(f"Images/topcoeff_plot.pdf", bbox_inches="tight")
 
 
 # Extract the top 20 coefficients

@@ -13,6 +13,7 @@ import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.lines import Line2D
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 
 
@@ -26,20 +27,8 @@ class CylinderSpec:
 
 
 def set_pub_style(usetex: bool = True, font_size: int = 14) -> None:
-    mpl.rcParams.update(
-        {
-            "figure.dpi": 160,
-            "savefig.dpi": 600,
-            "savefig.bbox": "tight",
-            "savefig.pad_inches": 0.02,
-            "font.family": "serif",
-            "font.size": font_size,
-            "axes.labelsize": font_size,
-            "axes.titlesize": font_size + 2,
-            "legend.fontsize": font_size - 1,
-            "text.usetex": bool(usetex),
-        }
-    )
+    """Apply the shared figstyle (the arguments are kept for old callers and ignored)."""
+    FIG.apply()
 
 
 def _paper_3d_axes(
@@ -144,7 +133,7 @@ def plot_shape_cylinders_mascons(
         15.0,
         -14.0,
     ),  # <<< PATCH: alternate view (elev=15, azim=-14)
-    figsize: Tuple[float, float] = (7.4, 5.8),
+    figsize: Tuple[float, float] = (FIG.COL_W, 2.74),
     legend_loc: str = "upper left",
     savepath: Optional[str] = None,
 ):
@@ -187,14 +176,14 @@ def plot_shape_cylinders_mascons(
 
     # ---------------- Cylinders ----------------
     cyl_colors = [
-        "#0072B2",  # blue
-        "#D55E00",  # vermillion
-        "#009E73",  # bluish green
-        "#CC79A7",  # reddish purple
-        "#F0E442",  # yellow
-        "#56B4E9",  # sky blue
-        "#E69F00",  # orange
-        "#000000",  # black (anchor / reference)
+        FIG.BLUE,  # blue
+        FIG.VERMILLION,  # vermillion
+        FIG.GREEN,  # bluish green
+        FIG.PURPLE,  # reddish purple
+        FIG.YELLOW,  # yellow
+        FIG.SKY,  # sky blue
+        FIG.ORANGE,  # orange
+        "k",  # black (anchor / reference)
     ]
     cyl_pts_all: List[np.ndarray] = []
     legend_handles: List[Line2D] = []
@@ -233,13 +222,13 @@ def plot_shape_cylinders_mascons(
         rim_top = _local_to_world(_circle_local(r, z_top, n=rim_n), R, c)
         rim_bot = _local_to_world(_circle_local(r, z_bot, n=rim_n), R, c)
         ax.plot(
-            rim_top[:, 0], rim_top[:, 1], rim_top[:, 2], color=color, lw=1.1, alpha=0.95
+            rim_top[:, 0], rim_top[:, 1], rim_top[:, 2], color=color, lw=0.75, alpha=0.95
         )
         ax.plot(
-            rim_bot[:, 0], rim_bot[:, 1], rim_bot[:, 2], color=color, lw=1.1, alpha=0.95
+            rim_bot[:, 0], rim_bot[:, 1], rim_bot[:, 2], color=color, lw=0.75, alpha=0.95
         )
 
-        legend_handles.append(Line2D([0], [0], color=color, lw=3.0, label=name))
+        legend_handles.append(Line2D([0], [0], color=color, lw=2.1, label=name))
 
     # ---------------- Mascons ----------------
     M = None
@@ -250,14 +239,14 @@ def plot_shape_cylinders_mascons(
 
         # <<< PATCH: draw each mascon with its own color and its own legend entry
         default_mascon_colors = [
-            "#0072B2",  # blue
-            "#D55E00",  # vermillion
-            "#009E73",  # bluish green
-            "#CC79A7",  # reddish purple
-            "#F0E442",  # yellow
-            "#56B4E9",  # sky blue
-            "#E69F00",  # orange
-            "#000000",  # black (anchor / reference)
+            FIG.BLUE,  # blue
+            FIG.VERMILLION,  # vermillion
+            FIG.GREEN,  # bluish green
+            FIG.PURPLE,  # reddish purple
+            FIG.YELLOW,  # yellow
+            FIG.SKY,  # sky blue
+            FIG.ORANGE,  # orange
+            "k",  # black (anchor / reference)
         ]
 
         colors = (
@@ -288,7 +277,7 @@ def plot_shape_cylinders_mascons(
                     markerfacecolor=ci,
                     markeredgecolor=mascon_edge_color,
                     markeredgewidth=mascon_edge_lw,
-                    markersize=10,
+                    markersize=7,
                     label=f"Mascon {i+1}",
                 )
             )
@@ -305,7 +294,7 @@ def plot_shape_cylinders_mascons(
                     M[i, 1] + d,
                     M[i, 2] + d,
                     str(lab),
-                    fontsize=mpl.rcParams["font.size"] - 2,
+                    fontsize=FIG.FS_TEXT,
                     zorder=11,
                 )
 
@@ -342,11 +331,10 @@ def plot_shape_cylinders_mascons(
             loc="upper left",  # anchor point on legend box
             bbox_to_anchor=(0.85, 0.8),  # place it just outside right
             borderaxespad=0.0,
-            framealpha=0.85,
         )
 
     if savepath is not None:
-        fig.savefig(savepath, dpi=600, bbox_inches="tight")
+        fig.savefig(savepath, bbox_inches="tight")
 
     return fig, ax
 
@@ -418,8 +406,8 @@ if __name__ == "__main__":
         decimate_faces=10,
         mascon_size=650,  # bigger
         mascon_colors=[
-            "#33BB44",
-            "#AA33CC",
+            FIG.GREEN,
+            FIG.VIOLET,
         ],  # optional explicit colors
         view_elev_azim=(35.0, -130.0),  # requested view
         show_grid=True,

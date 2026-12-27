@@ -63,6 +63,7 @@ from __future__ import annotations
 
 import numpy as np
 import matplotlib.pyplot as plt
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from typing import Tuple, Optional, List, Dict
 from scipy.optimize import least_squares
 
@@ -686,7 +687,7 @@ def plot_rms_spectrum_six_on_one(
     grid: bool = True,
     legend_ncol: int = 2,
     linewidth: float = 2.0,
-    figsize=(7.2, 4.6),
+    figsize=(FIG.TXT_W, 4.57),
     savepath: str | None = None,
     dpi: int = 300,
 ):
@@ -704,23 +705,10 @@ def plot_rms_spectrum_six_on_one(
     if len(labels) != 6:
         raise ValueError(f"Expected 6 labels, got {len(labels)}")
 
-    # --- master figure (journal-ish defaults) ---
-    plt.rcParams.update(
-        {
-            "text.usetex": True,
-            "font.family": "serif",
-            "font.size": 12,
-            "axes.labelsize": 12,
-            "axes.titlesize": 13,
-            "legend.fontsize": 10,
-            "xtick.labelsize": 11,
-            "ytick.labelsize": 11,
-        }
-    )
 
     fig, ax = plt.subplots(figsize=figsize)
     if grid:
-        ax.grid(True, which="both", alpha=0.25)
+        ax.grid(True, which="both")
 
     # --- build each spectrum using your existing function, then steal its line data ---
     for coeffs, lab in zip(coeffs_list, labels):

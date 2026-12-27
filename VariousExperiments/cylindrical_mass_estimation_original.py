@@ -1538,20 +1538,13 @@ from scipy.linalg import lstsq
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 from matplotlib.gridspec import GridSpec
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 import warnings, time, os
 
 G = 6.674e-11
-mpl.rcParams.update(
-    {
-        "font.family": "serif",
-        "font.size": 11,
-        "axes.labelsize": 12,
-        "axes.titlesize": 11,
-        "legend.fontsize": 9,
-    }
-)
-COLORS = ["#E6001A", "#0077BB", "#F08C00", "#2c7bb6", "#009933", "#7B2D8B"]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLORS)
+COLORS = [FIG.VERMILLION, FIG.BLUE, FIG.ORANGE, FIG.PURPLE, FIG.GREEN, FIG.VIOLET]
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2106,7 +2099,7 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
     Y = RHO * np.sin(PHI)
     tc = np.linspace(0, 2 * np.pi, 300)
 
-    fig = plt.figure(figsize=(16, 11))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.92))
     gs = GridSpec(2, 3, figure=fig, hspace=0.48, wspace=0.38)
 
     sc = max(np.abs(res["sigma_true"]).max(), 1e-10)
@@ -2123,12 +2116,12 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
         vmax=vlim,
         shading="gouraud",
     )
-    fig.colorbar(c1, ax=ax1, label="normalised")
-    ax1.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1, alpha=0.5)
+    fig.colorbar(c1, ax=ax1, label="Normalised")
+    ax1.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.7, alpha=0.5)
     ax1.set_aspect("equal")
     ax1.set_xlabel("x [m]")
     ax1.set_ylabel("y [m]")
-    ax1.set_title("True Δσ at base z=0\n(nonzero at ρ=R*, allowed by α>1)")
+    ax1.set_title('True Δσ at Base z=0\n(Nonzero at ρ=R*, Allowed by α>1)')
 
     # ── Estimated Δσ ─────────────────────────────────────────────────
     ax2 = fig.add_subplot(gs[0, 1])
@@ -2141,8 +2134,8 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
         vmax=vlim,
         shading="gouraud",
     )
-    fig.colorbar(c2, ax=ax2, label="normalised")
-    ax2.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1, alpha=0.5)
+    fig.colorbar(c2, ax=ax2, label="Normalised")
+    ax2.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.7, alpha=0.5)
     ax2.set_aspect("equal")
     ax2.set_xlabel("x [m]")
     ax2.set_ylabel("y [m]")
@@ -2155,14 +2148,14 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
     ax3 = fig.add_subplot(gs[0, 2])
     resid = res["sigma_map"] - res["sigma_true"]
     c3 = ax3.pcolormesh(
-        X, Y, resid / sc, cmap="PiYG", vmin=-0.3, vmax=0.3, shading="gouraud"
+        X, Y, resid / sc, cmap="RdBu_r", vmin=-0.3, vmax=0.3, shading="gouraud"
     )
-    fig.colorbar(c3, ax=ax3, label="norm. residual")
-    ax3.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1, alpha=0.5)
+    fig.colorbar(c3, ax=ax3, label="norm. Residual")
+    ax3.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.7, alpha=0.5)
     ax3.set_aspect("equal")
     ax3.set_xlabel("x [m]")
     ax3.set_ylabel("y [m]")
-    ax3.set_title(f'Residual Δσ (est − true)\nRMS = {res["sigma_rms"]:.2e} kg/m²')
+    ax3.set_title(f'Residual Δσ (Est − True)\nRMS = {res["sigma_rms"]:.2e} kg/m²')
 
     # ── Delta coefficients spectrum ───────────────────────────────────
     ax4 = fig.add_subplot(gs[1, 0])
@@ -2171,9 +2164,9 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
     mode_idx = np.arange(n_modes)
     mode_amp = np.sqrt(dc[0::2] ** 2 + dc[1::2] ** 2)
     ax4.bar(mode_idx, mode_amp, color=COLORS[0], alpha=0.7)
-    ax4.set_xlabel("Mode index (m·n_max + n)")
-    ax4.set_ylabel("|ΔA| + |ΔB| amplitude")
-    ax4.set_title("ΔCoefficient spectrum\n(m=0 block carries ΔM signal)")
+    ax4.set_xlabel("Mode Index (m·n_max + n)")
+    ax4.set_ylabel("|ΔA| + |ΔB| Amplitude")
+    ax4.set_title('ΔCoefficient Spectrum\n(m=0 Block Carries ΔM Signal)')
     # Mark m=0 block
     ax4.axvspan(-0.5, res["n_max"] - 0.5, alpha=0.12, color=COLORS[1], label="m=0")
     ax4.legend()
@@ -2181,7 +2174,7 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
     # ── Field point coverage ──────────────────────────────────────────
     ax5 = fig.add_subplot(gs[1, 1])
     sc5 = ax5.scatter(
-        res["rp"], res["zp"], c=res["dU"] * 1e6, cmap="plasma", s=8, alpha=0.7
+        res["rp"], res["zp"], c=res["dU"] * 1e6, cmap="viridis", s=4, alpha=0.7
     )
     fig.colorbar(sc5, ax=ax5, label="ΔU [μJ/kg]")
     ax5.set_xlabel("ρ [m]")
@@ -2196,19 +2189,19 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
     i_mid = np.argmin(np.abs(res["RHO"][:, 0] - r_mid))
     phi_1d = PHI[i_mid, :]
     ax6.plot(
-        np.degrees(phi_1d), res["sigma_true"][i_mid, :] / 1e3, "k-", lw=2, label="True"
+        np.degrees(phi_1d), res["sigma_true"][i_mid, :] / 1e3, "k-", lw=1.4, label="True"
     )
     ax6.plot(
         np.degrees(phi_1d),
         res["sigma_map"][i_mid, :] / 1e3,
         "--",
         color=COLORS[0],
-        lw=2,
+        lw=1.4,
         label="Recovered",
     )
     ax6.set_xlabel("φ [degrees]")
     ax6.set_ylabel("Δσ [kg/m² × 10³]")
-    ax6.set_title(f"Azimuthal profile at ρ = {r_mid:.3f} m")
+    ax6.set_title(f"Azimuthal Profile at ρ = {r_mid:.3f} m")
     ax6.legend()
 
     fig.suptitle(
@@ -2217,7 +2210,6 @@ def plot_results(res, outdir="/mnt/user-data/outputs"):
         f'α={res["alpha"]}  |  '
         f'm_max={res["m_max"]}, n_max={res["n_max"]}  |  '
         f'ΔM error = {res["err_pct"]:.2f}%',
-        fontsize=11,
     )
 
     # os.makedirs(outdir, exist_ok=True)

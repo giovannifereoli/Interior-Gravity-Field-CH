@@ -32,6 +32,9 @@ Notes:
 import os
 import numpy as np
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from dataclasses import dataclass
 from typing import Tuple
 
@@ -462,22 +465,22 @@ def main():
     print("============================\n")
 
     # ---------- PLOTS ----------
-    fig = plt.figure(figsize=(7, 6))
+    fig = plt.figure(figsize=(FIG.TXT_W, 6.14))
     plt.scatter(dm_true, dm_pred, s=50)
     lim = 1.1 * max(np.max(np.abs(dm_true)), np.max(np.abs(dm_pred)), 1e-30)
     plt.plot([-lim, lim], [-lim, lim], linestyle="--")
     plt.xlabel("dm_true  (ρ * ∑ A_vertex u)  [density*LU^3]")
     plt.ylabel("dm_pred  (s * Rα Σ ΔA0n J1(...))  [density*LU^3]")
-    plt.title("Validate Δm from cylindrical coeffs (thin-layer sheet math)")
-    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.title("Validate Δm from Cylindrical Coeffs (Thin-layer Sheet Math)")
+    plt.grid(True)
 
-    fig = plt.figure(figsize=(7, 4))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.09))
     plt.plot(dm_true, marker="o", label="dm_true")
     plt.plot(dm_pred, marker="s", label="dm_pred")
-    plt.xlabel("trial")
+    plt.xlabel("Trial")
     plt.ylabel("dm")
     plt.title("Per-trial dm_true vs dm_pred")
-    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.grid(True)
     plt.legend(frameon=True)
 
     plt.show()

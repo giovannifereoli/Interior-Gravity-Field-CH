@@ -96,7 +96,7 @@ model: they are recomputed only when one of those changes (OD_NO_CACHE=1
 forces it).  The SRIF updates its triangular array in O(m n²) per epoch
 (LAPACK tpqrt) and inverts it only where σ are recorded.  OD_QUICK=1 runs the
 nominal filter only (no σ_SA cases, no basis sweep) while iterating on the
-figures; the exported npz is the same.  OD_NO_TEX=1 draws without LaTeX.
+figures; the exported npz is the same.  Figure style: figstyle.py.
 """
 
 import hashlib
@@ -109,6 +109,7 @@ import types
 import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from scipy.linalg import cholesky, solve_triangular
 from scipy.linalg.lapack import dtpmqrt, dtpqrt, dtrtri
 from scipy.spatial import cKDTree
@@ -1264,22 +1265,16 @@ def rms_by_m(x, n_n):
 # states and landmarks at every filter epoch (scatter), (3) SNR of the CH
 # coefficients A_mn, B_mn per degree m after each flyover, (4) their
 # correlations, (5) degree spectrum.  Every plotted σ (and correlation) is
-# formal + consider.  GLOBAL house style throughout (Okabe–Ito colours, Title
+# formal + consider.  Shared figstyle throughout (Okabe–Ito colours, Title
 # Case labels with units, frameless legends above the axes).
-
-# Real LaTeX (the paper's typeface); OD_NO_TEX=1 falls back to mathtext.  Every
-# label below is valid in both modes: maths in $...$, no bare unicode.
-USE_TEX = os.environ.get("OD_NO_TEX", "") == ""
-mpl.rcParams.update(
-    {"text.usetex": USE_TEX, "font.family": "serif" if USE_TEX else "STIXGeneral"}
-)
-FSC = G.FONT_SCALE
-LEG = dict(fontsize=8.5 * FSC, frameon=False)
+# Every label below is valid with and without LaTeX: maths in $...$, no bare unicode.
+USE_TEX = FIG.USE_TEX
+LEG = dict(fontsize=FIG.FS_TEXT, frameon=False)
 PCT = r"[$\%$]" if USE_TEX else "[%]"
 R_SHOW = 30.0  # km: tracks are drawn inside this radius
-EPOCH = dict(ls="none", marker="o", ms=2.4, mew=0, alpha=0.45, rasterized=True)  # every epoch
-MK = dict(marker="o", ms=6.5, mec="k", mew=0.4, lw=1.2, zorder=3)  # per flyover / degree
-END = dict(ls="none", marker="o", ms=6.5, mec="k", mew=0.4, zorder=3)  # end of arc
+EPOCH = dict(ls="none", marker="o", ms=1.7, mew=0, alpha=0.45, rasterized=True)  # every epoch
+MK = dict(marker="o", ms=4.5, mec="k", mew=0.3, lw=0.85, zorder=3)  # per flyover / degree
+END = dict(ls="none", marker="o", ms=4.5, mec="k", mew=0.3, zorder=3)  # end of arc
 XI = r"CH Coefficients $A_{mn}, B_{mn}$"
 
 
@@ -1291,7 +1286,7 @@ def _save(fig, outdir, name):
 
 
 def _grid(ax):
-    ax.grid(True, which="major", ls=":", alpha=0.45)
+    ax.grid(True, which="major")
     ax.set_axisbelow(True)
 
 
@@ -1337,20 +1332,20 @@ def fig_geometry(M, camp, L, n_seen, occ, outdir):
     cyl = _km_cyl(M)
     trk = _tracks(M, camp)
     pts = np.vstack([V, G.cylinder_hull(cyl)] + [p[~np.isnan(p[:, 0])] for p, _ in trk])
-    fig = plt.figure(figsize=(8.6, 7.2))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.99))
     ax = fig.add_subplot(111, projection="3d")
     G.shaded_body(ax, V, M.F[:: max(1, len(M.F) // 8000)])
     G.draw_cylinder(ax, cyl, label="CH Cylinder")
     for k, (p, q) in enumerate(trk):
-        ax.plot(*p.T, color=G.COLOR[2], lw=0.7, alpha=0.7,
+        ax.plot(*p.T, color=G.COLOR[2], lw=0.5, alpha=0.7,
                 label="Flyover Arcs" if k == 0 else None)
-        ax.plot(*q.T, color=G.COLOR[0], lw=2.2,
+        ax.plot(*q.T, color=G.COLOR[0], lw=1.55,
                 label="Inside the Cylinder" if k == 0 else None)
     if len(occ):
-        ax.scatter(*occ.T, color=G.COLOR[1], s=6, depthshade=False, linewidths=0, zorder=5,
+        ax.scatter(*occ.T, color=G.COLOR[1], s=2.9, depthshade=False, linewidths=0, zorder=5,
                    label="Earth Occulted")
-    sc = ax.scatter(*L.T, c=n_seen, cmap="viridis", s=28, depthshade=False,
-                    edgecolors="k", linewidths=0.4, zorder=6, label="Landmarks")
+    sc = ax.scatter(*L.T, c=n_seen, cmap="viridis", s=14, depthshade=False,
+                    edgecolors="k", linewidths=0.3, zorder=6, label="Landmarks")
     for set_lab, a in zip((ax.set_xlabel, ax.set_ylabel, ax.set_zlabel), "xyz"):
         set_lab(rf"${a}$ [km]", labelpad=G.LPAD3D)
     G.set_axes_true_shape(ax, pts)
@@ -1380,7 +1375,7 @@ def fig_nav(res, Bs, outdir):
         (r"Velocity $1\sigma$ [mm/s]", [
             (rss(S, 3, 1e6), np.sqrt(3) * SIG_V0 * 1e6, "Spacecraft (RSS)", G.COLOR[0]),
         ]),
-        (r"Stochastic Acceleration $1\sigma$ [nm/s$^2$]", [
+        ("Stochastic Acceleration\n" r"$1\sigma$ [nm/s$^2$]", [
             (1e12 * S[:, 6 + i], 1e12 * D[6], rf"$a_{{\mathrm{{SA}},{c}}}$ (Inertial)", col)
             for i, (c, col) in enumerate(zip("xyz", (G.COLOR[3], G.COLOR[1], G.COLOR[4])))
         ]),
@@ -1388,13 +1383,13 @@ def fig_nav(res, Bs, outdir):
     x = (np.arange(1, Na + 1)[:, None] + 0.8 * (np.arange(ne) / (ne - 1) - 0.5)).ravel()
     xe = np.arange(1, Na + 1) + 0.4
     end = lambda v: v.reshape(Na, ne)[:, -1]
-    fig, axs = plt.subplots(3, 1, sharex=True, figsize=(7.6, 10.6))
+    fig, axs = plt.subplots(3, 1, sharex=True, figsize=(FIG.COL_W, 4.88))
     for k, (ax, (ylab, series)) in enumerate(zip(axs, rows)):
         for y, prior, lab, col in series:
             ax.plot(x, y, color=col, **EPOCH)
             ax.plot(xe, end(y), color=col, label=lab, **END)
-            ax.axhline(prior, color=col, ls="--", lw=1.1, zorder=1)
-        ax.plot([], [], color="0.35", ls="--", lw=1.1, label="Prior")
+            ax.axhline(prior, color=col, ls="--", lw=0.75, zorder=1)
+        ax.plot([], [], color="0.35", ls="--", lw=0.75, label="Prior")
         if k == 0:  # the marker key, once
             ax.plot([], [], color="0.35", label="Every Filter Epoch",
                     **{**EPOCH, "ms": 4, "alpha": 0.7})
@@ -1402,7 +1397,8 @@ def fig_nav(res, Bs, outdir):
         ax.set_yscale("log" if k < 2 else "linear")  # a_SA spans < 10%: linear
         ax.set_ylabel(ylab)
         _grid(ax)
-        G.centred_rows_legend(ax, 3 if k == 0 else 4, fontsize=8.5, y0=1.01, dy=0.12,
+        # a_SA's four entries do not fit one row at column width: two rows of two
+        G.centred_rows_legend(ax, (3, 4, 2)[k], fontsize=FIG.FS_TEXT, y0=1.01, dy=0.12,
                               handletextpad=0.3, columnspacing=1.2)
     axs[-1].set_xlim(0.4, Na + 0.8)
     axs[-1].set_xticks([1] + list(range(5, Na + 1, 5)))
@@ -1423,15 +1419,15 @@ def fig_ch(res, Bs, c_true, sig_c, outdir):
     rms_c = _rms_m(c_true, Bs, ms)
     snr = rms_c[None, :] / _rms_m(r * sig_c, Bs, ms)
     sm = _degree_map(ms[-1])
-    fig, ax = plt.subplots(figsize=(7.8, 5.2), layout="constrained")
+    fig, ax = plt.subplots(figsize=(FIG.COL_W, 2.33), layout="constrained")
     for i, m in enumerate(ms):
         c = sm.to_rgba(m)
         ax.plot(k, snr[:, i], color=c, **MK)
-    ax.axhline(3.0, color="k", ls="--", lw=1.0, label=r"$\mathrm{SNR} = 3$")
+    ax.axhline(3.0, color="k", ls="--", lw=0.7, label=r"$\mathrm{SNR} = 3$")
     ax.set_ylabel(r"$\mathrm{SNR} = \mathrm{RMS}_m(A, B)\,/\,\mathrm{RMS}_m(\sigma)$ [-]")
     ax.set_yscale("log")
     _grid(ax)
-    G.centred_rows_legend(ax, 1, fontsize=8.5, y0=1.0, handletextpad=0.4)
+    G.centred_rows_legend(ax, 1, fontsize=FIG.FS_TEXT, y0=1.0, handletextpad=0.4)
     ax.set_xlim(-0.6, k[-1] + 0.6)
     ax.set_xticks(range(0, k[-1] + 1, 5))
     ax.set_xlabel("Flyovers Processed [-]")
@@ -1458,11 +1454,11 @@ def fig_corr(res, Bs, outdir):
     fig, ax = plt.subplots(figsize=G.FS_SQ)
     im = ax.imshow(C, cmap="RdBu_r", vmin=-1, vmax=1, interpolation="nearest")
     for e in np.flatnonzero(np.diff(ms)) + 0.5:
-        ax.axhline(e, color="k", lw=0.6)
-        ax.axvline(e, color="k", lw=0.6)
+        ax.axhline(e, color="k", lw=0.4)
+        ax.axvline(e, color="k", lw=0.4)
     for e in np.flatnonzero(np.diff(tr) & (np.diff(ms) == 0)) + 0.5:  # A | B
-        ax.axhline(e, color="k", lw=0.5, ls=":")
-        ax.axvline(e, color="k", lw=0.5, ls=":")
+        ax.axhline(e, color="k", lw=0.35, ls=":")
+        ax.axvline(e, color="k", lw=0.35, ls=":")
     u, cnt = np.unique(ms, return_counts=True)
     cen = [np.flatnonzero(ms == m).mean() for m in u]
     ax.minorticks_off()
@@ -1480,13 +1476,13 @@ def fig_corr(res, Bs, outdir):
 def fig_spectrum(res, Bs, c_true, sig_c, outdir):
     """fig5: per-degree-m RMS of the truth, the prior and the nominal posterior (formal + consider)."""
     ms = np.unique(Bs["m"])
-    ln = dict(lw=1.2)
+    ln = dict(lw=0.85)
     fig, ax = plt.subplots(figsize=G.FS)
-    ax.plot(ms, _rms_m(c_true, Bs, ms), "-o", color="k", ms=7.5, label="Truth", **ln)
-    ax.plot(ms, _rms_m(sig_c, Bs, ms), "-s", color="0.4", ms=8, mfc="none", mew=1.4,
+    ax.plot(ms, _rms_m(c_true, Bs, ms), "-o", color="k", ms=5.2, label="Truth", **ln)
+    ax.plot(ms, _rms_m(sig_c, Bs, ms), "-s", color="0.4", ms=5.6, mfc="none", mew=1,
             label=r"Prior $\sigma_{\mathrm{prior}}$", **ln)
     ax.plot(ms, _rms_m(np.sqrt(np.diag(_ch_cov(res))) * sig_c, Bs, ms), "-^", color=G.COLOR[2],
-            ms=8, mec="k", mew=0.5, label=r"Posterior $\sigma_{\mathrm{post}}$", **ln)
+            ms=5.6, mec="k", mew=0.35, label=r"Posterior $\sigma_{\mathrm{post}}$", **ln)
     ax.set_yscale("log")
     ax.set_xticks(ms)
     ax.xaxis.set_minor_locator(mpl.ticker.NullLocator())
@@ -1494,7 +1490,7 @@ def fig_spectrum(res, Bs, c_true, sig_c, outdir):
     ax.set_xlabel(r"CH Degree $m$ [-]")
     ax.set_ylabel(r"RMS of $A_{mn}, B_{mn}$ over Degree $m$ [-]")
     _grid(ax)
-    G.centred_rows_legend(ax, 3, fontsize=8.5, handletextpad=0.3, columnspacing=1.6)
+    G.centred_rows_legend(ax, 3, fontsize=FIG.FS_TEXT, handletextpad=0.3, columnspacing=1.6)
     _save(fig, outdir, "fig5_spectrum.pdf")
 
 

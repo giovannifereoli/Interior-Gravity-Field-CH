@@ -28,17 +28,16 @@ from scipy.special import (
 )
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import matplotlib as mpl
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from scipy.optimize import lsq_linear
 from scipy.integrate import solve_ivp
 
 
 # Use a colorblind-friendly color palette
-COLOR_PALETTE = ["#d7191c", "#fdae61", "#abd9e9", "#2c7bb6"]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLOR_PALETTE)
+COLOR_PALETTE = [FIG.VERMILLION, FIG.ORANGE, FIG.SKY, FIG.BLUE]
 
-# Set LaTeX formatting
-mpl.rcParams["text.usetex"] = True
-mpl.rcParams["font.family"] = "serif"
 
 # Meshes from https://github.com/darioizzo/geodesyNets/tree/master/3dmeshes
 vertices, faces = mesh_utility.read_pk_file("3dmeshes/eros.pk")
@@ -225,12 +224,12 @@ def plot_coefficients_semilogy(A, B, n_n, n_m):
         n_n: Number of terms in the n series.
         n_m: Number of terms in the m series.
     """
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Define colors for each coefficient type
     colors = {
-        "A": "#d7191c",  # Red
-        "B": "#fdae61",  # Orange
+        "A": FIG.VERMILLION,  # Red
+        "B": FIG.ORANGE,  # Orange
     }
 
     # Helper function to scatter coefficients
@@ -254,12 +253,12 @@ def plot_coefficients_semilogy(A, B, n_n, n_m):
 
     # Set y-axis to logarithmic scale
     plt.yscale("log")
-    plt.xlabel("Order m (-)", fontsize=12)
-    plt.ylabel("Coefficient Magnitude (-)", fontsize=12)
-    plt.grid(True, which="both", linestyle="--", alpha=0.6)
+    plt.xlabel("Order m [-]")
+    plt.ylabel("Coefficient Magnitude [-]")
+    plt.grid(True, which="both")
 
     # Add legend with color information
-    plt.legend(loc="upper right", fontsize=10)
+    plt.legend(loc="upper right")
 
 
 # Function to display coefficients in matrix form
@@ -271,7 +270,7 @@ def plot_coefficient_matrices(A, B):
         A, B: Coefficient matrices of shape (n_m, n_n).
     """
     # Create figure
-    fig, axs = plt.subplots(1, 2, figsize=(12, 8))
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 4.77))
 
     # Plot each coefficient matrix
     matrices = [
@@ -282,9 +281,9 @@ def plot_coefficient_matrices(A, B):
     for matrix, label, ax in matrices:
         c = ax.imshow(np.abs(matrix), aspect="auto", cmap="viridis")
         fig.colorbar(c, ax=ax)
-        ax.set_title(f"Matrix of {label} Coefficients", fontsize=14)
-        ax.set_xlabel("Order n (-)", fontsize=12)
-        ax.set_ylabel("Order m (-)", fontsize=12)
+        ax.set_title(f"Matrix of {label} Coefficients")
+        ax.set_xlabel("Order n [-]")
+        ax.set_ylabel("Order m [-]")
         ax.grid(False)
 
     plt.tight_layout(rect=[0, 0, 1, 0.95])
@@ -299,7 +298,7 @@ plot_coefficient_matrices(A, B)
 
 
 def plot_histogram_with_gaussian(percentage_error, title="Percentage Error"):
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Plot histogram
     n, bins, patches = plt.hist(
@@ -321,21 +320,21 @@ def plot_histogram_with_gaussian(percentage_error, title="Percentage Error"):
         p,
         color=COLOR_PALETTE[0],
         linestyle="--",
-        linewidth=2,
+        linewidth=1.4,
         label=rf"Gaussian Fit: $\mu={mu:.6f}, \sigma={std:.6f}$",
     )
 
     # Add labels and title
-    plt.title(title, fontsize=16)
-    plt.xlabel("Percentage Error (-)", labelpad=10)
-    plt.ylabel("Frequency Density (-)", labelpad=10)
+    plt.title(title)
+    plt.xlabel("Percentage Error [-]", labelpad=10)
+    plt.ylabel("Frequency Density [-]", labelpad=10)
     plt.legend(loc="upper right")
-    plt.grid(True, linestyle="--", alpha=0.6)
+    plt.grid(True)
 
 
 ## Plot percentage error on the cylinder
 def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage Error"):
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot asteroid mesh
@@ -355,19 +354,19 @@ def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage 
         cylinder_points[:, 2],
         c=percentage_error,
         cmap="viridis",
-        s=5,
+        s=2.4,
         label="Percentage Error",
     )
 
     # Add color bar
     cbar = plt.colorbar(scatter, ax=ax, shrink=0.5, aspect=10)
-    cbar.set_label("Percentage Error (-)")
+    cbar.set_label("Percentage Error [-]")
 
     # Set labels and title
-    plt.title(title, fontsize=16)
-    ax.set_xlabel("$X$ (m)")
-    ax.set_ylabel("$Y$ (m)")
-    ax.set_zlabel("$Z$ (m)")
+    plt.title(title)
+    ax.set_xlabel("$X$ [m]")
+    ax.set_ylabel("$Y$ [m]")
+    ax.set_zlabel("$Z$ [m]")
     ax.set_aspect("equal")
 
 
@@ -531,7 +530,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
     None
     """
 
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot constant-density polyhedron trajectory
@@ -540,8 +539,8 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         y_poly[1, :],
         y_poly[2, :],
         label="Constant Density Polyhedron Model",
-        linewidth=2,
-        color="#d7191c",
+        linewidth=1.4,
+        color=FIG.VERMILLION,
     )
 
     # Plot fitted trajectory
@@ -550,8 +549,8 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         y_fitted[1, :],
         y_fitted[2, :],
         label="Fitted Model",
-        linewidth=2,
-        color="#2c7bb6",
+        linewidth=1.4,
+        color=FIG.BLUE,
     )
 
     # Plot asteroid mesh
@@ -584,15 +583,15 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         x_cylinder,
         y_cylinder,
         z_cylinder,
-        color="lightyellow",
+        color="white",
         alpha=0.3,  # Low opacity for a subtle appearance
         edgecolor="none",
     )
 
     # Add labels and legend
-    ax.set_xlabel("$X$ (LU)")
-    ax.set_ylabel("$Y$ (LU)")
-    ax.set_zlabel("$Z$ (LU)")
+    ax.set_xlabel("$X$ [LU]")
+    ax.set_ylabel("$Y$ [LU]")
+    ax.set_zlabel("$Z$ [LU]")
     ax.legend(loc="upper right")
     ax.set_aspect("equal")
 
@@ -679,15 +678,15 @@ def plot_differences_semilogy(t, y_poly, y_fitted):
 
     labels = ["$x$", "$y$", "$z$", "$v_x$", "$v_y$", "$v_z$"]
 
-    fig, axs = plt.subplots(2, 3, figsize=(12, 8), sharex=True, sharey=True)
+    fig, axs = plt.subplots(2, 3, figsize=(FIG.TXT_W, 4.77), sharex=True, sharey=True)
     axs = axs.ravel()  # Flatten the axes array for easier indexing
 
     for i in range(6):
         axs[i].semilogy(t[1:], differences[i, 1:], label=f"Difference in {labels[i]}")
-        axs[i].set_xlabel("Time (s)", fontsize=12)
-        axs[i].set_ylabel("Absolute Difference (-)", fontsize=12)
-        axs[i].grid(True, which="both", linestyle="--", alpha=0.7)
-        axs[i].legend(fontsize=10)
+        axs[i].set_xlabel("Time [s]")
+        axs[i].set_ylabel("Absolute Difference [-]")
+        axs[i].grid(True, which="both")
+        axs[i].legend()
 
     plt.tight_layout(rect=[0, 0, 1, 0.95])
 

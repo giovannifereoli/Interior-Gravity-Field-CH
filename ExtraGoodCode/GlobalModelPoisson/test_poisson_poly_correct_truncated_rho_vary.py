@@ -271,9 +271,9 @@ cov_matrix = sigma_squared * np.linalg.pinv(A.T @ A)
 percentage_error = 100 * (fitted_potentials - b) / np.abs(b)
 
 # Plot histogram of percentage error
-plt.figure(figsize=(10, 6))
+plt.figure(figsize=(FIG.TXT_W, 4.3))
 n, bins, patches = plt.hist(
-    percentage_error, bins=50, color="#2c7bb6", alpha=0.7, edgecolor="k", density=True
+    percentage_error, bins=50, color=FIG.BLUE, alpha=0.7, edgecolor="k", density=True
 )
 mu, std = norm.fit(percentage_error)
 x = np.linspace(min(percentage_error), max(percentage_error), 1000)
@@ -281,15 +281,15 @@ p = norm.pdf(x, mu, std)
 plt.plot(
     x,
     p,
-    color="#d7191c",
+    color=FIG.VERMILLION,
     linestyle="--",
-    linewidth=2,
+    linewidth=1.4,
     label=rf"$\mu={mu:.4f}, \sigma={std:.4f}$",
 )
-plt.xlabel("Percentage Error (%)")
+plt.xlabel("Percentage Error [%]")
 plt.ylabel("Density")
 plt.title("Histogram of Percentage Error in Potential Fit")
-plt.grid(True, linestyle="--", alpha=0.6)
+plt.grid(True)
 plt.legend()
 plt.tight_layout()
 plt.show()
@@ -432,10 +432,10 @@ vertex_errors = 100 * (fitted_potentials - true_potentials) / np.abs(true_potent
 
 # Assign per-face error as mean of its 3 vertex errors
 face_errors = np.mean(vertex_errors[faces], axis=1)
-face_colors = plt.cm.seismic(face_errors / np.max(face_errors))
+face_colors = plt.cm.RdBu_r(face_errors / np.max(face_errors))
 
 # Plot mesh with per-face error coloring
-fig = plt.figure(figsize=(12, 8))
+fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
 ax = fig.add_subplot(111, projection="3d")
 
 mesh = Poly3DCollection(
@@ -451,15 +451,15 @@ ax.set_ylim(mid_y - max_range / 2, mid_y + max_range / 2)
 ax.set_zlim(mid_z - max_range / 2, mid_z + max_range / 2)
 
 ax.set_title("Asteroid Surface Potential Error (Evaluated at Shifted Vertices)")
-ax.set_xlabel("X (m)")
-ax.set_ylabel("Y (m)")
-ax.set_zlabel("Z (m)")
+ax.set_xlabel("X [m]")
+ax.set_ylabel("Y [m]")
+ax.set_zlabel("Z [m]")
 
 # Add colorbar correctly
-mappable = plt.cm.ScalarMappable(cmap="seismic")
+mappable = plt.cm.ScalarMappable(cmap="RdBu_r")
 mappable.set_array(face_errors)
 cbar = plt.colorbar(mappable, ax=ax, shrink=0.6)
-cbar.set_label("Percentage Error (%)")
+cbar.set_label("Percentage Error [%]")
 
 plt.tight_layout()
 plt.show()
@@ -588,31 +588,31 @@ def plot_spherical_power_spectrum_with_uncertainty(fitted_params, labels, covari
     ln_indices = np.arange(max_ln)
 
     # Plot
-    plt.figure(figsize=(10, 6))
+    plt.figure(figsize=(FIG.TXT_W, 4.3))
     plt.semilogy(
-        ln_indices, power_ln, marker="o", linestyle="-", color="#2c7bb6", label="Power"
+        ln_indices, power_ln, marker="o", linestyle="-", color=FIG.BLUE, label="Power"
     )
     plt.fill_between(
         ln_indices,
         power_ln - sigma_power_ln,
         power_ln + sigma_power_ln,
-        color="#2c7bb6",
+        color=FIG.BLUE,
         alpha=0.3,
-        label="±1σ (propagated)",
+        label="±1σ (Propagated)",
     )
     plt.semilogy(
         ln_indices,
         sigma_only_power_ln,
         marker="x",
         linestyle="--",
-        color="#fdae61",
-        label="σ-only Power",
+        color=FIG.ORANGE,
+        label="σ-Only Power",
     )
 
-    plt.xlabel(r"Total order $l+n$")
+    plt.xlabel(r"Total Order $l+n$")
     plt.ylabel(r"Power / Uncertainty")
     plt.title("Spherical Harmonic Radial Power Spectrum with Uncertainty Bands")
-    plt.grid(True, which="both", linestyle="--", alpha=0.6)
+    plt.grid(True, which="both")
     plt.legend()
     plt.tight_layout()
     plt.show()
@@ -653,23 +653,26 @@ grid_vals = griddata(
 )
 
 # Plot
-plt.figure(figsize=(12, 6))
+plt.figure(figsize=(FIG.TXT_W, 3.58))
 plt.imshow(
-    grid_vals, extent=(0, 360, -90, 90), origin="lower", cmap="seismic", aspect="auto"
+    grid_vals, extent=(0, 360, -90, 90), origin="lower", cmap="RdBu_r", aspect="auto"
 )
 plt.xlabel("Longitude (°)")
 plt.ylabel("Latitude (°)")
 plt.title("Fitted Gravitational Potential on Asteroid Surface")
 cbar = plt.colorbar()
-cbar.set_label("Potential (arbitrary units)")
+cbar.set_label("Potential (Arbitrary Units)")
 plt.tight_layout()
 plt.show()
 
 import cartopy.crs as ccrs
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..", "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 # Mollweide projection plot of fitted potentials
-fig = plt.figure(figsize=(12, 6))
+fig = plt.figure(figsize=(FIG.TXT_W, 3.58))
 ax = plt.axes(projection=ccrs.Mollweide())
 
 # Contour plot on global grid
@@ -679,16 +682,16 @@ cf = ax.contourf(
     grid_vals,
     levels=60,
     transform=ccrs.PlateCarree(),
-    cmap="seismic",
+    cmap="RdBu_r",
 )
 
 # Gridlines and styling
-ax.gridlines(draw_labels=True, linewidth=0.5, linestyle="--", alpha=0.5)
+ax.gridlines(draw_labels=True, linewidth=0.35, linestyle="--", alpha=0.5)
 ax.set_global()
 
 # Colorbar and labels
 cbar = plt.colorbar(cf, orientation="horizontal", pad=0.05)
-cbar.set_label("Potential (arbitrary units)")
+cbar.set_label("Potential (Arbitrary Units)")
 
 plt.title("Fitted Gravitational Potential on Asteroid Surface (Mollweide Projection)")
 plt.tight_layout()
@@ -805,7 +808,7 @@ def plot_density_slices(points, values, center, radius, mesh, num_points_per_axi
         mesh (trimesh.Trimesh): Asteroid mesh for outline projection.
         num_points_per_axis (int): Number of points per axis for interpolation grid.
     """
-    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(18, 6))
+    fig, (ax1, ax2, ax3) = plt.subplots(1, 3, figsize=(FIG.TXT_W, 2.39))
     x0, y0, z0 = center
     tolerance = radius / (num_points_per_axis / 2)  # Slice thickness
 
@@ -833,10 +836,10 @@ def plot_density_slices(points, values, center, radius, mesh, num_points_per_axi
         plane_normal = np.array([0, 0, 1])
         lines = mesh_plane(mesh, plane_normal, plane_origin)
         for line in lines:
-            ax1.plot(line[:, 0], line[:, 1], "k-", linewidth=1, alpha=0.5)
+            ax1.plot(line[:, 0], line[:, 1], "k-", linewidth=0.7, alpha=0.5)
 
-    ax1.set_xlabel("X (m)")
-    ax1.set_ylabel("Y (m)")
+    ax1.set_xlabel("X [m]")
+    ax1.set_ylabel("Y [m]")
     ax1.set_title(f"Density Slice: XY-plane (z ≈ {z0:.1f} m)")
     ax1.set_xlim(x0 - radius, x0 + radius)
     ax1.set_ylim(y0 - radius, y0 + radius)
@@ -859,10 +862,10 @@ def plot_density_slices(points, values, center, radius, mesh, num_points_per_axi
         plane_normal = np.array([0, 1, 0])
         lines = mesh_plane(mesh, plane_normal, plane_origin)
         for line in lines:
-            ax2.plot(line[:, 0], line[:, 2], "k-", linewidth=1, alpha=0.5)
+            ax2.plot(line[:, 0], line[:, 2], "k-", linewidth=0.7, alpha=0.5)
 
-    ax2.set_xlabel("X (m)")
-    ax2.set_ylabel("Z (m)")
+    ax2.set_xlabel("X [m]")
+    ax2.set_ylabel("Z [m]")
     ax2.set_title(f"Density Slice: XZ-plane (y ≈ {y0:.1f} m)")
     ax2.set_xlim(x0 - radius, x0 + radius)
     ax2.set_ylim(z0 - radius, z0 + radius)
@@ -885,10 +888,10 @@ def plot_density_slices(points, values, center, radius, mesh, num_points_per_axi
         plane_normal = np.array([1, 0, 0])
         lines = mesh_plane(mesh, plane_normal, plane_origin)
         for line in lines:
-            ax3.plot(line[:, 1], line[:, 2], "k-", linewidth=1, alpha=0.5)
+            ax3.plot(line[:, 1], line[:, 2], "k-", linewidth=0.7, alpha=0.5)
 
-    ax3.set_xlabel("Y (m)")
-    ax3.set_ylabel("Z (m)")
+    ax3.set_xlabel("Y [m]")
+    ax3.set_ylabel("Z [m]")
     ax3.set_title(f"Density Slice: YZ-plane (x ≈ {x0:.1f} m)")
     ax3.set_xlim(y0 - radius, y0 + radius)
     ax3.set_ylim(z0 - radius, z0 + radius)

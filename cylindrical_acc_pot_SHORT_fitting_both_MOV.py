@@ -26,6 +26,7 @@ from scipy.special import (
 )
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import matplotlib as mpl
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from scipy.integrate import solve_ivp
 from datetime import datetime
 from scipy.stats import lognorm
@@ -35,19 +36,8 @@ from scipy.stats import lognorm
 
 # Use a colorblind-friendly color palette
 
-COLOR_PALETTE = ["#E6001A", "#F08C00", "#0077BB", "#2c7bb6"]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLOR_PALETTE)
+COLOR_PALETTE = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.PURPLE]
 
-# Set LaTeX formatting
-mpl.rcParams["text.usetex"] = True
-mpl.rcParams["font.family"] = "serif"
-mpl.rcParams["font.size"] = 16  # Increase font size for better readability in papers
-mpl.rcParams["axes.labelsize"] = 18
-mpl.rcParams["axes.titlesize"] = 20
-mpl.rcParams["legend.fontsize"] = 14
-mpl.rcParams["xtick.labelsize"] = 14
-mpl.rcParams["ytick.labelsize"] = 14
-mpl.rcParams["text.latex.preamble"] = r"\usepackage{mathrsfs}"
 
 # Meshes from https://github.com/darioizzo/geodesyNets/tree/master/3dmeshes
 vertices, faces = mesh_utility.read_pk_file("3dmeshes/eros.pk")
@@ -401,7 +391,7 @@ def compute_and_plot_covariance(cov_matrix, n_n, n_m):
             idx += 2
 
     # Plot the standard deviations as a scatter plot
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
     plt.scatter(
         m_values,
         sigma_values_A,
@@ -420,20 +410,17 @@ def compute_and_plot_covariance(cov_matrix, n_n, n_m):
         color=COLOR_PALETTE[2],
         edgecolor="black",
     )
-    plt.xlabel("Order m (-)", labelpad=10)
+    plt.xlabel("Order m [-]", labelpad=10)
     plt.yscale("log")
-    plt.ylabel("Standard Deviation (-)", labelpad=10)
+    plt.ylabel("Standard Deviation [-]", labelpad=10)
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.grid(True, which="both")
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
-    plt.savefig("Images/covariances_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.grid(which="minor")
+    plt.savefig("Images/covariances_plot.pdf", bbox_inches="tight")
 
 
 # Call the function to compute and plot standard deviations
@@ -480,7 +467,7 @@ def plot_coefficients_semilogy(A, B, n_n, n_m):
         n_n: Number of terms in the n series.
         n_m: Number of terms in the m series.
     """
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Define colors for each coefficient type
     colors = {
@@ -510,21 +497,18 @@ def plot_coefficients_semilogy(A, B, n_n, n_m):
 
     # Set y-axis to logarithmic scale
     plt.yscale("log")
-    plt.xlabel("Order m (-)", labelpad=10)
-    plt.ylabel("Coefficient Magnitude (-)", labelpad=10)
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.xlabel("Order m [-]", labelpad=10)
+    plt.ylabel("Coefficient Magnitude [-]", labelpad=10)
+    plt.grid(True, which="both")
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    plt.grid(which="minor")
 
     # Add legend with color information
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.savefig("Images/coefficients_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig("Images/coefficients_plot.pdf", bbox_inches="tight")
 
 
 # Function to plot power spectrum by order
@@ -538,7 +522,7 @@ def plot_power_spectrum_by_order(A, B, n_n, n_m):
         n_m: Number of terms in the m (order) series.
     """
 
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Compute RMS amplitude per order m
     rms_by_m = np.zeros(n_m)
@@ -554,19 +538,16 @@ def plot_power_spectrum_by_order(A, B, n_n, n_m):
         label=r"$\sqrt{\sum_n (A_{mn}^2 + B_{mn}^2)}$",
     )
 
-    plt.xlabel("Order $m$ (-)", labelpad=10)
-    plt.ylabel("RMS Amplitude per Order (log scale)", labelpad=10)
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.xlabel("Order $m$ [-]", labelpad=10)
+    plt.ylabel("RMS Amplitude per Order (log Scale)", labelpad=10)
+    plt.grid(True, which="both")
     plt.minorticks_on()
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
     plt.title("RMS Coefficient Spectrum by Order", pad=12)
-    plt.savefig("Images/rms_spectrum_by_order.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig("Images/rms_spectrum_by_order.pdf", bbox_inches="tight")
 
     # Function to plot power spectrum by degree
 
@@ -581,7 +562,7 @@ def plot_power_spectrum_by_degree(A, B, n_n, n_m):
         n_m: Number of terms in the m (order) series.
     """
 
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Compute RMS amplitude per degree n
     rms_by_n = np.zeros(n_n)
@@ -599,19 +580,16 @@ def plot_power_spectrum_by_degree(A, B, n_n, n_m):
         label=r"$\sqrt{\sum_m (A_{mn}^2 + B_{mn}^2)}$",
     )
 
-    plt.xlabel("Degree $n$ (-)", labelpad=10)
-    plt.ylabel("RMS Amplitude per Degree (log scale)", labelpad=10)
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.xlabel("Degree $n$ [-]", labelpad=10)
+    plt.ylabel("RMS Amplitude per Degree (log Scale)", labelpad=10)
+    plt.grid(True, which="both")
     plt.minorticks_on()
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
     plt.title("RMS Coefficient Spectrum by Degree", pad=12)
-    plt.savefig("Images/rms_spectrum_by_degree.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig("Images/rms_spectrum_by_degree.pdf", bbox_inches="tight")
 
 
 # Function to plot RMS uncertainty per order m using the covariance matrix
@@ -637,7 +615,7 @@ def plot_uncertainty_power_spectrum(cov_matrix, n_n, n_m):
 
     rms_uncertainty_by_m = np.sqrt(np.sum(sigma_A**2 + sigma_B**2, axis=1))
 
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
     plt.semilogy(
         range(n_m),
         rms_uncertainty_by_m,
@@ -646,20 +624,17 @@ def plot_uncertainty_power_spectrum(cov_matrix, n_n, n_m):
         color=COLOR_PALETTE[3],
         label=r"$\sqrt{\sum_n (\sigma_{A_{mn}}^2 + \sigma_{B_{mn}}^2)}$",
     )
-    plt.xlabel("Order $m$ (-)", labelpad=10)
-    plt.ylabel("RMS Uncertainty per Order (log scale)", labelpad=10)
+    plt.xlabel("Order $m$ [-]", labelpad=10)
+    plt.ylabel("RMS Uncertainty per Order (log Scale)", labelpad=10)
     plt.title("RMS Uncertainty Spectrum by Order", pad=12)
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.grid(True, which="both")
     plt.minorticks_on()
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
     plt.savefig(
-        "Images/rms_uncertainty_spectrum_by_order.pdf", dpi=1200, bbox_inches="tight"
+        "Images/rms_uncertainty_spectrum_by_order.pdf", bbox_inches="tight"
     )
     plt.show()
 
@@ -673,7 +648,7 @@ def plot_coefficient_matrices(A, B):
         A, B: Coefficient matrices of shape (n_m, n_n).
     """
     # Create figure
-    fig, axs = plt.subplots(1, 2, figsize=(12, 8))
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 4.77))
 
     # Plot each coefficient matrix
     matrices = [
@@ -682,13 +657,13 @@ def plot_coefficient_matrices(A, B):
     ]
 
     for matrix, label, ax in matrices:
-        c = ax.imshow(np.abs(matrix), aspect="auto", cmap="plasma")
+        c = ax.imshow(np.abs(matrix), aspect="auto", cmap="viridis")
         fig.colorbar(c, ax=ax)
         ax.set_title(
             f"Matrix of {label} Coefficients",
         )
-        ax.set_xlabel("Order n (-)", labelpad=10)
-        ax.set_ylabel("Order m (-)", labelpad=10)
+        ax.set_xlabel("Order n [-]", labelpad=10)
+        ax.set_ylabel("Order m [-]", labelpad=10)
         ax.grid(False)
 
     plt.tight_layout(rect=[0, 0, 1, 0.95])
@@ -736,7 +711,7 @@ def plot_power_spectrum_with_empirical_cov(
         )
 
     # Plotting
-    fig, ax1 = plt.subplots(figsize=(12, 8))
+    fig, ax1 = plt.subplots(figsize=(FIG.TXT_W, 4.77))
 
     (l1,) = ax1.semilogy(
         range(n_m), rms_coeffs, marker="o", linestyle="-", color=COLOR_PALETTE[0]
@@ -744,11 +719,11 @@ def plot_power_spectrum_with_empirical_cov(
     (l2,) = ax1.semilogy(
         range(n_m), rms_empirical, marker="s", linestyle="--", color=COLOR_PALETTE[2]
     )
-    ax1.set_xlabel("Order $m$ (-)", labelpad=10)
-    ax1.set_ylabel("RMS Amplitude (-)", labelpad=10)
-    ax1.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    ax1.set_xlabel("Order $m$ [-]", labelpad=10)
+    ax1.set_ylabel("RMS Amplitude [-]", labelpad=10)
+    ax1.grid(True, which="both")
     ax1.minorticks_on()
-    ax1.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    ax1.grid(which="minor")
 
     if plot_snr:
         # Compute SNR (linear ratio)
@@ -758,21 +733,17 @@ def plot_power_spectrum_with_empirical_cov(
             range(n_m), snr, marker="d", linestyle="-.", color=COLOR_PALETTE[1]
         )
         ax2.set_yscale("log")
-        ax2.set_ylabel("SNR (-, log scale)", labelpad=10)
+        ax2.set_ylabel("SNR (-, log Scale)", labelpad=10)
 
         ax1.legend(
             [l1, l2, l3],
             ["RMS Coefficients", "RMS Empirical Uncertainty", "SNR"],
             loc="lower right",
             frameon=True,
-            fancybox=True,
-            edgecolor="black",
-            fontsize=14,
         )
 
         plt.savefig(
             "Images/power_spectrum_empirical_snr_logscale.pdf",
-            dpi=1200,
             bbox_inches="tight",
         )
     else:
@@ -781,13 +752,9 @@ def plot_power_spectrum_with_empirical_cov(
             ["RMS Coefficients", "RMS Empirical Uncertainty"],
             loc="upper right",
             frameon=True,
-            fancybox=True,
-            edgecolor="black",
-            fontsize=14,
         )
         plt.savefig(
             "Images/power_spectrum_empirical_nosnr.pdf",
-            dpi=1200,
             bbox_inches="tight",
         )
 
@@ -805,7 +772,7 @@ plot_power_spectrum_by_order(A, B, n_n, n_m)
 
 
 def plot_histogram_with_lognormal(percentage_error, title="Percentage Error"):
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Plot histogram
     n, bins, patches = plt.hist(
@@ -832,34 +799,30 @@ def plot_histogram_with_lognormal(percentage_error, title="Percentage Error"):
         p,
         color=COLOR_PALETTE[0],
         linestyle="--",
-        linewidth=2,
+        linewidth=1.4,
         label=rf"Lognormal Fit: $\mu={mu:.6f},\ \sigma={std:.6f}$",
     )
 
     # Add labels and title
-    plt.xlabel("Relative Error (\\%)", labelpad=10)
-    plt.ylabel("Probability Density (-)", labelpad=10)
+    plt.xlabel(r"Relative Error [$\%$]", labelpad=10)
+    plt.ylabel("Probability Density [-]", labelpad=10)
     # plt.title(title, pad=15)
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.grid(True, which="both")
     plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    plt.grid(which="minor")
     plt.savefig(
         f"Images/histo_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        dpi=1200,
         bbox_inches="tight",
     )
 
 
 ## Plot percentage error on the cylinder
 def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage Error"):
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot asteroid mesh
@@ -878,23 +841,22 @@ def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage 
         cylinder_points[:, 1],
         cylinder_points[:, 2],
         c=percentage_error,
-        cmap="plasma",
-        s=5,
+        cmap="viridis",
+        s=2.4,
         label="Percentage Error",
     )
 
     # Add color bar
     cbar = plt.colorbar(scatter, ax=ax, shrink=0.5, aspect=10, pad=0.11)
-    cbar.set_label("Relative Error (\\%)")
+    cbar.set_label(r"Relative Error [$\%$]")
 
     # Set labels and title
-    ax.set_xlabel("$X$ (LU)", labelpad=10)
-    ax.set_ylabel("$Y$ (LU)", labelpad=10)
-    ax.set_zlabel("$Z$ (LU)", labelpad=10)
+    ax.set_xlabel("$X$ [LU]", labelpad=10)
+    ax.set_ylabel("$Y$ [LU]", labelpad=10)
+    ax.set_zlabel("$Z$ [LU]", labelpad=10)
     ax.set_aspect("equal")
     plt.savefig(
         f"Images/cylerror_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        dpi=1200,
         bbox_inches="tight",
     )
 
@@ -1060,7 +1022,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
     None
     """
 
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot constant-density polyhedron trajectory
@@ -1069,7 +1031,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         y_poly[1, :],
         y_poly[2, :],
         label="Constant Density Polyhedron",
-        linewidth=2,
+        linewidth=1.4,
         color=COLOR_PALETTE[0],
     )
 
@@ -1079,7 +1041,7 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         y_fitted[1, :],
         y_fitted[2, :],
         label="Interior Bessel Cylindrical Harmonics",
-        linewidth=2,
+        linewidth=1.4,
         color=COLOR_PALETTE[1],
     )
 
@@ -1113,24 +1075,21 @@ def plot_trajectories(t_poly, y_poly, t_fitted, y_fitted):
         x_cylinder,
         y_cylinder,
         z_cylinder,
-        color="lightyellow",
+        color="white",
         alpha=0.3,  # Low opacity for a subtle appearance
         edgecolor="none",
     )
 
     # Set labels and title
-    ax.set_xlabel("$X$ (LU)", labelpad=10)
-    ax.set_ylabel("$Y$ (LU)", labelpad=10)
-    ax.set_zlabel("$Z$ (LU)", labelpad=10)
+    ax.set_xlabel("$X$ [LU]", labelpad=10)
+    ax.set_ylabel("$Y$ [LU]", labelpad=10)
+    ax.set_zlabel("$Z$ [LU]", labelpad=10)
     plt.legend(
         loc="best",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
     ax.set_aspect("equal")
-    plt.savefig(f"Images/trajectory_plot.pdf", dpi=1200, bbox_inches="tight")
+    plt.savefig(f"Images/trajectory_plot.pdf", bbox_inches="tight")
 
 
 def cylindrical_to_cartesian_acceleration(points, cylindrical_accelerations):
@@ -1247,7 +1206,7 @@ def fit_and_propagate_model(n_n, n_m, initial_position, initial_velocity, t_span
 
 
 def plot_trajectories_multiple(t_poly, y_poly, traj_dict):
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     ax.plot(
@@ -1255,12 +1214,12 @@ def plot_trajectories_multiple(t_poly, y_poly, traj_dict):
         y_poly[1],
         y_poly[2],
         label="Constant Density Polyhedron",
-        linewidth=2,
+        linewidth=1.4,
         color="black",
     )
 
     for label, traj in traj_dict.items():
-        ax.plot(traj[0], traj[1], traj[2], label=label, linewidth=2)
+        ax.plot(traj[0], traj[1], traj[2], label=label, linewidth=1.4)
 
     mesh = Poly3DCollection(
         vertices[faces],
@@ -1283,20 +1242,20 @@ def plot_trajectories_multiple(t_poly, y_poly, traj_dict):
     y_cyl = transformed_cylinder[:, 1].reshape(y.shape)
     z_cyl = transformed_cylinder[:, 2].reshape(z.shape)
     ax.plot_surface(
-        x_cyl, y_cyl, z_cyl, color="lightyellow", alpha=0.3, edgecolor="none"
+        x_cyl, y_cyl, z_cyl, color="white", alpha=0.3, edgecolor="none"
     )
 
-    ax.set_xlabel("$X$ (LU)", labelpad=10)
-    ax.set_ylabel("$Y$ (LU)", labelpad=10)
-    ax.set_zlabel("$Z$ (LU)", labelpad=10)
+    ax.set_xlabel("$X$ [LU]", labelpad=10)
+    ax.set_ylabel("$Y$ [LU]", labelpad=10)
+    ax.set_zlabel("$Z$ [LU]", labelpad=10)
     ax.set_aspect("equal")
-    plt.legend(frameon=True, fancybox=True, edgecolor="black", fontsize=14)
-    plt.savefig("Images/trajectory_comparison.pdf", dpi=1200, bbox_inches="tight")
+    plt.legend(frameon=True)
+    plt.savefig("Images/trajectory_comparison.pdf", bbox_inches="tight")
     plt.show()
 
 
 def plot_trajectory_differences(t, y_poly, traj_dict):
-    fig, axs = plt.subplots(2, 3, figsize=(14, 8), sharex=True)
+    fig, axs = plt.subplots(2, 3, figsize=(FIG.TXT_W, 4.09), sharex=True)
     axs = axs.ravel()
 
     labels = [
@@ -1321,21 +1280,21 @@ def plot_trajectory_differences(t, y_poly, traj_dict):
                 color="black",
                 marker=markers[j % len(markers)],
                 linestyle=line_styles[j % len(line_styles)],
-                markersize=4,
+                markersize=2.8,
                 label=label if i == 0 else None,
             )
-            axs[i].set_ylabel(labels[i], fontsize=12)
-            axs[i].grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+            axs[i].set_ylabel(labels[i])
+            axs[i].grid(True, which="both")
             axs[i].minorticks_on()  # Enable minor ticks
-            axs[i].grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+            axs[i].grid(which="minor")
 
     for ax in axs:
-        ax.set_xlabel("Time (hours)", fontsize=12)
-        ax.legend(fontsize=10, loc="best")
+        ax.set_xlabel("Time [h]")
+        ax.legend(loc="best")
 
     plt.tight_layout()
     plt.savefig(
-        "Images/trajectory_differences_semilogy.pdf", dpi=1200, bbox_inches="tight"
+        "Images/trajectory_differences_semilogy.pdf", bbox_inches="tight"
     )
     plt.show()
 

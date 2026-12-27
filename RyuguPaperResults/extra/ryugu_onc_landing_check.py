@@ -25,6 +25,9 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..", "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 PROJECT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_DIR))
@@ -207,7 +210,7 @@ def fig_check(panels, path):
         if p[0] not in best or np.isfinite(p[7][:, 0]).sum() > np.isfinite(best[p[0]][7][:, 0]).sum():
             best[p[0]] = p
     rows = [best[n] for n in sorted(best)]
-    fig, axs = plt.subplots(len(rows), 3, figsize=(12.6, 4.3 * len(rows) + 0.8), squeeze=False)
+    fig, axs = plt.subplots(len(rows), 3, figsize=FIG.size(12.6, 4.3 * len(rows) + 0.8), squeeze=False)
     for r, (n, pre_s, post_s, a, b, D, mad, pm, pe, p0, blobs, res_m) in enumerate(rows):
         col, _ = BOULDER_STYLE[n]
         ok = np.isfinite(pm[:, 0])
@@ -222,26 +225,26 @@ def fig_check(panels, path):
                                                      (D, "After $-$ Before (Normalized)", "RdBu_r", (-6 * mad, 6 * mad)))):
             ax = axs[r, j]
             ax.imshow(img[win], cmap=cmap, vmin=lim[0], vmax=lim[1], extent=ext, interpolation="nearest")
-            ax.plot(pm[ok, 0], pm[ok, 1], "o", color=col, ms=3.5, mec="w", mew=0.4, alpha=0.9)
-            ax.plot(pe[:, 0], pe[:, 1], "-", color=col, lw=1.6)
-            ax.plot(p0[:, 0], p0[:, 1], "X", color=col, ms=11, mec="k", mew=0.8)
+            ax.plot(pm[ok, 0], pm[ok, 1], "o", color=col, ms=2.4, mec="w", mew=0.3, alpha=0.9)
+            ax.plot(pe[:, 0], pe[:, 1], "-", color=col, lw=1.1)
+            ax.plot(p0[:, 0], p0[:, 1], "X", color=col, ms=7.7, mec="k", mew=0.55)
             if j == 2:
                 for (bx, by), ar in blobs:
                     if ext[0] <= bx <= ext[1] and ext[3] <= by <= ext[2]:
-                        ax.add_patch(plt.Circle((bx, by), 6, fill=False, ec="k", lw=0.9))
+                        ax.add_patch(plt.Circle((bx, by), 6, fill=False, ec="k", lw=0.65))
             ax.set_xlim(ext[0], ext[1])
             ax.set_ylim(ext[2], ext[3])
             ax.set_xticks([])
             ax.set_yticks([])
             if r == 0:
-                ax.set_title(title, fontsize=10.5 * fs)
-        axs[r, 0].set_ylabel(f"{n}  ({post_s[9:]} UTC)", fontsize=10 * fs, color=col)
+                ax.set_title(title)
+        axs[r, 0].set_ylabel(f"{n}  ({post_s[9:]} UTC)", color=col)
         sb = 20.0 / res_m  # 20-m scale bar
-        axs[r, 0].plot([ext[0] + 15, ext[0] + 15 + sb], [ext[2] - 15] * 2, color="w", lw=3)
-        axs[r, 0].text(ext[0] + 15 + sb / 2, ext[2] - 22, "20 m", color="w", ha="center", va="bottom", fontsize=8 * fs)
+        axs[r, 0].plot([ext[0] + 15, ext[0] + 15 + sb], [ext[2] - 15] * 2, color="w", lw=2.1)
+        axs[r, 0].text(ext[0] + 15 + sb / 2, ext[2] - 22, "20 m", color="w", ha="center", va="bottom", fontsize=FIG.FS_NOTE)
         _box(axs[r, 2], f"{K_MAD:.0f}$\\sigma$ brightening blobs: circles", fs, "ll")
-    hs = [_handle(plt, ls="", marker=".", color="0.3", ms=8), _handle(plt, color="0.3", lw=1.6),
-          _handle(plt, ls="", marker="X", color="0.6", mec="k", ms=10), _handle(plt, ls="", marker="o", mfc="none", mec="k", ms=10)]
+    hs = [_handle(plt, ls="", marker=".", color="0.3", ms=5.6), _handle(plt, color="0.3", lw=1.1),
+          _handle(plt, ls="", marker="X", color="0.6", mec="k", ms=7), _handle(plt, ls="", marker="o", mfc="none", mec="k", ms=7)]
     _legend_below(fig, hs, ["Monte Carlo Landing", r"Linear $1\sigma$", "Predicted Landing (Mean)", "Change Blob"], fs,
                   bottom=0.06)
     G._savefig(fig, str(path), bbox_inches="tight")

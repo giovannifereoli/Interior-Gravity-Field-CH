@@ -477,7 +477,7 @@ def estimate_mascon_from_coeffs(
             title_fmt=".3e",
             quantiles=[0.16, 0.50, 0.84],
         )
-        corner_fig.suptitle("Mascon posterior (emcee)", y=1.02)
+        corner_fig.suptitle("Mascon Posterior (Emcee)", y=1.02)
         plt.tight_layout()
         plt.show()
 

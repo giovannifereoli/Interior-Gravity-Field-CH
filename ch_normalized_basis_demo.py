@@ -77,6 +77,7 @@ import time
 
 import numpy as np
 import matplotlib.pyplot as plt
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from scipy.linalg import cho_factor, cho_solve, solve_triangular
 from scipy.optimize import minimize
 from scipy.special import jn_zeros, jv, jvp
@@ -218,8 +219,8 @@ def tsvd_coefficients(cyl, o_fit, y, modes, rcond):
 
 
 def _box(ax, txt, loc=(0.03, 0.04), va="bottom", ha="left"):
-    ax.text(*loc, txt, transform=ax.transAxes, va=va, ha=ha, fontsize=7 * FS,
-            bbox=dict(fc="white", ec="0.8", lw=0.5))
+    ax.text(*loc, txt, transform=ax.transAxes, va=va, ha=ha, fontsize=FIG.FS_NOTE,
+            bbox=FIG.BOX, zorder=10)
 
 
 def _spectra(alpha, fit, kr_edges):
@@ -245,28 +246,27 @@ def _spectra(alpha, fit, kr_edges):
 
 
 def plot_spectra(spec, theta, outdir):
-    fig, axs = plt.subplots(1, 2, figsize=(12.6, 5.6))
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.18))
     cols = plt.cm.viridis(np.linspace(0.1, 0.85, len(spec)))
     for (alpha, (krc, Sk, Em)), c in zip(spec.items(), cols):
         ok = Sk > 0
-        axs[0].loglog(krc[ok], Sk[ok], "o-", color=c, ms=3.5, lw=1.6, label=f"α = {alpha:g}")
-        axs[1].semilogy(np.arange(len(Em)), Em, "o-", color=c, ms=4, lw=1.2)
-    axs[0].set_xlabel("Wavenumber kR [-]", fontsize=10 * FS)
-    axs[0].set_ylabel("Hankel power density S(kR) [-]", fontsize=10 * FS)
-    axs[0].set_title("Posterior-mean spectrum vs wavenumber", fontsize=10.5 * FS)
-    axs[1].set_xlabel("Azimuthal order m [-]", fontsize=10 * FS)
-    axs[1].set_ylabel("Order spectrum E_m [-]", fontsize=10 * FS)
-    axs[1].set_title("Posterior-mean spectrum vs order", fontsize=10.5 * FS)
+        axs[0].loglog(krc[ok], Sk[ok], "o-", color=c, ms=2.4, lw=1.1, label=f"α = {alpha:g}")
+        axs[1].semilogy(np.arange(len(Em)), Em, "o-", color=c, ms=2.8, lw=0.85)
+    axs[0].set_xlabel("Wavenumber kR [-]")
+    axs[0].set_ylabel("Hankel Power Density S(kR) [-]")
+    axs[0].set_title("Posterior-mean Spectrum vs Wavenumber")
+    axs[1].set_xlabel("Azimuthal Order m [-]")
+    axs[1].set_ylabel("Order Spectrum E_m [-]")
+    axs[1].set_title("Posterior-mean Spectrum vs Order")
     _box(axs[0], "curves collapse above kR ≈ 1;\nbelow, the near-uniform part of the\n"
                  "field spreads over the ever-smaller\nk_min = j_01/(αR) as α grows",
          loc=(0.03, 0.04))
     _box(axs[1], "m ≥ 1 collapses and falls with m;\nm = 0 carries the k → 0 share",
          loc=(0.97, 0.96), va="top", ha="right")
     for ax in axs:
-        ax.grid(True, which="both", ls=":", alpha=0.45)
-        ax.tick_params(labelsize=9 * FS)
+        ax.grid(True, which="both")
     h, lab = axs[0].get_legend_handles_labels()
-    fig.legend(h, lab, loc="lower center", ncol=4, fontsize=9 * FS, frameon=False)
+    fig.legend(h, lab, loc="lower center", ncol=4, frameon=False)
     fig.tight_layout(rect=(0, 0.09, 1, 1))
     path = os.path.join(outdir, PREFIX + "fig1_spectra.pdf")
     G._savefig(fig, path)
@@ -279,7 +279,7 @@ def plot_law_and_resolution(fit, outdir):
     ratio = fit.posterior_ratio()
     res = [1.0 - r**2 for r in ratio]  # per-mode resolution, sums to tr R
     n_eff = float(sum(r.sum() for r in res))
-    fig, axs = plt.subplots(1, 2, figsize=(12.6, 5.6))
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.18))
     for m, ((_, k), p, r) in enumerate(zip(fit.blocks, fit.P, res)):
         kw = dict(cmap="viridis", vmin=0, vmax=M_MAX - 1, s=5, lw=0)
         sc = axs[0].scatter(k * CYL_RADIUS, np.sqrt(p) * fit.alpha, c=np.full(len(k), m), **kw)
@@ -288,27 +288,25 @@ def plot_law_and_resolution(fit, outdir):
     th = fit.theta
     axs[0].set_yscale("log")
     axs[0].set_xscale("log")
-    axs[0].set_xlabel("Wavenumber kR [-]", fontsize=10 * FS)
-    axs[0].set_ylabel("Prior σ_mn × α [-]", fontsize=10 * FS)
-    axs[0].set_title("The fitted law: falls with k (m = 0) and with m", fontsize=10.5 * FS)
+    axs[0].set_xlabel("Wavenumber kR [-]")
+    axs[0].set_ylabel("Prior σ_mn × α [-]")
+    axs[0].set_title("The Fitted Law: Falls with k (m = 0) and with m")
     _box(axs[0], f"P = (K²/α²) e^(−2k d0) (kR)^(−γ) w_m(k r_s)\n"
                  f"d0 = {np.exp(th[1]):.3f} LU, γ = {th[2]:.2f}, r_s = {np.exp(th[3]):.3f} LU",
          loc=(0.03, 0.04))
     axs[1].set_yscale("log")
     axs[1].set_xscale("log")
     axs[1].set_ylim(1e-8, 2)
-    axs[1].set_xlabel("Wavenumber kR [-]", fontsize=10 * FS)
-    axs[1].set_ylabel("Resolution 1 − σ²_post/σ²_prior [-]", fontsize=10 * FS)
-    axs[1].set_title(f"What the patch resolves (α = {fit.alpha:g})", fontsize=10.5 * FS)
+    axs[1].set_xlabel("Wavenumber kR [-]")
+    axs[1].set_ylabel("Resolution 1 − σ²_post/σ²_prior [-]")
+    axs[1].set_title(f"What the Patch Resolves (α = {fit.alpha:g})")
     _box(axs[1], f"{sum(len(r) for r in res)} modes, tr R = {n_eff:.0f}\n"
                  "unresolved modes keep the prior σ:\nnever amplified, never cut",
          loc=(0.97, 0.96), va="top", ha="right")
     for ax in axs:
-        ax.grid(True, which="both", ls=":", alpha=0.45)
-        ax.tick_params(labelsize=9 * FS)
+        ax.grid(True, which="both")
     cb = fig.colorbar(sc, ax=axs, pad=0.015, fraction=0.03)
-    cb.set_label("Azimuthal order m [-]", fontsize=10 * FS)
-    cb.ax.tick_params(labelsize=9 * FS)
+    cb.set_label("Azimuthal Order m [-]")
     path = os.path.join(outdir, PREFIX + "fig2_law_resolution.pdf")
     G._savefig(fig, path)
     plt.close(fig)
@@ -316,7 +314,7 @@ def plot_law_and_resolution(fit, outdir):
 
 
 def plot_heldout(table, outdir):
-    fig, axs = plt.subplots(1, 2, figsize=(12.6, 5.6), sharey=True)
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.18), sharey=True)
     methods = list(next(iter(table.values())).keys())
     cols = [G.COLOR[2], G.COLOR[5], G.COLOR[1], G.CH_VIOLET]
     x = np.arange(5)
@@ -328,13 +326,12 @@ def plot_heldout(table, outdir):
                    color=c, label=meth)
         ax.set_yscale("log")
         ax.set_xticks(x, list(BLOCKS) + ["all"])
-        ax.set_title(f"Held-out error, {fname}", fontsize=10.5 * FS)
-        ax.set_xlabel("Field component", fontsize=10 * FS)
-        ax.grid(True, which="both", axis="y", ls=":", alpha=0.45)
-        ax.tick_params(labelsize=9 * FS)
-    axs[0].set_ylabel("Relative error ‖ŷ − y‖/‖y‖ [-]", fontsize=10 * FS)
+        ax.set_title(f"Held-out Error, {fname}")
+        ax.set_xlabel("Field Component")
+        ax.grid(True, which="both", axis="y")
+    axs[0].set_ylabel("Relative Error ‖ŷ − y‖/‖y‖ [-]")
     h, lab = axs[0].get_legend_handles_labels()
-    fig.legend(h, lab, loc="lower center", ncol=2, fontsize=9 * FS, frameon=False)
+    fig.legend(h, lab, loc="lower center", ncol=2, frameon=False)
     fig.tight_layout(rect=(0, 0.15, 1, 1))
     path = os.path.join(outdir, PREFIX + "fig3_heldout.pdf")
     G._savefig(fig, path)
@@ -387,18 +384,19 @@ def plot_coefficients(fits, outdir, labels=(("dF", "anomaly ΔF"), ("total", "to
       (c) the same per order m.
     `ls` (optional): {"label": str, field: (m, kR, c̃)} — the least-squares
     coefficients of the current pipeline (tsvd_coefficients), drawn on (b), (c).
-    One row per field.  Per-mode amplitudes are at α = ALPHA: the radial mode
+    One column per field.  Per-mode amplitudes are at α = ALPHA: the radial mode
     spacing is π/(αR), so they scale with α (fig1 shows the α-free density).
     """
-    fig, axs = plt.subplots(len(labels), 3, figsize=(19.5, 5.4 * len(labels)),
-                            gridspec_kw=dict(width_ratios=(1.15, 1, 1)))
+    # one column per field (rows: map, vs kR, vs m) so each panel keeps a readable width
+    fig, axs = plt.subplots(3, len(labels), figsize=(FIG.TXT_W, 7.6))
+    axs = np.asarray(axs).reshape(3, len(labels))
     edges0 = np.geomspace(0.02, KR_MAX * 1.0001, 20)
-    curves = (("posterior mean, RMS |c̃|", "k", "-", "o", 2.0, 3),
-              ("posterior σ (formal), RMS", G.COLOR[0], "-", "s", 2.4, 2),
-              ("prior σ (fitted law), RMS", G.COLOR[2], "--", None, 1.6, 4))
+    curves = (("Posterior Mean, RMS |c̃|", "k", "-", "o", 1.4, 3),
+              ("Posterior σ (Formal), RMS", G.COLOR[0], "-", "s", 1.7, 2),
+              ("Prior σ (Fitted Law), RMS", G.COLOR[2], "--", None, 1.1, 4))
     rng = np.random.default_rng(0)
     summary = {}
-    for row, (fname, lab) in zip(np.atleast_2d(axs), labels):
+    for row, (fname, lab) in zip(axs.T, labels):
         fit = fits[fname]
         m, kr, c, sp, se, (pm, pk, pa) = _coef_arrays(fit)
         edges = _merge_edges(kr, edges0)
@@ -407,36 +405,35 @@ def plot_coefficients(fits, outdir, labels=(("dF", "anomaly ΔF"), ("total", "to
         ok = pa > 0
         hi = np.log10(pa[ok]).max()  # 8 decades: the w_m(k r_s) cut-off at k r_s ≪ m is ~40
         sc = row[0].scatter(pk[ok], pm[ok], c=np.log10(pa[ok]), cmap="viridis", vmin=hi - 8, vmax=hi,
-                            s=9, marker="s", lw=0, rasterized=True)
+                            s=4, marker="s", lw=0, rasterized=True)
         row[0].set_xscale("log")
         row[0].set_ylim(-0.6, M_MAX - 0.4)
-        row[0].set_xlabel("Wavenumber kR [-]", fontsize=10 * FS)
-        row[0].set_ylabel("Azimuthal order m [-]", fontsize=10 * FS)
-        row[0].set_title(f"{lab}: coefficient map, α = {fit.alpha:g}", fontsize=10.5 * FS)
+        row[0].set_xlabel("Wavenumber kR [-]")
+        row[0].set_ylabel("Azimuthal Order m [-]")
+        row[0].set_title(f"{lab}: Coefficient Map, α = {fit.alpha:g}")
         cb = fig.colorbar(sc, ax=row[0], pad=0.015, fraction=0.05)
-        cb.set_label("log10 |c̃_mn|, RMS of the cos/sin pair [-]", fontsize=9 * FS)
-        cb.ax.tick_params(labelsize=8 * FS)
+        cb.set_label("log10 |c̃_mn|, RMS of the cos/sin Pair [-]")
         # (b) vs kR
         idx = np.digitize(kr, edges) - 1
         rs, re, rp = _rms_bins(idx, len(krc), c, se, sp)
-        row[1].scatter(kr, np.abs(c), s=2, color="0.72", lw=0, rasterized=True,
-                       label="individual |c̃_mn| (cos and sin)")
+        row[1].scatter(kr, np.abs(c), s=1, color="0.72", lw=0, rasterized=True,
+                       label="Individual |c̃_mn| (cos and sin)")
         for v, (name, col, lst, mk, lw, z) in zip((rs, re, rp), curves):
-            row[1].loglog(krc, v, ls=lst, marker=mk, color=col, lw=lw, ms=4, label=name, zorder=z)
+            row[1].loglog(krc, v, ls=lst, marker=mk, color=col, lw=lw, ms=2.8, label=name, zorder=z)
         if ls is not None:
             lm, lk, lc = ls[fname]
-            row[1].scatter(lk, np.abs(lc), s=16, marker="^", color=G.CH_VIOLET, lw=0, alpha=0.7,
-                           zorder=5, label=f"least squares {ls['label']}, individual")
+            row[1].scatter(lk, np.abs(lc), s=8, marker="^", color=G.CH_VIOLET, lw=0, alpha=0.7,
+                           zorder=5, label=f"Least Squares {ls['label']}, Individual")
             (lr,) = _rms_bins(np.digitize(lk, edges) - 1, len(krc), lc)
-            row[1].loglog(krc, lr, "-.", marker="^", color=G.CH_VIOLET, lw=2.0, ms=5, zorder=6,
-                          label="least squares, RMS")
+            row[1].loglog(krc, lr, "-.", marker="^", color=G.CH_VIOLET, lw=1.4, ms=3.5, zorder=6,
+                          label="Least Squares, RMS")
             lp = np.sqrt(np.concatenate([fit.prior(fit.theta, mm, lk[lm == mm] / CYL_RADIUS, fit.alpha)
                                          for mm in range(lm.max() + 1)]))
         n_det = int((np.abs(c) > se).sum())
         tr_r = float((1.0 - (se / sp) ** 2).sum())
-        row[1].set_xlabel("Wavenumber kR [-]", fontsize=10 * FS)
-        row[1].set_ylabel("Normalized coefficient [-]", fontsize=10 * FS)
-        row[1].set_title(f"{lab}: spectrum vs wavenumber", fontsize=10.5 * FS)
+        row[1].set_xlabel("Wavenumber kR [-]")
+        row[1].set_ylabel("Normalized Coefficient [-]")
+        row[1].set_title(f"{lab}: Spectrum vs Wavenumber")
         _box(row[1], "per coefficient, σ_post ≈ prior σ: radial modes are\n"
                      "π/(αR) apart, finer than the patch can separate,\n"
                      f"so the data fix tr R = {tr_r:.0f} combinations, not single c̃\n"
@@ -445,22 +442,22 @@ def plot_coefficients(fits, outdir, labels=(("dF", "anomaly ΔF"), ("total", "to
              loc=(0.03, 0.04))
         # (c) vs m
         rs_m, re_m, rp_m = _rms_bins(m, M_MAX, c, se, sp)
-        row[2].scatter(m + rng.uniform(-0.28, 0.28, len(m)), np.abs(c), s=2, color="0.72",
+        row[2].scatter(m + rng.uniform(-0.28, 0.28, len(m)), np.abs(c), s=1, color="0.72",
                        lw=0, rasterized=True)
         for v, (name, col, lst, mk, lw, z) in zip((rs_m, re_m, rp_m), curves):
-            row[2].semilogy(np.arange(M_MAX), v, ls=lst, marker=mk, color=col, lw=lw, ms=4, zorder=z)
+            row[2].semilogy(np.arange(M_MAX), v, ls=lst, marker=mk, color=col, lw=lw, ms=2.8, zorder=z)
         if ls is not None:
-            row[2].scatter(lm + rng.uniform(-0.28, 0.28, len(lm)), np.abs(lc), s=16, marker="^",
+            row[2].scatter(lm + rng.uniform(-0.28, 0.28, len(lm)), np.abs(lc), s=8, marker="^",
                            color=G.CH_VIOLET, lw=0, alpha=0.7, zorder=5)
             (lr_m,) = _rms_bins(lm, M_MAX, lc)
-            row[2].semilogy(np.arange(M_MAX), lr_m, "-.", marker="^", color=G.CH_VIOLET, lw=2.0,
-                            ms=5, zorder=6)
+            row[2].semilogy(np.arange(M_MAX), lr_m, "-.", marker="^", color=G.CH_VIOLET, lw=1.4,
+                            ms=3.5, zorder=6)
         drop = np.log10(rs_m[1] / rs_m[M_MAX - 1])
-        row[2].set_xlabel("Azimuthal order m [-]", fontsize=10 * FS)
-        row[2].set_ylabel("Normalized coefficient [-]", fontsize=10 * FS)
-        row[2].set_title(f"{lab}: spectrum vs order", fontsize=10.5 * FS)
+        row[2].set_xlabel("Azimuthal Order m [-]")
+        row[2].set_ylabel("Normalized Coefficient [-]")
+        row[2].set_title(f"{lab}: Spectrum vs Order")
         ls_txt = ("" if ls is None else
-                  f"\nleast squares, its {len(lc)} modes: |c̃_LS| > prior σ in "
+                  f"\nleast squares, its {len(lc)} modes:\n|c̃_LS| > prior σ in "
                   f"{100 * np.mean(np.abs(lc) > lp):.0f} %, > 10× in {100 * np.mean(np.abs(lc) > 10 * lp):.0f} %")
         _box(row[2], f"posterior RMS |c̃| falls {drop:.1f} decades\nfrom m = 1 to m = {M_MAX - 1}" + ls_txt,
              loc=(0.97, 0.96), va="top", ha="right")
@@ -470,13 +467,12 @@ def plot_coefficients(fits, outdir, labels=(("dF", "anomaly ΔF"), ("total", "to
         for ax in row[1:]:
             ax.set_ylim(lo_y, hi_y)
         for ax in row:
-            ax.grid(True, which="both", ls=":", alpha=0.45)
-            ax.tick_params(labelsize=9 * FS)
+            ax.grid(True, which="both")
         summary[fname] = dict(n_det=n_det, n=len(c), tr_r=tr_r, drop_m=drop)
-    h, lab = np.atleast_2d(axs)[0, 1].get_legend_handles_labels()
-    fig.legend(h, lab, loc="lower center", ncol=3, fontsize=9 * FS, frameon=False,
+    h, lab = axs[1, 0].get_legend_handles_labels()
+    fig.legend(h, lab, loc="lower center", ncol=3, frameon=False,
                markerscale=1.5)
-    fig.tight_layout(rect=(0, 0.075, 1, 1))
+    fig.tight_layout(rect=(0, 0.055, 1, 1))
     path = os.path.join(outdir, PREFIX + "fig4_coefficients.pdf")
     G._savefig(fig, path)
     plt.close(fig)

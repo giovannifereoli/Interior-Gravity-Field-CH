@@ -24,23 +24,13 @@ from scipy.special import (
 )
 from scipy.optimize import minimize_scalar
 import matplotlib as mpl
+import figstyle as FIG  # shared figure style (MCMC journal look)
 
 
 # Use a colorblind-friendly color palette
 
-COLOR_PALETTE = ["#E6001A", "#F08C00", "#0077BB", "#2c7bb6"]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLOR_PALETTE)
+COLOR_PALETTE = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.PURPLE]
 
-# Set LaTeX formatting
-mpl.rcParams["text.usetex"] = True
-mpl.rcParams["font.family"] = "serif"
-mpl.rcParams["font.size"] = 16  # Increase font size for better readability in papers
-mpl.rcParams["axes.labelsize"] = 18
-mpl.rcParams["axes.titlesize"] = 20
-mpl.rcParams["legend.fontsize"] = 14
-mpl.rcParams["xtick.labelsize"] = 14
-mpl.rcParams["ytick.labelsize"] = 14
-mpl.rcParams["text.latex.preamble"] = r"\usepackage{mathrsfs}"
 
 # Meshes from https://github.com/darioizzo/geodesyNets/tree/master/3dmeshes
 vertices, faces = mesh_utility.read_pk_file("3dmeshes/eros.pk")

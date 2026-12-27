@@ -122,21 +122,23 @@ d2 = (kern(x, y, hm_+dz)[:, 0]+kern(x, y, hm_-dz)[:, 0]-2*wm[:, 0])/dz**2
 print(f"second order: thickness {q(np.sum(d**2/24*d2*dm)):+.2f}%  cell {q(-a**2/24*np.sum(d2*dm)):+.3f}% "
       f"(a {a:.2f} m, (kmax a)^2/24 {(zd[M-1][-1]/Ra*a)**2/24*100:.1f}%)")
 import matplotlib; matplotlib.use("Agg"); import matplotlib.pyplot as plt
-plt.style.use("default"); plt.rcParams.update({"font.size": 8, "axes.labelsize": 8, "legend.fontsize": 7, "axes.spines.top": False})
-B, O = "#1f5fa8", "#e07b00"
-fig, ax = plt.subplots(figsize=(6.6, 2.5)); bx = ax.twinx()
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
+B, O = FIG.BLUE, FIG.ORANGE
+fig, ax = plt.subplots(figsize=(FIG.TXT_W, 2.71)); bx = ax.twinx()
 eb = np.arange(0, 24.5, 0.5); cb = 0.5*(eb[1:]+eb[:-1]); ib = np.digitize(rr, eb)-1
 mu = np.array([w0[ib == i, 0].mean() for i in range(len(cb))]); sd = np.array([w0[ib == i, 0].std() for i in range(len(cb))])
 share = np.array([adm[ib == i].sum() for i in range(len(cb))])/adm.sum()/0.5
-bx.bar(cb, share, width=0.45, color="0.88", zorder=0); bx.set_ylabel("moved mass per m (share)", color="0.5")
+bx.bar(cb, share, width=0.45, color="0.88", zorder=0); bx.set_ylabel("Moved Mass per m (Share)", color="0.5")
 bx.tick_params(colors="0.5"); bx.set_ylim(0, 3*share.max()); bx.spines["top"].set_visible(False)
 ax.set_zorder(1); ax.patch.set_visible(False)
 rp = np.linspace(0.01, 24, 2000); env = np.minimum(0.5, 1/(np.pi*kN*np.abs(rp-Rs)))
-ax.fill_between(rp, (rp < Rs)-env, (rp < Rs)+env, color=B, alpha=0.12, lw=0, label="Gibbs envelope")
-ax.plot(rp, rp < Rs, "k", lw=0.8, label="ideal $1_{R^*}$")
-ax.plot(rp, wN(rp, 0*rp, 0*rp), color=B, lw=1.2, label="$w_N$ (exact projection)")
-ax.fill_between(cb, mu-sd, mu+sd, color=O, alpha=0.25, lw=0); ax.plot(cb, mu, "o", ms=2.5, color=O, label="$w$ (pipeline), mean $\\pm$ sd")
+ax.fill_between(rp, (rp < Rs)-env, (rp < Rs)+env, color=B, alpha=0.12, lw=0, label="Gibbs Envelope")
+ax.plot(rp, rp < Rs, "k", lw=0.8, label="Ideal $1_{R^*}$")
+ax.plot(rp, wN(rp, 0*rp, 0*rp), color=B, lw=1.2, label="$w_N$ (Exact Projection)")
+ax.fill_between(cb, mu-sd, mu+sd, color=O, alpha=0.25, lw=0); ax.plot(cb, mu, "o", ms=2.5, color=O, label=r"$w$ (Pipeline), Mean $\pm$ sd")
 ax.axvline(Rs, color="0.6", lw=0.6, ls=":"); ax.set_xlim(0, 24); ax.set_ylim(-0.4, 1.6)
-ax.set_xlabel("distance from TAG centre $\\rho$ [m]"); ax.set_ylabel("mass kernel $w$ on $z_0$")
+ax.set_xlabel(r"Distance from TAG Centre $\rho$ [m]"); ax.set_ylabel("Mass Kernel $w$ on $z_0$")
 ax.legend(loc="upper right", frameon=False)
-fig.tight_layout(); fig.savefig(os.path.join(ROOT, "notes", "ch_thin_sheet_kernel.pdf")); print(f"done {time.time()-t0:.0f}s")
+fig.tight_layout(); FIG.save(fig, os.path.join(ROOT, "notes", "ch_thin_sheet_kernel.pdf")); print(f"done {time.time()-t0:.0f}s")

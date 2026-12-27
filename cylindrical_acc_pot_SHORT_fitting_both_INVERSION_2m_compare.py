@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import numpy as np
 import matplotlib.pyplot as plt
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from dataclasses import dataclass
 from typing import Tuple, Optional
 from math import factorial
@@ -648,29 +649,29 @@ def sh_degree_rms(coeffs: np.ndarray, L: int) -> np.ndarray:
 def plot_degree_spectrum(coeffs: np.ndarray, L: int, title: str):
     deg = np.arange(L + 1)
     rms = sh_degree_rms(coeffs, L)
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.3))
     ax.semilogy(deg, rms, marker="o")
     ax.set_xlabel("Degree $l$")
     ax.set_ylabel(r"RMS $\sqrt{\sum (C_{lm}^2 + S_{lm}^2)}$")
     ax.set_title(title)
-    ax.grid(True, which="both", linestyle="--", alpha=0.6)
+    ax.grid(True, which="both")
     return fig
 
 
 def plot_beta_comparison(
     beta_true: np.ndarray, beta_lsq: np.ndarray, beta_mcmc: np.ndarray
 ):
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.47))
     x = np.array([0, 1])
     w = 0.25
     ax.bar(x - w, beta_true, width=w, label="True")
     ax.bar(x, beta_lsq, width=w, label="LSQ")
-    ax.bar(x + w, beta_mcmc, width=w, label="MCMC median")
+    ax.bar(x + w, beta_mcmc, width=w, label="MCMC Median")
     ax.set_xticks(x)
     ax.set_xticklabels([r"$\beta_1$", r"$\beta_2$"])
-    ax.set_ylabel(r"Mass fraction $\beta$")
-    ax.set_title(r"Mass-fraction recovery ($\tilde{\beta}=1-\beta_1-\beta_2$)")
-    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.set_ylabel(r"Mass Fraction $\beta$")
+    ax.set_title(r"Mass-fraction Recovery ($\tilde{\beta}=1-\beta_1-\beta_2$)")
+    ax.grid(True)
     ax.legend()
     return fig
 

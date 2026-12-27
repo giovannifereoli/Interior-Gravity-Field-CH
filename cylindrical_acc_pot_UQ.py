@@ -18,31 +18,22 @@ from scipy.integrate import solve_ivp
 from scipy.stats import chi2
 from datetime import datetime
 from matplotlib.ticker import ScalarFormatter
+import figstyle as FIG  # shared figure style (MCMC journal look)
 
 # Set LaTeX formatting
 COLOR_PALETTE = [
-    "#d7191c",  # red
-    "#fdae61",  # orange
-    "#2c7bb6",  # dark blue
-    "#abd9e9",  # light blue
-    "#66c2a5",  # teal green
-    "#3288bd",  # ocean blue
-    "#9e0142",  # dark red
-    "#fee08b",  # pale yellow
-    "#5e4fa2",  # purple
-    "#a6d96a",  # green
-    "#1b7837",  # deep forest green
+    FIG.VERMILLION,  # vermillion
+    FIG.ORANGE,  # orange
+    FIG.BLUE,  # blue
+    FIG.SKY,  # sky blue
+    FIG.PURPLE,  # reddish purple
+    FIG.VIOLET,  # deep violet
+    FIG.WINE,  # wine
+    FIG.YELLOW,  # yellow
+    FIG.DARK,  # near-black
+    FIG.GREEN,  # bluish green
+    FIG.GREY,  # grey
 ]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLOR_PALETTE)
-mpl.rcParams["text.usetex"] = True
-mpl.rcParams["font.family"] = "serif"
-mpl.rcParams["font.size"] = 16  # Increase font size for better readability in papers
-mpl.rcParams["axes.labelsize"] = 18
-mpl.rcParams["axes.titlesize"] = 20
-mpl.rcParams["legend.fontsize"] = 14
-mpl.rcParams["xtick.labelsize"] = 14
-mpl.rcParams["ytick.labelsize"] = 14
-mpl.rcParams["text.latex.preamble"] = r"\usepackage{mathrsfs}"
 
 
 # Define constants and cylinder parameters
@@ -348,7 +339,7 @@ def plot_cov_ellipses(fig, mean, cov, color, nsig=1.0):
                 angle=angle,
                 edgecolor=color,
                 fc="none",
-                lw=2.0,
+                lw=1.4,
                 ls="--",
                 zorder=10,  # Draw on top
             )
@@ -655,7 +646,7 @@ if __name__ == "__main__":
         color=COLOR_PALETTE[0],
         title_fmt=".4e",
         label_kwargs={"fontsize": 12, "labelpad": 50},
-        fig=plt.figure(figsize=(14, 14)),
+        fig=plt.figure(figsize=(FIG.TXT_W, 7.16)),
         bins=30,
         hist_kwargs={"linewidth": 1.5},
         data_kwargs={"alpha": 0.6},
@@ -668,11 +659,11 @@ if __name__ == "__main__":
     # Add MC mean and ellipse (black)
     mc_mean_plot = final_mean_mc[compare_idx]
     mc_cov_plot = final_cov_mc[np.ix_(compare_idx, compare_idx)]
-    corner.overplot_lines(fig, mc_mean_plot, color="k", lw=1.5)
+    corner.overplot_lines(fig, mc_mean_plot, color="k", lw=1.05)
     plot_cov_ellipses(fig, mc_mean_plot, mc_cov_plot, "k")
 
     # Add SRIF mean and ellipse (colored)
-    corner.overplot_lines(fig, srif_mean_plot, color=COLOR_PALETTE[2], lw=1.5)
+    corner.overplot_lines(fig, srif_mean_plot, color=COLOR_PALETTE[2], lw=1.05)
     plot_cov_ellipses(fig, srif_mean_plot, srif_cov_plot, COLOR_PALETTE[2])
 
     # Add title and legend
@@ -681,21 +672,21 @@ if __name__ == "__main__":
             [0],
             [0],
             color=COLOR_PALETTE[0],
-            lw=2,
+            lw=1.4,
             label="Polyhedral (Const. Density) MC Samples",
         ),
-        Line2D([0], [0], color="k", lw=2, label="Polyhedral MC Mean"),
+        Line2D([0], [0], color="k", lw=1.4, label="Polyhedral MC Mean"),
         Line2D(
-            [0], [0], color="k", lw=2, linestyle="--", label=r"Polyhedral MC $2\sigma$"
+            [0], [0], color="k", lw=1.4, linestyle="--", label=r"Polyhedral MC $2\sigma$"
         ),
         Line2D(
-            [0], [0], color=COLOR_PALETTE[2], lw=2, label="Cylindrical Harmonics Mean"
+            [0], [0], color=COLOR_PALETTE[2], lw=1.4, label="Cylindrical Harmonics Mean"
         ),
         Line2D(
             [0],
             [0],
             color=COLOR_PALETTE[2],
-            lw=2,
+            lw=1.4,
             linestyle="--",
             label=r"Cylindrical Harmonics $2\sigma$",
         ),
@@ -705,7 +696,6 @@ if __name__ == "__main__":
         loc="lower center",
         # bbox_to_anchor=(0.5, 1),
         ncol=3,
-        fontsize=14,
         frameon=True,
     )
     plt.tight_layout(rect=[0, 0, 1, 0.96])
@@ -714,7 +704,6 @@ if __name__ == "__main__":
     )
     fig.savefig(
         f"Images/fig_corner_MC_vs_LinCov_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        dpi=1200,
         bbox_inches="tight",
     )
     plt.show()
@@ -758,7 +747,7 @@ if __name__ == "__main__":
         )
 
     # Plot NEES histogram in the improved style
-    plt.figure(figsize=(12, 8))
+    plt.figure(figsize=(FIG.TXT_W, 4.77))
 
     # Histogram
     n, bins, patches = plt.hist(
@@ -768,7 +757,7 @@ if __name__ == "__main__":
         alpha=0.7,
         edgecolor="black",
         density=True,
-        label="NEES samples",
+        label="NEES Samples",
     )
 
     # 95% chi-square bounds
@@ -776,15 +765,15 @@ if __name__ == "__main__":
         chi2_lower,
         color="k",
         linestyle="-.",
-        linewidth=2,
-        label=rf"Lower {alpha/2*100:.1f}\% $\chi^2$ = {chi2_lower:.3f}",
+        linewidth=1.4,
+        label=rf"Lower {alpha/2*100:.1f}$\%$ $\chi^2$ = {chi2_lower:.3f}",
     )
     plt.axvline(
         chi2_upper,
         color="k",
         linestyle="--",
-        linewidth=2,
-        label=rf"Upper {(1-alpha/2)*100:.1f}\% $\chi^2$ = {chi2_upper:.3f}",
+        linewidth=1.4,
+        label=rf"Upper {(1-alpha/2)*100:.1f}$\%$ $\chi^2$ = {chi2_upper:.3f}",
     )
 
     # Plot mean NEES
@@ -793,7 +782,7 @@ if __name__ == "__main__":
         mean_nees,
         color=COLOR_PALETTE[0],
         linestyle="-",
-        linewidth=2,
+        linewidth=1.4,
         label=f"Mean NEES={mean_nees:.2f}",
     )
 
@@ -803,28 +792,24 @@ if __name__ == "__main__":
         median_nees,
         color=COLOR_PALETTE[-1],
         linestyle="-",
-        linewidth=2,
+        linewidth=1.4,
         label=f"Median NEES={median_nees:.2f}",
     )
 
     # Labels and title
-    plt.xlabel("NEES (-)", labelpad=10)
-    plt.ylabel("Probability Density (-)", labelpad=10)
+    plt.xlabel("NEES [-]", labelpad=10)
+    plt.ylabel("Probability Density [-]", labelpad=10)
     plt.legend(
         loc="upper right",
         frameon=True,
-        fancybox=True,
-        edgecolor="black",
-        fontsize=14,
     )
-    plt.grid(True, linestyle="--", which="both", linewidth=0.7, alpha=0.8)
+    plt.grid(True, which="both")
     plt.minorticks_on()
-    plt.grid(which="minor", linestyle=":", linewidth=0.5, alpha=0.5)
+    plt.grid(which="minor")
 
     # Save figure
     plt.savefig(
         f"Images/NEES_histogram_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        dpi=1200,
         bbox_inches="tight",
     )
     plt.show()

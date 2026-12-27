@@ -17,6 +17,9 @@ from dataclasses import dataclass
 from typing import Tuple, Optional, Dict
 
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from scipy.special import jv as BesselJ, jvp as BesselJp, jn_zeros
 from scipy.optimize import least_squares
 
@@ -535,28 +538,28 @@ def rms_spectrum_by_order(coeffs: np.ndarray, n_n: int, n_m: int) -> np.ndarray:
 def plot_rms_spectrum(coeffs: np.ndarray, n_n: int, n_m: int, title: str):
     m = np.arange(n_m)
     rms = rms_spectrum_by_order(coeffs, n_n, n_m)
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.3))
     ax.semilogy(m, rms, marker="o", linestyle="-")
     ax.set_xlabel("Order $m$")
     ax.set_ylabel(r"RMS $\sqrt{\sum_n (A_{mn}^2+B_{mn}^2)}$")
     ax.set_title(title)
-    ax.grid(True, which="both", linestyle="--", alpha=0.6)
+    ax.grid(True, which="both")
     ax.minorticks_on()
     return fig
 
 
 def plot_mu_comparison(mu_true: np.ndarray, mu_lsq: np.ndarray, mu_mcmc: np.ndarray):
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.47))
     x = np.array([0, 1])
     w = 0.25
     ax.bar(x - w, mu_true, width=w, label="True")
     ax.bar(x, mu_lsq, width=w, label="LSQ")
-    ax.bar(x + w, mu_mcmc, width=w, label="MCMC median")
+    ax.bar(x + w, mu_mcmc, width=w, label="MCMC Median")
     ax.set_xticks(x)
     ax.set_xticklabels([r"$\Delta\mu_1$", r"$\Delta\mu_2$"])
-    ax.set_ylabel(r"$\Delta\mu$ (LU$^3$/TU$^2$)")
-    ax.set_title("Mascon anomaly recovery")
-    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.set_ylabel(r"$\Delta\mu$ [LU$^3$/TU$^2$]")
+    ax.set_title("Mascon Anomaly Recovery")
+    ax.grid(True)
     ax.legend()
     return fig
 
@@ -571,7 +574,7 @@ def plot_residual_norms(
     nr = np.linalg.norm(cyl_acc_resid, axis=1)
     nm = np.linalg.norm(cyl_acc_model - cyl_acc_resid, axis=1)
 
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.3))
     ax.hist(nr, bins=50, alpha=0.6, density=True, label=r"$\|\mathbf{a}_{res}\|$")
     ax.hist(
         nm,
@@ -580,10 +583,10 @@ def plot_residual_norms(
         density=True,
         label=r"$\|\mathbf{a}_{model}-\mathbf{a}_{res}\|$",
     )
-    ax.set_xlabel("Acceleration norm (cyl units)")
+    ax.set_xlabel("Acceleration Norm (Cyl Units)")
     ax.set_ylabel("PDF")
-    ax.set_title("Residual field vs post-fit mismatch (acc only)")
-    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.set_title("Residual Field vs Post-fit Mismatch (Acc Only)")
+    ax.grid(True)
     ax.legend()
     return fig
 
@@ -613,7 +616,7 @@ def plot_shape_and_mascons_matplotlib(
 
     tri_verts = V[F]  # (Nf,3,3)
 
-    fig = plt.figure(figsize=(10, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.73))
     ax = fig.add_subplot(111, projection="3d")
 
     mesh = Poly3DCollection(tri_verts, linewidths=0.1)
@@ -622,7 +625,7 @@ def plot_shape_and_mascons_matplotlib(
 
     # mascons
     M = np.asarray(mascon_positions, float)
-    ax.scatter(M[:, 0], M[:, 1], M[:, 2], s=mascon_size, marker="o", color="red")
+    ax.scatter(M[:, 0], M[:, 1], M[:, 2], s=mascon_size, marker="o", color=FIG.VERMILLION)
 
     # set equal aspect-ish
     mins = V.min(axis=0)

@@ -2,6 +2,9 @@ import os
 import numpy as np
 import trimesh
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..", "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from tqdm import tqdm
 from polyhedral_gravity import Polyhedron, GravityEvaluable, PolyhedronIntegrity
 
@@ -36,7 +39,7 @@ def generate_points_in_cylinder(center, radius, height, num_points):
 
 
 # Initialize plot for all results
-fig, ax = plt.subplots(figsize=(10, 6))
+fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.3))
 ax.set_title("Acceleration Errors Across All OBJ Files")
 ax.set_xlabel("Cylinder Position")
 ax.set_ylabel("Mean Acceleration Error")
@@ -86,14 +89,14 @@ for idx, obj_file in enumerate(tqdm(obj_files, desc="Processing OBJ files")):
         alpha=0.7,
     )
 
-ax.legend(loc="upper right", fontsize=8)
+ax.legend(loc="upper right")
 plt.xticks(range(len(CYLINDER_POSITIONS)), ["+X", "-X", "+Y", "-Y", "+Z", "-Z"])
-plt.grid(True, linestyle="--", alpha=0.6)
+plt.grid(True)
 plt.show()
 
 
 # Plot 3D visualization of cylinders around the mesh
-fig = plt.figure(figsize=(10, 8))
+fig = plt.figure(figsize=(FIG.TXT_W, 5.73))
 ax = fig.add_subplot(111, projection="3d")
 
 # Plot asteroid mesh
@@ -103,7 +106,7 @@ ax.plot_trisurf(
     vertices[:, 2],
     triangles=faces,
     alpha=0.5,
-    color="gray",
+    color=FIG.GREY,
 )
 
 # Plot cylinder point
@@ -114,14 +117,14 @@ for i, cylinder_points in enumerate(cylinder_points_collection):
         cylinder_points[:, 1],
         cylinder_points[:, 2],
         c=all_errors[i],
-        cmap="coolwarm",
-        s=5,
+        cmap="RdBu_r",
+        s=2.4,
         label=f"Cylinder {i+1}",
     )
 
 ax.set_xlabel("X")
 ax.set_ylabel("Y")
 ax.set_zlabel("Z")
-ax.set_title(f"Acceleration Errors around {selected_obj_file}")
+ax.set_title(f"Acceleration Errors Around {selected_obj_file}")
 ax.legend()
 plt.show()

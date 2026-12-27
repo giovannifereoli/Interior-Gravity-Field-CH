@@ -128,6 +128,7 @@ from scipy.interpolate import (
 )
 import matplotlib.pyplot as plt
 import matplotlib as mpl
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from polyhedral_gravity import Polyhedron, PolyhedronIntegrity, GravityEvaluable
 import time, os, io, warnings
 from concurrent.futures import ThreadPoolExecutor
@@ -225,9 +226,9 @@ _POT_LBL = rf"$10^{{-7}}$ {_UL['pot']}" if MODE == "SI" else _UL["pot"]
 
 # Okabe-Ito, the colour-vision-deficiency-safe palette used by the GLOBAL
 # scripts, in the same role order.
-COLOR = ["#D55E00", "#E69F00", "#0072B2", "#009E73", "#CC79A7", "#56B4E9"]
-ACCENT = "#882255"  # structural elements (the analysis cylinder), as in GLOBAL
-CH_VIOLET = "#5D3A9B"  # the CH case colour of the GLOBAL scripts
+COLOR = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.GREEN, FIG.PURPLE, FIG.SKY]
+ACCENT = FIG.WINE  # structural elements (the analysis cylinder), as in GLOBAL
+CH_VIOLET = FIG.VIOLET  # the CH case colour of the GLOBAL scripts
 
 
 # Raw unweighted SI fit at R*=8 m, H=16 m, N_field=2000.  cond is relative to
@@ -294,75 +295,23 @@ BASIS_SWEEP_N_MAX = tuple(range(1, 25))
 BASIS_SWEEP_N_DRAWS = 3
 BASIS_SWEEP_WORKERS = min(12, os.cpu_count() or 1)
 
-USE_TEX = False  # os.environ.get("GLOBAL_NO_TEX", "") == ""
+# Figure style (fonts, printed sizes, colours, grids) comes from figstyle, shared
+# with the GLOBAL scripts and the MCMC repository.
+USE_TEX = FIG.USE_TEX
+FONT_SCALE = 1.0  # legacy multiplier of explicit text sizes
 
-
-# ── font scale ──────────────────────────────────────────────────────────────
-# ONE knob for every text size in this file: the rcParams below and every
-# explicit `fontsize=` / `labelsize=` are written as (base * FONT_SCALE).
-FONT_SCALE = 1.35
-
-mpl.rcParams.update(
-    {
-        "axes.prop_cycle": mpl.cycler(color=COLOR),
-        # Same switch as the GLOBAL scripts.  Every label here is written to be
-        # valid in BOTH modes — maths in $...$, no bare unicode, no % — so
-        # flipping it changes only the typeface and the speed.
-        "text.usetex": USE_TEX,
-        "font.family": "serif" if USE_TEX else "STIXGeneral",
-        "mathtext.fontset": "stix",
-        "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
-        "font.size": 12 * FONT_SCALE,
-        "axes.labelsize": 13 * FONT_SCALE,
-        "axes.titlesize": 13 * FONT_SCALE,
-        # ── journal styling ────────────────────────────────────────────
-        # Ticks inward on all four sides with minors, hairline spines, frameless
-        # legends, faint grids and 300 dpi output: the conventions AAS/Icarus
-        # figures follow.  Titles are NOT bold — a bold title inside a
-        # single-column figure competes with the caption below it.
-        "axes.linewidth": 0.8,
-        "axes.titleweight": "normal",
-        "axes.titlepad": 8.0,
-        "axes.labelpad": 3.5,
-        "xtick.direction": "in",
-        "ytick.direction": "in",
-        "xtick.top": True,
-        "ytick.right": True,
-        "xtick.minor.visible": True,
-        "ytick.minor.visible": True,
-        "xtick.major.width": 0.8,
-        "ytick.major.width": 0.8,
-        "xtick.minor.width": 0.6,
-        "ytick.minor.width": 0.6,
-        "xtick.major.size": 4.0,
-        "ytick.major.size": 4.0,
-        "xtick.minor.size": 2.2,
-        "ytick.minor.size": 2.2,
-        "legend.frameon": False,
-        "legend.handlelength": 1.8,
-        "legend.borderaxespad": 0.6,
-        "grid.linewidth": 0.5,
-        "grid.alpha": 0.25,
-        "lines.linewidth": 1.8,
-        "lines.markeredgewidth": 0.7,
-        "savefig.dpi": 300,
-        "savefig.bbox": "tight",
-        "pdf.fonttype": 42,  # editable text in the PDF, not outlines
-        "figure.dpi": 110,
-    }
-)
 
 SEP = "=" * 65
 DASH = "─" * 65
 
 # Diagnostic panels are standalone.  The basis sweep uses small multiples,
 # as in GLOBAL_pt2, so different alpha values share axes and a colour scale.
-FS = (7.2, 5.4)  # default standalone panel (same as the GLOBAL scripts)
-FS_MAP = (6.4, 5.4)  # equal-aspect map with its own colour bar
+FS = (FIG.COL_W, 2.63)  # default standalone panel (same as the GLOBAL scripts)
+FS_MAP = (FIG.COL_W, 2.95)  # equal-aspect map with its own colour bar
 
 
 # see the GLOBAL scripts: 3-D axis labels need a pad that tracks the font scale
-LPAD3D = 10 * FONT_SCALE
+LPAD3D = 6.0
 
 
 def _save(fig, outdir, name, pad=None):
@@ -427,7 +376,7 @@ CBAR = dict(pad=0.02, fraction=0.030)  # colour bar of a standalone map
 
 def _grid(ax, **kw):
     """GLOBAL's grid: dotted, major and minor, behind the data."""
-    ax.grid(True, which="both", ls=":", alpha=0.45, **kw)
+    ax.grid(True, which="both", **kw)
     ax.set_axisbelow(True)
 
 
@@ -473,7 +422,7 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
             zorder=1,
         )
     for k in (3, 2, 1):
-        ax.plot(xe, k * ye, color="#9aa6bd", lw=0.6, zorder=1)
+        ax.plot(xe, k * ye, color=FIG.GREY, lw=0.4, zorder=1)
         # outside the frame: inside, the label would sit on its own hairline
         ax.annotate(
             rf"{k}$\sigma$",
@@ -481,7 +430,7 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
             xycoords=("axes fraction", "data"),
             xytext=(4, 0),
             textcoords="offset points",
-            fontsize=8 * FONT_SCALE,
+            fontsize=FIG.FS_NOTE,
             color="0.45",
             ha="left",
             va="center",
@@ -493,15 +442,14 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
 def hist_legend(ax, ncol=2):
     """Legend ABOVE the axes, never on the data (GLOBAL `hist_legend`)."""
     ax.legend(
-        fontsize=8 * FONT_SCALE,
         ncol=ncol,
         frameon=False,
-        loc="lower left",
-        bbox_to_anchor=(0.0, 1.01, 1.0, 0.2),
-        mode="expand",
+        loc="lower center",
+        bbox_to_anchor=(0.5, 1.01),  # centred, sized by its content (expand overlaps at print size)
         borderaxespad=0.0,
-        handletextpad=0.5,
-        columnspacing=1.2,
+        handlelength=1.4,
+        handletextpad=0.4,
+        columnspacing=0.9,
     )
 
 
@@ -515,10 +463,10 @@ def _map(ax, X, Y, Z, cmap="RdBu_r", vmin=None, vmax=None, bold=0.0):
     if bold is not None:
         lv = lv[~np.isclose(lv, bold, atol=1e-9 * (vmax - vmin))]
     Zc = np.ma.masked_invalid(Z)
-    ax.contour(X, Y, Zc, levels=lv, colors="k", linewidths=0.45, alpha=0.35, zorder=2)
+    ax.contour(X, Y, Zc, levels=lv, colors="k", linewidths=0.3, alpha=0.35, zorder=2)
     if bold is not None and Zc.min() < bold < Zc.max():
         ax.contour(
-            X, Y, Zc, levels=[bold], colors="k", linewidths=1.3, alpha=0.8, zorder=2
+            X, Y, Zc, levels=[bold], colors="k", linewidths=0.9, alpha=0.8, zorder=2
         )
     return c
 
@@ -2123,13 +2071,13 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
 
     def _decor(ax):
         """Footprint circle, equal aspect and axis labels, on every map."""
-        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1.2, alpha=0.65)
+        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.85, alpha=0.65)
         ax.set_aspect("equal")
         ax.set_xlabel(rf"$x-x_0$  [{_UL['len']}]")
         ax.set_ylabel(rf"$y-y_0$  [{_UL['len']}]")
 
     fig4, axs4 = plt.subplots(
-        1, 3, figsize=(3 * FS_MAP[0], FS_MAP[1]), layout="constrained"
+        1, 3, figsize=FIG.size(3 * FS_MAP[0], FS_MAP[1]), layout="constrained"
     )
     for ax, mp, lab in (
         (
@@ -2152,8 +2100,9 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
     cr = _map(axs4[2], Xw, Yw, _wrap(rel), "RdBu_r", -ve, ve, bold=0.0)
     fig4.colorbar(cr, ax=axs4[2], **CBAR).set_label(
         r"$(\sigma_{\Delta\varrho,\mathrm{MC}}"
-        r"-\sigma_{\Delta\varrho,\mathrm{Analytic}})"
-        r"/\sigma_{\Delta\varrho,\mathrm{Analytic}}$  "
+        r"-\sigma_{\Delta\varrho,\mathrm{Analytic}})$"
+        "\n"
+        r"$/\,\sigma_{\Delta\varrho,\mathrm{Analytic}}$  "
         + (r"[\%]" if USE_TEX else "[%]")
     )
     _decor(axs4[2])
@@ -2173,7 +2122,7 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
             color=CH_VIOLET,  # GLOBAL case_hist: CH case colour
             alpha=0.75,
             edgecolor="k",
-            lw=0.5,
+            lw=0.35,
             label="Monte-Carlo Draws",
         )
         xg = np.linspace(e.min(), e.max(), 400)
@@ -2181,7 +2130,7 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
             xg,
             np.exp(-0.5 * (xg / sd) ** 2) / (sd * np.sqrt(2 * np.pi)),
             color="k",
-            lw=2.2,
+            lw=1.55,
             zorder=4,
             label=r"Analytic $N(0,\sigma_{\Delta M}^{2})$",
         )
@@ -2190,7 +2139,7 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
                 k * sd,
                 color="0.30",
                 ls="--",
-                lw=1.5,
+                lw=1.05,
                 zorder=3,
                 label=r"Analytic $\pm\sigma_{\Delta M}$" if k == 1 else None,
             )
@@ -3580,7 +3529,7 @@ def plot_results(res, outdir=None):
                 [cy + R * np.sin(t)] * 2,
                 [z0, z0 + H],
                 color=color,
-                lw=0.9,
+                lw=0.65,
                 alpha=0.6,
                 zorder=7,
             )
@@ -3602,7 +3551,7 @@ def plot_results(res, outdir=None):
     # single surface by Delta h shows precisely what changed and nothing that
     # did not.  The field points and the analysis cylinder go on the same axes,
     # so what moved and the volume it is measured over are one frame.
-    fig1 = plt.figure(figsize=(8.8, 7.2))
+    fig1 = plt.figure(figsize=(FIG.TXT_W, 5.86))
     ax = fig1.add_subplot(111, projection="3d")
     _nice_3d_axes(ax)
 
@@ -3642,7 +3591,6 @@ def plot_results(res, outdir=None):
     # at 0.10 the bar sat on top of it
     fig1.colorbar(cbar_src, ax=ax, pad=0.17, shrink=0.65).set_label(
         rf"$\Delta h$  [{_UL['len']}]",
-        fontsize=10.5 * FONT_SCALE,
     )
     ax.set_xlim(cx - W, cx + W)
     ax.set_ylim(cy - W, cy + W)
@@ -3656,7 +3604,7 @@ def plot_results(res, outdir=None):
     ax.set_box_aspect(_span)
     for _axis, _f in zip((ax.xaxis, ax.yaxis, ax.zaxis), _span / _span.max()):
         _axis.set_major_locator(mpl.ticker.MaxNLocator(nbins=max(3, round(5 * _f))))
-    ax.legend(loc="upper left", fontsize=8 * FONT_SCALE)
+    ax.legend(loc="upper left")
     _save(fig1, outdir, "fig1_geometry.pdf")
 
     # ── FIGURE 2 — what TAG changed ────────────────────────────────────
@@ -3698,7 +3646,7 @@ def plot_results(res, outdir=None):
         sc = ax.pcolormesh(rc, zc, M.T, shading="gouraud", rasterized=True, **kw)
         cb = ax.get_figure().colorbar(sc, ax=ax, **CBAR)
         cb.set_label(label)
-        ax.axhline(0.0, color="0.3", ls="--", lw=1.1, zorder=1)  # the sheet plane
+        ax.axhline(0.0, color="0.3", ls="--", lw=0.75, zorder=1)  # the sheet plane
         # Equal-AREA radial axis, matching the equal-area cells above: the
         # draw is uniform in VOLUME, so the number of points per unit rho grows
         # as rho and a linear axis both bunches them at the rim and gives the
@@ -3719,7 +3667,7 @@ def plot_results(res, outdir=None):
         ax.set_ylabel(rf"$z-z_0$  [{_UL['len']}]")
         _grid(ax)
 
-    fig2, axs2 = plt.subplots(1, 3, figsize=(3 * FS[0], FS[1]), layout="constrained")
+    fig2, axs2 = plt.subplots(1, 3, figsize=FIG.size(3 * FS[0], FS[1]), layout="constrained")
     _field_cyl(axs2[0], dU / POT_SCALE, rf"$\Delta U$  [{_POT_LBL}]")
     _field_cyl(
         axs2[1],
@@ -3770,10 +3718,10 @@ def plot_results(res, outdir=None):
         rms_m,
         "-o",
         color=COLOR[2],
-        lw=1.8,
-        ms=9,
+        lw=1.25,
+        ms=6.3,
         mec="k",
-        mew=0.7,
+        mew=0.5,
         zorder=5,
         label=r"Signal  $\Delta\mathbf{CS}$",
     )
@@ -3792,7 +3740,7 @@ def plot_results(res, outdir=None):
         # Upper right: the signal curve falls by an order of magnitude across
         # the panel and the shading runs along the bottom, so the corner above
         # the tail of the signal is the only empty one.
-        ax.legend(frameon=False, loc="upper right", fontsize=9.5 * FONT_SCALE)
+        ax.legend(frameon=False, loc="upper right")
     ax.set_yscale("log")
     # the ramp reaches down to zero, which a log axis cannot show, so the floor
     # still comes from the CURVE and the 1-sigma level (GLOBAL's fig 4)
@@ -3807,7 +3755,7 @@ def plot_results(res, outdir=None):
     ax.set_ylabel(rf"RMS Coefficient Amplitude  [{_UL['pot']}]")
     # y only: the shading spans x continuously, and vertical grid lines drawn
     # over it read as structure in the noise (GLOBAL's fig 4 does the same)
-    ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+    ax.grid(True, axis="y", which="both")
     ax.set_axisbelow(True)
     _save(fig2, outdir, "fig2_gravity_change.pdf")
 
@@ -3845,7 +3793,7 @@ def plot_results(res, outdir=None):
 
     def _decor3(ax):
         """Footprint circle, equal aspect and axis labels, on every Δσ map."""
-        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1.2, alpha=0.65)
+        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.85, alpha=0.65)
         ax.set_aspect("equal")
         ax.set_xlabel(rf"$x-x_0$  [{_UL['len']}]")
         ax.set_ylabel(rf"$y-y_0$  [{_UL['len']}]")
@@ -3871,12 +3819,12 @@ def plot_results(res, outdir=None):
     def _row3(mp, err, stage, fname):
         """One figure-3 row — estimate, truth, error — for ONE inversion stage."""
         fig, axs = plt.subplots(
-            1, 3, figsize=(3 * FS_MAP[0], FS_MAP[1]), layout="constrained"
+            1, 3, figsize=FIG.size(3 * FS_MAP[0], FS_MAP[1]), layout="constrained"
         )
         for ax, (fld, lab) in zip(
             axs[:2],
             [
-                (mp, rf"Estimated $\widehat{{\Delta\varrho}}$, {stage}  [{_UL['sd']}]"),
+                (mp, rf"Estimated $\widehat{{\Delta\varrho}}$," + f"\n{stage}\n" + rf"[{_UL['sd']}]"),
                 (st, rf"True $\Delta\varrho$  [{_UL['sd']}]"),
             ],
         ):
@@ -3885,7 +3833,7 @@ def plot_results(res, outdir=None):
             fig.colorbar(c, ax=ax, **CBAR).set_label(lab)
         ce = _map(axs[2], Xw, Yw, _wrap(err), "RdBu_r", -verr, verr)
         fig.colorbar(ce, ax=axs[2], **CBAR).set_label(
-            r"$(\widehat{\Delta\varrho}-\Delta\varrho)/\max|\Delta\varrho|$  " + _epct
+            r"$(\widehat{\Delta\varrho}-\Delta\varrho)/\max|\Delta\varrho|$" + "\n" + _epct
         )
         _decor3(axs[2])
         # (the old Summary text panel was a fourth cell of this figure; every
@@ -3939,24 +3887,24 @@ def plot_refinement(res, outdir=None):
     # the gain, as an area: everything between the flat sheet and the curve
     ax.fill_between(p, rmse, rmse[0], color=CH_VIOLET, alpha=0.13, lw=0, zorder=1)
     ax.axhline(
-        rmse[0], color="0.35", ls=":", lw=1.5, zorder=2, label="Flat Sheet (Pass 0)"
+        rmse[0], color="0.35", ls=":", lw=1.05, zorder=2, label="Flat Sheet (Pass 0)"
     )
     ax.plot(
         p,
         rmse,
         color=CH_VIOLET,
-        lw=2.4,
+        lw=1.7,
         marker="o",
-        ms=7,
+        ms=4.9,
         mfc="w",
         mec=CH_VIOLET,
-        mew=1.8,
+        mew=1.25,
         zorder=4,
         label="Terrain Refined",
     )
     # the kept map: the one filled marker on the curve
-    ax.plot(p[-1], rmse[-1], marker="o", ms=8, color=CH_VIOLET, zorder=5)
-    ax.legend(frameon=False, loc="upper right", fontsize=10 * FONT_SCALE)
+    ax.plot(p[-1], rmse[-1], marker="o", ms=5.6, color=CH_VIOLET, zorder=5)
+    ax.legend(frameon=False, loc="upper right")
     ax.set_xlabel("Iteration [-]")
     ax.set_ylabel(rf"Map RMSE  [{pct} of $\max|\Delta\varrho|$]")
     ax.set_xlim(p[0], p[-1])
@@ -4027,18 +3975,17 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
         ax.set_xticks(xt, labels=[f"{v:g}" for v in xl])
         ax.set_yticks(yt, labels=[f"{v:g}" for v in yl])
         ax.minorticks_off()
-        ax.tick_params(labelsize=8.5 * FONT_SCALE)
-        ax.set_xlabel(xlabel, fontsize=10 * FONT_SCALE)
-        ax.set_ylabel(ylabel, fontsize=10 * FONT_SCALE)
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
         if has_reference:
             ax.plot(
                 np.flatnonzero(np.isclose(xs, rx))[0],
                 np.flatnonzero(np.isclose(ys, ry))[0],
                 marker="*",
-                ms=14,
+                ms=9.8,
                 color="w",
                 mec="k",
-                mew=0.8,
+                mew=0.55,
                 ls="none",
                 zorder=5,
             )
@@ -4058,15 +4005,14 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
         # there, and clamps outside the swept range.
         at, _ = ticks(alphas)
         sec.set_yticks(lam[at], labels=[f"{v:.0f}" for v in lam[at]])
-        sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]", fontsize=9 * FONT_SCALE)
-        sec.tick_params(labelsize=8 * FONT_SCALE)
+        sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]")
 
     norm = mpl.colors.TwoSlopeNorm(vcenter=0.0, vmin=vmin, vmax=vmax)
     lower, upper = np.any(error < vmin), np.any(error > vmax)
     extend = (
         "both" if lower and upper else "min" if lower else "max" if upper else "neither"
     )
-    fig, axs = plt.subplots(1, 2, figsize=(9.6, 4.6), layout="constrained")
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.43), layout="constrained")
 
     # 1. Every alpha and n_max, m_max collapsed by the median.
     im = axs[0].imshow(
@@ -4078,7 +4024,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
         norm=norm,
     )
     axs[0].contour(
-        np.abs(collapsed), levels=[band], colors="k", linewidths=1.0, linestyles="--"
+        np.abs(collapsed), levels=[band], colors="k", linewidths=0.7, linestyles="--"
     )
     frame(
         axs[0],
@@ -4102,12 +4048,12 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
         norm=norm,
     )
     cs = axs[1].contour(
-        sw["lambda_min"][ia], levels=[5, 10, 20, 50], colors="0.25", linewidths=0.9
+        sw["lambda_min"][ia], levels=[5, 10, 20, 50], colors="0.25", linewidths=0.65
     )
     axs[1].clabel(
         cs,
         fmt=lambda v: rf"$\lambda_{{\min}}={v:g}$ {_UL['len']}",
-        fontsize=7.5 * FONT_SCALE,
+        fontsize=FIG.FS_NOTE,
         inline_spacing=2,
     )
     frame(
@@ -4119,7 +4065,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
         ref[2],
         ref[1],
     )
-    axs[1].set_title(rf"$\alpha={alphas[ia]:g}$", fontsize=10 * FONT_SCALE)
+    axs[1].set_title(rf"$\alpha={alphas[ia]:g}$")
     cb = fig.colorbar(
         im,
         ax=list(axs),
@@ -4131,9 +4077,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
     )
     cb.set_label(
         r"$(\widehat{\Delta M}-\Delta M_{\rm true})/\Delta M_{\rm true}$  " f"[{pct}]",
-        fontsize=10 * FONT_SCALE,
     )
-    cb.ax.tick_params(labelsize=8.5 * FONT_SCALE)
 
     handles = [
         plt.Line2D(
@@ -4141,7 +4085,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
             [],
             color="k",
             ls="--",
-            lw=1.0,
+            lw=0.7,
             label=rf"Median Error $=\pm{band:g}$ {pct}",
         )
     ]
@@ -4154,8 +4098,8 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
                 marker="*",
                 color="w",
                 mec="k",
-                mew=0.8,
-                ms=14,
+                mew=0.55,
+                ms=9.8,
                 ls="none",
                 label="Main-Run Basis",
             ),
@@ -4165,7 +4109,6 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
         handles=handles,
         loc="outside upper center",
         ncols=len(handles),
-        fontsize=9 * FONT_SCALE,
         frameon=False,
     )
     # No header: the run settings (c, N, clearance, draws) are in the sweep
@@ -4282,18 +4225,17 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         ax.set_xticks(xt, labels=[f"{v:g}" for v in xl])
         ax.set_yticks(yt, labels=[f"{v:g}" for v in yl])
         ax.minorticks_off()
-        ax.tick_params(labelsize=8.5 * FONT_SCALE)
-        ax.set_xlabel(xlabel, fontsize=10 * FONT_SCALE)
-        ax.set_ylabel(ylabel, fontsize=10 * FONT_SCALE)
+        ax.set_xlabel(xlabel)
+        ax.set_ylabel(ylabel)
         if has_reference:
             ax.plot(
                 np.flatnonzero(np.isclose(xs, rx))[0],
                 np.flatnonzero(np.isclose(ys, ry))[0],
                 marker="*",
-                ms=14,
+                ms=9.8,
                 color="w",
                 mec="k",
-                mew=0.8,
+                mew=0.55,
                 ls="none",
                 zorder=5,
             )
@@ -4311,10 +4253,9 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         )
         at, _ = ticks(alphas)
         sec.set_yticks(lam[at], labels=[f"{v:.0f}" for v in lam[at]])
-        sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]", fontsize=9 * FONT_SCALE)
-        sec.tick_params(labelsize=8 * FONT_SCALE)
+        sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]")
 
-    fig, axs = plt.subplots(1, 2, figsize=(9.6, 4.6), layout="constrained")
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.43), layout="constrained")
 
     # 1. Every alpha and n_max, m_max collapsed by the median.
     im = axs[0].imshow(
@@ -4322,7 +4263,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         origin="lower",
         aspect="auto",
         interpolation="nearest",
-        cmap="magma_r",
+        cmap="viridis_r",
         norm=norm,
     )
     lo, hi = np.nanmin(collapsed), np.nanmax(collapsed)
@@ -4333,7 +4274,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
             collapsed,
             levels=[lev],
             colors="k",
-            linewidths=1.0,
+            linewidths=0.7,
             linestyles=styles[i % len(styles)],
         )
     frame(
@@ -4354,16 +4295,16 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         origin="lower",
         aspect="auto",
         interpolation="nearest",
-        cmap="magma_r",
+        cmap="viridis_r",
         norm=norm,
     )
     cs = axs[1].contour(
-        sw["lambda_min"][ia], levels=[5, 10, 20, 50], colors="0.25", linewidths=0.9
+        sw["lambda_min"][ia], levels=[5, 10, 20, 50], colors="0.25", linewidths=0.65
     )
     axs[1].clabel(
         cs,
         fmt=lambda v: rf"$\lambda_{{\min}}={v:g}$ {_UL['len']}",
-        fontsize=7.5 * FONT_SCALE,
+        fontsize=FIG.FS_NOTE,
         inline_spacing=2,
     )
     frame(
@@ -4375,7 +4316,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         ref[2],
         ref[1],
     )
-    axs[1].set_title(rf"$\alpha={alphas[ia]:g}$", fontsize=10 * FONT_SCALE)
+    axs[1].set_title(rf"$\alpha={alphas[ia]:g}$")
     cb = fig.colorbar(
         im,
         ax=list(axs),
@@ -4389,14 +4330,12 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         r"RMS$(\widehat{\Delta\varrho}-\Delta\varrho_{\rm true})\,/\,"
         r"\max|\Delta\varrho_{\rm true}|$  "
         f"[{pct}]",
-        fontsize=10 * FONT_SCALE,
     )
     # Plain numbers on a sub-decade log bar: 10^1/10^2 alone would label almost
     # nothing across the 10..100 % range the cells actually occupy.
     cb.ax.xaxis.set_major_locator(mpl.ticker.LogLocator(subs=(1.0, 2.0, 5.0)))
     cb.ax.xaxis.set_major_formatter(mpl.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
     cb.ax.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
-    cb.ax.tick_params(labelsize=8.5 * FONT_SCALE)
 
     handles = []
     if has_reference:
@@ -4407,8 +4346,8 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
                 marker="*",
                 color="w",
                 mec="k",
-                mew=0.8,
-                ms=14,
+                mew=0.55,
+                ms=9.8,
                 ls="none",
                 label="Main-Run Basis",
             )
@@ -4420,7 +4359,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
                 [],
                 color="k",
                 ls=styles[i % len(styles)],
-                lw=1.0,
+                lw=0.7,
                 label=(
                     rf"Median RMSE $={lev:g}$ {pct}"
                     + (" (No Skill)" if lev == 100.0 else "")
@@ -4432,7 +4371,6 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
             handles=handles,
             loc="outside upper center",
             ncols=len(handles),
-            fontsize=9 * FONT_SCALE,
             frameon=False,
         )
 

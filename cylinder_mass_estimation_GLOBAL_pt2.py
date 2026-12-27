@@ -61,6 +61,7 @@ import math
 import numpy as np
 import matplotlib as mpl
 import matplotlib.pyplot as plt
+import figstyle as FIG  # shared figure style (MCMC journal look)
 from scipy.optimize import least_squares
 from scipy import stats
 
@@ -70,19 +71,17 @@ COLOR = G.COLOR
 ACCENT = G.ACCENT
 # Every panel is its own file here too (see pt1): same canvases, same saver.
 FS, _save = G.FS, G._save
-FONT_SCALE = G.FONT_SCALE  # one knob for all text sizes; see GLOBAL
-FS_BAR = (9.0, 5.4)  # bars: 7 groups x 4 models plus wrapped tick labels
-FS_COR = (6.8, 5.8)  # correlation matrix + its own colour bar
-FS_COR3 = (10.0, 8.6)  # the same for 18 position coordinates
-mpl.rcParams.update({"axes.prop_cycle": mpl.cycler(color=COLOR), "figure.dpi": 110})
+FS_BAR = (FIG.TXT_W, 4.3)  # bars: 7 groups x 4 models plus wrapped tick labels
+FS_COR = (FIG.COL_W, 2.99)  # correlation matrix + its own colour bar
+FS_COR3 = (FIG.TXT_W, 6.16)  # the same for 18 position coordinates
 # ── the five models' colours, named once ────────────────────────────────────
 # Constrained from several directions: no orange and no pink (both read badly
 # against the vermillion), and no two blues — the sky blue that sat here was too
 # close to the SH blue to tell apart in a six-cell small multiple.  What is left
 # that stays separable under colour-vision deficiency is blue, violet, teal,
-# olive, vermillion.  The teal and olive are Paul Tol's; the rest are Okabe-Ito,
-# and the three shared with pt1 keep pt1's assignment.
-CASE_COLORS = (COLOR[2], G.CH_VIOLET, "#44AA99", "#999933", COLOR[0])
+# olive, vermillion.  The olive is Paul Tol's; the rest are figstyle's
+# Okabe-Ito set, and the three shared with pt1 keep pt1's assignment.
+CASE_COLORS = (COLOR[2], G.CH_VIOLET, FIG.GREEN, FIG.OLIVE, COLOR[0])
 
 SEP = "=" * 72
 
@@ -1446,7 +1445,7 @@ def make_plots(res, outdir="Images"):
     # ---- FIG 1: geometry ---------------------------------------------------
     # Geometry only, at pt1's fig-1 size.  The mass budget lived here as a
     # second panel; the truth beta_j and beta~ are in TABLE 0/1 instead.
-    fig = plt.figure(figsize=(8.6, 7.2))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.99))
     ax = fig.add_subplot(1, 1, 1, projection="3d")
     step = max(1, len(F) // 9000)
     # Lit shell + lit balls, pt1's `shaded_body` / `glossy_sphere`: with six
@@ -1464,10 +1463,10 @@ def make_plots(res, outdir="Images"):
                 t[1],
                 t[2],
                 f"C{i_c} ({_axis_label(c['site'])})",
-                fontsize=8 * FONT_SCALE,
+                fontsize=FIG.FS_NOTE,
                 color=ACCENT,
                 ha="center",
-                bbox=dict(fc="white", ec="0.7", alpha=0.8, pad=1.2, lw=0.4),
+                bbox=FIG.BOX,
             )
         )
     # 0.85 of pt1's ball: six of them, and full size they start to hide the
@@ -1488,19 +1487,19 @@ def make_plots(res, outdir="Images"):
                 q[1],
                 q[2],
                 nm,
-                fontsize=8 * FONT_SCALE,
+                fontsize=FIG.FS_NOTE,
                 va="center",
-                bbox=dict(fc="white", ec="none", alpha=0.72, pad=1.4),
+                bbox=FIG.BOX,
             )
         )
-    ax.plot([], [], color=ACCENT, lw=2, label="CH Cylinders")
-    ax.scatter([], [], color=COLOR[0], s=70, label=r"Anomaly $\beta_j>0$")
-    ax.scatter([], [], color=COLOR[2], s=70, label=r"Anomaly $\beta_j<0$")
+    ax.plot([], [], color=ACCENT, lw=1.4, label="CH Cylinders")
+    ax.scatter([], [], color=COLOR[0], s=34, label=r"Anomaly $\beta_j>0$")
+    ax.scatter([], [], color=COLOR[2], s=34, label=r"Anomaly $\beta_j<0$")
     ax.set_xlabel("x [LU]", labelpad=G.LPAD3D)
     ax.set_ylabel("y [LU]", labelpad=G.LPAD3D)
     ax.set_zlabel("z [LU]", labelpad=G.LPAD3D)
     G.set_axes_true_shape(ax, np.vstack([V] + [G.cylinder_hull(c["cyl"]) for c in net]))
-    ax.legend(fontsize=9 * FONT_SCALE, loc="upper left")
+    ax.legend(loc="upper left")
     G.place_labels(fig, ax, tx, P, rb, avoid=ctag)
 
     G._save3d(fig, outdir, "global_pt2_fig1_geometry.pdf")
@@ -1558,15 +1557,15 @@ def make_plots(res, outdir="Images"):
             ax.bar(x + off, vals[k], w, color=colmap[k], edgecolor="k", label=k)
             if pred is not None:
                 ax.plot(
-                    x + off, pred[k], "_", ms=9, mew=2.0, color="k", ls="none", zorder=6
+                    x + off, pred[k], "_", ms=6.3, mew=1.4, color="k", ls="none", zorder=6
                 )
         if pred is not None:
             ax.plot(
                 [],
                 [],
                 "_",
-                ms=9,
-                mew=2.0,
+                ms=6.3,
+                mew=1.4,
                 color="k",
                 ls="none",
                 label=r"Analytic 1$\sigma$",
@@ -1579,17 +1578,16 @@ def make_plots(res, outdir="Images"):
         ax.set_xticks(x)
         ax.set_xticklabels(
             lab + ([r"BODY $\tilde\beta$"] if n > len(lab) else []),
-            fontsize=9 * FONT_SCALE,
         )
         ax.set_ylabel(ylabel)
-        ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+        ax.grid(True, axis="y", which="both")
         ax.set_axisbelow(True)
         # LEGEND HEADROOM.  The key is pinned top-left and the log axis is raised
         # just enough that its box clears every bar and tick beneath it.  With
         # loc="best" the six-entry key (five models + the 1σ tick) landed on the
         # first group's tallest bar of the position panel.  Each panel gets only
         # the headroom its own key needs (the mass panel rises slightly).
-        leg = ax.legend(fontsize=8 * FONT_SCALE, ncol=2, loc="upper left")
+        leg = ax.legend(ncol=2, loc="upper left")
         ax.figure.canvas.draw()
         bb = leg.get_window_extent().transformed(ax.transAxes.inverted())
         x0, x1 = ax.transData.inverted().transform(
@@ -1655,7 +1653,7 @@ def make_plots(res, outdir="Images"):
         n_c = res["n_cyl"]
         _short = {cases[0]: "SH", cases[1]: f"{n_c}-CH", cases[-1]: f"SH+{n_c}-CH"}
         short = {k: _short.get(k, k) for k in show}
-        fig, axs = plt.subplots(2, 3, figsize=(11.4, 6.2), sharex=True, sharey=True)
+        fig, axs = plt.subplots(2, 3, figsize=(FIG.TXT_W, 3.89), sharex=True, sharey=True)
         cmax = 0.0
         for i, (ax, nm) in enumerate(zip(axs.ravel(), names)):
             for k in show:
@@ -1665,7 +1663,7 @@ def make_plots(res, outdir="Images"):
                     color=colmap[k],
                     alpha=0.75,
                     edgecolor="k",
-                    lw=0.4,
+                    lw=0.3,
                     label=k,
                 )
                 cmax = max(cmax, c.max())
@@ -1692,7 +1690,7 @@ def make_plots(res, outdir="Images"):
             # cannot carry.  The two used to be one in-axes block here and a
             # title in the sweep grids, so the same anomaly was labelled two
             # different ways in two figures.
-            ax.set_title(nm, fontsize=10.5 * FONT_SCALE)
+            ax.set_title(nm)
             ax.text(
                 0.03,
                 0.96,
@@ -1700,23 +1698,22 @@ def make_plots(res, outdir="Images"):
                 transform=ax.transAxes,
                 ha="left",
                 va="top",
-                fontsize=7.0 * FONT_SCALE,
+                fontsize=FIG.FS_NOTE,
                 linespacing=1.32,
-                bbox=dict(fc="white", ec="0.8", lw=0.5, alpha=0.92, pad=2.5),
+                bbox=FIG.BOX,
             )
             ax.set_xscale("log")
-            ax.grid(True, which="both", ls=":", alpha=0.45)
+            ax.grid(True, which="both")
             ax.set_axisbelow(True)
         # headroom for the corner box: the tallest bars sit mid-panel and would
         # otherwise run into it (the axes share y, so one call sets all six).
         # Taller than it was, because the box now carries three fit lines.
         axs[0, 0].set_ylim(0, cmax * 1.95)
         for ax in axs[-1]:
-            ax.set_xlabel(xlabel, fontsize=10 * FONT_SCALE)
+            ax.set_xlabel(xlabel)
         for ax in axs[:, 0]:
             ax.set_ylabel(
                 f"Truth Interiors  (of {len(arrs[show[0]])})  [-]",
-                fontsize=10 * FONT_SCALE,
             )
         h, lab_ = axs[0, 0].get_legend_handles_labels()
         fig.legend(
@@ -1729,7 +1726,6 @@ def make_plots(res, outdir="Images"):
             # beside its own fitted curve.
             ncol=2,
             frameon=False,
-            fontsize=9 * FONT_SCALE,
             bbox_to_anchor=(0.5, 0.005),
         )
         fig.tight_layout(rect=[0, 0.10, 1, 1])
@@ -1868,18 +1864,18 @@ def make_plots(res, outdir="Images"):
                     f"{M[a, b]:+.2f}",
                     ha="center",
                     va="center",
-                    fontsize=7.5 * FONT_SCALE,
+                    fontsize=FIG.FS_NOTE,
                     color="w" if abs(M[a, b]) > 0.55 else "0.15",
                 )
         ax.set_xticks(range(len(names)))
         ax.set_yticks(range(len(names)))
-        ax.set_xticklabels(short, fontsize=7 * FONT_SCALE, rotation=45, ha="right")
-        ax.set_yticklabels(short, fontsize=7 * FONT_SCALE)
+        ax.set_xticklabels(short, fontsize=FIG.FS_SMALL, rotation=45, ha="right")
+        ax.set_yticklabels(short, fontsize=FIG.FS_SMALL)
         ax.set_xticks(np.arange(len(names) + 1) - 0.5, minor=True)
         ax.set_yticks(np.arange(len(names) + 1) - 0.5, minor=True)
-        ax.grid(which="minor", color="w", lw=1.2)
-        ax.tick_params(which="minor", length=0)
-        ax.set_xlabel(k, fontsize=10 * FONT_SCALE)
+        ax.grid(which="minor", color="w", lw=0.8)  # white cell separators
+        ax.tick_params(which="minor")
+        ax.set_xlabel(k)
         fig.colorbar(
             im, ax=ax, fraction=0.046, pad=0.04, label="Posterior Correlation  [-]"
         )
@@ -1913,31 +1909,31 @@ def make_plots(res, outdir="Images"):
                     f"{M[a, b]:+.2f}".replace("0.", "."),
                     ha="center",
                     va="center",
-                    fontsize=5.4 * FONT_SCALE,
+                    fontsize=FIG.FS_SMALL,
                     color="w" if abs(M[a, b]) > 0.55 else "0.15",
                 )
         # two-level labels: the coordinate at every row, the anomaly once per
         # block, further out
         ax.set_xticks(range(n3))
         ax.set_yticks(range(n3))
-        ax.set_xticklabels(list("xyz") * len(names), fontsize=6 * FONT_SCALE)
-        ax.set_yticklabels(list("xyz") * len(names), fontsize=6 * FONT_SCALE)
-        ax.tick_params(length=0, pad=2)
+        ax.set_xticklabels(list("xyz") * len(names), fontsize=FIG.FS_SMALL)
+        ax.set_yticklabels(list("xyz") * len(names), fontsize=FIG.FS_SMALL)
+        ax.tick_params(pad=2)
         for loc, axis in ((ax.secondary_xaxis("bottom"), "x"),
                           (ax.secondary_yaxis("left"), "y")):
             (loc.set_xticks if axis == "x" else loc.set_yticks)(mid, short)
-            loc.tick_params(length=0, pad=14 if axis == "x" else 12,
-                            labelsize=7 * FONT_SCALE)
+            loc.tick_params(pad=14 if axis == "x" else 12,
+                            labelsize=FIG.FS_SMALL)
             for sp in loc.spines.values():
                 sp.set_visible(False)
         ax.set_xticks(np.arange(n3 + 1) - 0.5, minor=True)
         ax.set_yticks(np.arange(n3 + 1) - 0.5, minor=True)
-        ax.grid(which="minor", color="w", lw=0.5)
-        ax.tick_params(which="minor", length=0)
+        ax.grid(which="minor", color="w", lw=0.35)  # white cell separators
+        ax.tick_params(which="minor")
         for e in 3 * np.arange(1, len(names)) - 0.5:  # anomaly boundaries
-            ax.axhline(e, color="0.2", lw=1.0)
-            ax.axvline(e, color="0.2", lw=1.0)
-        ax.set_xlabel(k, fontsize=10 * FONT_SCALE, labelpad=30)
+            ax.axhline(e, color="0.2", lw=0.7)
+            ax.axvline(e, color="0.2", lw=0.7)
+        ax.set_xlabel(k, labelpad=30)
         fig.colorbar(
             im, ax=ax, fraction=0.046, pad=0.04, label="Posterior Correlation  [-]"
         )
@@ -2010,10 +2006,10 @@ def make_plots(res, outdir="Images"):
             y_pre,
             "-o",
             color=COLOR[2],
-            lw=1.8,
-            ms=9,
+            lw=1.25,
+            ms=6.3,
             mec="k",
-            mew=0.7,
+            mew=0.5,
             zorder=5,
             label=r"PRE-Fit: Measured $-$ Homogeneous",
         )
@@ -2022,10 +2018,10 @@ def make_plots(res, outdir="Images"):
             y_post,
             "-s",
             color=COLOR[0],
-            lw=1.8,
-            ms=8,
+            lw=1.25,
+            ms=5.6,
             mec="k",
-            mew=0.7,
+            mew=0.5,
             zorder=6,
             label=r"POST-Fit: Measured $-$ (Homog. $+$ A$\hat\beta$)",
         )
@@ -2038,7 +2034,7 @@ def make_plots(res, outdir="Images"):
         # the bands reach down to zero, which a log axis cannot show, so the
         # floor still comes from the CURVES
         ax.set_ylim(0.5 * min(y_post.min(), y_sig.min()), 2.5 * y_pre.max())
-        ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+        ax.grid(True, axis="y", which="both")
         ax.set_axisbelow(True)
 
         # legend in a reserved strip below the axes, one column: a single-panel
@@ -2050,7 +2046,6 @@ def make_plots(res, outdir="Images"):
             labels,
             loc="lower center",
             ncol=1,
-            fontsize=9.5 * FONT_SCALE,
             frameon=False,
             bbox_to_anchor=(0.5, 0.012),
         )
@@ -2430,20 +2425,20 @@ def make_sweep_plots(sw, outdir="Images"):
     mk = dict(zip(keys, ("o", "D", "^", "v", "s")))
 
     def _mark_nominal(ax, Ln):
-        ax.axvline(Ln, color="0.55", lw=1.0, ls=":", zorder=1)
+        ax.axvline(Ln, color="0.55", lw=0.7, ls=":", zorder=1)
         ax.annotate(
             "Main Run",
             xy=(Ln, 0.98),
             xycoords=("data", "axes fraction"),
             xytext=(4, 0),
             textcoords="offset points",
-            fontsize=8.5 * FONT_SCALE,
+            fontsize=FIG.FS_TEXT,
             color="0.35",
             ha="left",
             va="top",
         )
 
-    def _centred_legend(fig, handles, labels, ncol, fontsize=9.0):
+    def _centred_legend(fig, handles, labels, ncol, fontsize=FIG.FS_TEXT):
         """
         A legend whose every row is CENTRED, in rows of at most `ncol`.
 
@@ -2471,7 +2466,7 @@ def make_sweep_plots(sw, outdir="Images"):
                 [labels[i] for i in idx],
                 loc="upper center",
                 ncol=len(idx),
-                fontsize=fontsize * FONT_SCALE,
+                fontsize=fontsize,
                 frameon=False,
                 bbox_to_anchor=(0.5, -0.015 - 0.058 * r),
             )
@@ -2492,7 +2487,7 @@ def make_sweep_plots(sw, outdir="Images"):
         ncols = 3
         nrows = int(np.ceil(n / ncols))
         fig, axs = plt.subplots(
-            nrows, ncols, figsize=(11.4, 3.2 * nrows), sharex=True, sharey=True
+            nrows, ncols, figsize=FIG.size(11.4, 3.2 * nrows), sharex=True, sharey=True
         )
         axs = np.atleast_2d(axs)
         for j, (ax, nm) in enumerate(zip(axs.ravel(), names)):
@@ -2530,32 +2525,32 @@ def make_sweep_plots(sw, outdir="Images"):
                         np.asarray(y)[fl],
                         ls="none",
                         marker="x",
-                        ms=9,
+                        ms=6.3,
                         color="0.15",
-                        mew=1.3,
+                        mew=0.9,
                         zorder=10 + rank,
                     )
             if gain:
                 # break-even: below it the extra data has stopped paying
-                ax.axhline(1.0, color="0.35", lw=1.0, zorder=1)
+                ax.axhline(1.0, color="0.35", lw=0.7, zorder=1)
             if prior_ratio:
-                ax.axhline(1.0, color="0.35", lw=1.0, zorder=1, label=r"Prior $R = 1$")
-            ax.axvline(Ln, color="0.55", lw=1.0, ls=":", zorder=1)
-            ax.set_title(nm, fontsize=10.5 * FONT_SCALE)
+                ax.axhline(1.0, color="0.35", lw=0.7, zorder=1, label=r"Prior $R = 1$")
+            ax.axvline(Ln, color="0.55", lw=0.7, ls=":", zorder=1)
+            ax.set_title(nm)
             ax.set_yscale("log")
-            ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+            ax.grid(True, axis="y", which="both")
             ax.set_axisbelow(True)
         for ax in axs.ravel()[n:]:
             ax.set_visible(False)
         for ax in axs[-1]:
             ax.set_xlabel(
-                r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]", fontsize=10 * FONT_SCALE
+                r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]"
             )
         # ONE label for the whole figure, not one per row.  Per-row labels of
         # this length ran into each other and into the offset text between the
         # rows; the quantity is the same in every cell, so it only needs saying
         # once.
-        fig.supylabel(ylab, fontsize=10.5 * FONT_SCALE)
+        fig.supylabel(ylab)
         axs[0, 0].set_xlim(L[0] - 0.4, L[-1] + 0.4)
         axs[0, 0].set_xticks(L[:: max(1, len(L) // 6)])
         if ylim is not None:
@@ -2570,9 +2565,9 @@ def make_sweep_plots(sw, outdir="Images"):
                     [],
                     ls="none",
                     marker="x",
-                    ms=9,
+                    ms=6.3,
                     color="0.15",
-                    mew=1.3,
+                    mew=0.9,
                 )
             )
             labels.append(

@@ -18,16 +18,15 @@ from scipy.special import (
 )
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 import matplotlib as mpl
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 import trimesh
 
 
 # Use a colorblind-friendly color palette
-COLOR_PALETTE = ["#d7191c", "#fdae61", "#abd9e9", "#2c7bb6"]
-mpl.rcParams["axes.prop_cycle"] = mpl.cycler(color=COLOR_PALETTE)
+COLOR_PALETTE = [FIG.VERMILLION, FIG.ORANGE, FIG.SKY, FIG.BLUE]
 
-# Set LaTeX formatting
-mpl.rcParams["text.usetex"] = True
-mpl.rcParams["font.family"] = "serif"
 
 # Load the OBJ file
 mesh_pre = trimesh.load("3dmeshes/BENNU_preTag.obj")
@@ -205,7 +204,7 @@ accelerations_after = structured_results_after["acceleration"]
 
 ## Plot percentage error on the cylinder
 def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage Error"):
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     # Plot asteroid mesh
@@ -225,7 +224,7 @@ def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage 
         cylinder_points[:, 2],
         c=percentage_error,
         cmap="viridis",
-        s=5,
+        s=2.4,
         label="Percentage Error",
         depthshade=False,
         zorder=10,
@@ -233,13 +232,13 @@ def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage 
 
     # Add color bar
     cbar = plt.colorbar(scatter, ax=ax, shrink=0.5, aspect=10)
-    cbar.set_label("Percentage Error (-)")
+    cbar.set_label("Percentage Error [-]")
 
     # Set labels and title
-    plt.title(title, fontsize=16)
-    ax.set_xlabel("$X$ (m)")
-    ax.set_ylabel("$Y$ (m)")
-    ax.set_zlabel("$Z$ (m)")
+    plt.title(title)
+    ax.set_xlabel("$X$ [m]")
+    ax.set_ylabel("$Y$ [m]")
+    ax.set_zlabel("$Z$ [m]")
     ax.set_aspect("equal")
 
 
@@ -299,14 +298,14 @@ vmin, vmax = -0.8, 0.4  # Adjust to your desired range
 grid_z = np.clip(grid_z, vmin, vmax)
 
 # Plot the heatmap
-plt.figure(figsize=(10, 8))
+plt.figure(figsize=(FIG.TXT_W, 5.73))
 contour = plt.contourf(
-    grid_x, grid_y, grid_z, levels=100, cmap="coolwarm", vmin=vmin, vmax=vmax
+    grid_x, grid_y, grid_z, levels=100, cmap="RdBu_r", vmin=vmin, vmax=vmax
 )
 cbar = plt.colorbar(contour)
-cbar.set_label("Height Difference (m)")
-plt.xlabel("X (m)")
-plt.ylabel("Y (m)")
+cbar.set_label("Height Difference [m]")
+plt.xlabel("X [m]")
+plt.ylabel("Y [m]")
 plt.title("Height Difference Map (XY Plane) - Pre-TAG vs. Post-TAG")
 plt.grid(True)
 

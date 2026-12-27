@@ -53,6 +53,9 @@ import matplotlib
 
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt  # noqa: E402
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 SHAPE_PATH = os.path.join(HERE, "3dmeshes", "ryugu_sfm49k.pk")
@@ -112,25 +115,14 @@ BOULDER_PATCH_R, BOULDER_PATCH_TOP = 120.0, 150.0
 N_MC = int(os.environ.get("RYUGU_NMC", "40"))
 
 OKABE = dict(
-    poly="#000000",
-    sh4="#0072B2",
-    sh8="#56B4E9",
-    ch="#D55E00",
-    cg="#999999",
-    accent="#882255",
-    green="#009E73",
-    orange="#E69F00",
-)
-plt.rcParams.update(
-    {
-        "font.size": 10.5,
-        "axes.labelsize": 11,
-        "legend.fontsize": 8.5,
-        "axes.spines.top": False,
-        "axes.spines.right": False,
-        "mathtext.fontset": "cm",
-        "font.family": "serif",
-    }
+    poly="k",
+    sh4=FIG.BLUE,
+    sh8=FIG.SKY,
+    ch=FIG.VERMILLION,
+    cg=FIG.GREY,
+    accent=FIG.WINE,
+    green=FIG.GREEN,
+    orange=FIG.ORANGE,
 )
 
 
@@ -1002,45 +994,45 @@ def main():
     # ═══════════════════════════════════════════════════════════════════════
     files = []
     # fig1: K26 Fig. 25 reproduction
-    fig, ax = plt.subplots(figsize=(7.2, 3.7))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 3.68))
     d = E1[body.RB]["e4"]
-    im = ax.pcolormesh(E1["lon"], E1["lat"], 100 * d, cmap="cividis_r", shading="auto", rasterized=True)
+    im = ax.pcolormesh(E1["lon"], E1["lat"], 100 * d, cmap="viridis_r", shading="auto", rasterized=True)
     ax.plot(SCI_LON, SCI_LAT, "x", color="w", ms=9, mew=2.2)
     ax.plot(SCI_LON, SCI_LAT, "x", color=OKABE["ch"], ms=8, mew=1.4)
     ax.annotate("SCI", (SCI_LON, SCI_LAT), xytext=(6, 6), textcoords="offset points", color=OKABE["ch"])
-    ax.set(xlabel="longitude [deg]", ylabel="latitude [deg]", xlim=(0, 360), ylim=(-90, 90), xticks=range(0, 361, 60), yticks=range(-90, 91, 45))
+    ax.set(xlabel="Longitude [deg]", ylabel="Latitude [deg]", xlim=(0, 360), ylim=(-90, 90), xticks=range(0, 361, 60), yticks=range(-90, 91, 45))
     cb = fig.colorbar(im, ax=ax, pad=0.02, fraction=0.035)
-    cb.set_label("SH-4 acceleration error [%]")
+    cb.set_label("SH-4 Acceleration Error [%]")
     files.append(_save(fig, "fig1_sh4_brillouin"))
 
     # fig2: error vs degree, and vs altitude
-    fig, ax = plt.subplots(figsize=(6.6, 4.4))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.77))
     Ls = np.arange(0, SH_LMAX + 1)
-    ax.semilogy(Ls, 100 * np.median(err, axis=1), "-", color=OKABE["sh4"], lw=1.8, label="SH-$N$, median")
+    ax.semilogy(Ls, 100 * np.median(err, axis=1), "-", color=OKABE["sh4"], lw=1.8, label="SH-$N$, Median")
     ax.semilogy(Ls, 100 * err.max(axis=1), "--", color=OKABE["sh4"], lw=1.4, label="SH-$N$, max")
-    ax.axhline(100 * np.median(rel_ch), color=OKABE["ch"], lw=1.8, label="SH-4 + CH, median")
+    ax.axhline(100 * np.median(rel_ch), color=OKABE["ch"], lw=1.8, label="SH-4 + CH, Median")
     ax.axhline(100 * rel_ch.max(), color=OKABE["ch"], lw=1.4, ls="--", label="SH-4 + CH, max")
     ax.axvline(SH_CURTAIN, color="0.6", lw=0.8, ls=":")
     ax.axvline(SH_BOULDER, color="0.6", lw=0.8, ls=":")
-    ax.text(SH_CURTAIN + 0.3, ax.get_ylim()[1] * 0.5, "K26 curtain", fontsize=8, color="0.4", rotation=90, va="top")
-    ax.text(SH_BOULDER + 0.3, ax.get_ylim()[1] * 0.5, "K26 boulders", fontsize=8, color="0.4", rotation=90, va="top")
-    ax.set(xlabel="SH degree $N$", ylabel=r"$|\mathbf{g}-\mathbf{g}_{\rm poly}|\,/\,|\mathbf{g}_{\rm poly}|$ [%]", xlim=(0, SH_LMAX))
+    ax.text(SH_CURTAIN + 0.3, ax.get_ylim()[1] * 0.5, "K26 curtain", fontsize=FIG.FS_TEXT, color="0.4", rotation=90, va="top")
+    ax.text(SH_BOULDER + 0.3, ax.get_ylim()[1] * 0.5, "K26 boulders", fontsize=FIG.FS_TEXT, color="0.4", rotation=90, va="top")
+    ax.set(xlabel="SH Degree $N$", ylabel=r"$|\mathbf{g}-\mathbf{g}_{\rm poly}|\,/\,|\mathbf{g}_{\rm poly}|$ [%]", xlim=(0, SH_LMAX))
     ax.legend(frameon=False, ncol=2, loc="upper right", bbox_to_anchor=(1.0, 0.93))
     files.append(_save(fig, "fig2_error_vs_degree"))
 
-    fig, ax = plt.subplots(figsize=(6.0, 4.4))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 5.25))
     inpatch = E2["hz"] + h0 <= 0.92 * CYL_TOP  # above this the CH taper hands back to SH-4
     for L, c, ls in ((4, OKABE["sh4"], "-"), (8, OKABE["sh8"], "-"), (20, OKABE["green"], "--"), (SH_LMAX, OKABE["orange"], ":")):
         ax.loglog(100 * E2["ev"][L][inpatch], E2["hz"][inpatch], ls, color=c, lw=1.6, label=f"SH-{L}")
     ax.loglog(100 * E2["ech"][inpatch], E2["hz"][inpatch], "-", color=OKABE["ch"], lw=1.8, label="SH-4 + CH")
     ax.axhline(50, color="0.6", lw=0.8, ls=":")
-    ax.text(ax.get_xlim()[0] * 1.3 if ax.get_xlim()[0] > 0 else 1e-4, 55, "curtain top (K26)", fontsize=8, color="0.4")
-    ax.set(xlabel="acceleration error [%]", ylabel="height above the impact point [m]")
+    ax.text(ax.get_xlim()[0] * 1.3 if ax.get_xlim()[0] > 0 else 1e-4, 55, "curtain top (K26)", fontsize=FIG.FS_TEXT, color="0.4")
+    ax.set(xlabel="Acceleration Error [%]", ylabel="Height Above the Impact Point [m]")
     ax.legend(frameon=False)
     files.append(_save(fig, "fig3_error_vs_height"))
 
     # fig4: curtain cross-sections (K26 Fig. 26b,c)
-    fig, axs = plt.subplots(1, 2, figsize=(9.6, 4.0), sharey=True)
+    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 2.98), sharey=True)
     yy = np.linspace(-60, 60, 241)
     terr = terrain(np.column_stack([np.zeros_like(yy), yy]))
     sty = dict(poly=(OKABE["poly"], "-", 2.2), sh4=(OKABE["sh4"], "--", 1.5), ch=(OKABE["ch"], ":", 1.8), cg=(OKABE["cg"], "-.", 1.3))
@@ -1056,13 +1048,13 @@ def main():
                 ok = z < 60
                 ax.plot(sgn * s[ok], z[ok], ls, color=c, lw=lw, label=names[k] if az == CURTAIN_AZ[0] else None)
         ax.plot(0, 0, "o", color="w", mec="k", ms=5, zorder=5)
-        ax.set(xlim=(-60, 60), ylim=(-15, 60), xlabel=r"$y_{\rm ENU}$ [m] (north $\rightarrow$)", title=f"{t:.0f} s")
+        ax.set(xlim=(-60, 60), ylim=(-15, 60), xlabel=r"$y_{\rm ENU}$ [m] (North $\rightarrow$)", title=f"{t:.0f} s")
     axs[0].set_ylabel(r"$z_{\rm ENU}$ [m]")
     axs[0].legend(frameon=False, loc="upper center")
     files.append(_save(fig, "fig4_curtain"))
 
     # fig5: curtain offset vs height at 497 s
-    fig, ax = plt.subplots(figsize=(6.0, 4.2))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 5.01))
     t = CURTAIN_SNAP[-1]
     for k, c in (("sh4", OKABE["sh4"]), ("sh8", OKABE["sh8"]), ("ch", OKABE["ch"])):
         for az, ls in zip(CURTAIN_AZ, ("-", "--")):
@@ -1070,17 +1062,17 @@ def main():
     ax.axvline(1.0, color="0.5", lw=0.8, ls=":")
     ax.set_xscale("log")
     ax.set(xlabel=f"curtain offset from polyhedron at {t:.0f} s [DCAM3 px]", ylabel=r"$z_{\rm ENU}$ [m]")
-    ax.legend(frameon=False, fontsize=7.5)
+    ax.legend(frameon=False)
     files.append(_save(fig, "fig5_curtain_offset"))
 
     # fig6: boulder landing map in the landing-site ENU frame of boulder 1 (polyhedron)
-    fig, axs = plt.subplots(1, len(BOULDERS), figsize=(9.6, 4.8))
+    fig, axs = plt.subplots(1, len(BOULDERS), figsize=(FIG.TXT_W, 3.58))
     for ax, b in zip(np.atleast_1d(axs), BOULDERS):
         tr = landing_summary(body, B[(b, "poly")])
         upl, _ = body.mean_normal(tr["r"], 20.0)
         el = ENU(tr["r"], upl)
         R = el.to_enu(np.array([s["r"] for s in MC[b]]))
-        ax.scatter(R[:, 0], R[:, 1], s=8, color="0.75", lw=0, label="MC, K26 inputs")
+        ax.scatter(R[:, 0], R[:, 1], s=8, color="0.75", lw=0, label="MC, K26 Inputs")
         for k, c, mk in (
             ("poly", OKABE["poly"], "o"),
             ("sh8", OKABE["sh8"], "s"),
@@ -1097,9 +1089,9 @@ def main():
             ax.plot(q[0], q[1], mk, color=c, ms=7, mfc="none" if k.startswith("gm") else c, mew=1.4, label=lab[k])
         sq = el.to_enu(sec_p)[0]
         ax.plot(sq[0], sq[1], "*", color=OKABE["accent"], ms=11, label="Region A (K26)")
-        ax.set(xlabel="east [m]", ylabel="north [m]", title=f"Boulder {b}", aspect="equal", xlim=(-160, 160), ylim=(-160, 160))
+        ax.set(xlabel="East [m]", ylabel="North [m]", title=f"Boulder {b}", aspect="equal", xlim=(-160, 160), ylim=(-160, 160))
     h, l = np.atleast_1d(axs)[0].get_legend_handles_labels()
-    fig.legend(h, l, frameon=False, fontsize=8, ncol=4, loc="lower center", bbox_to_anchor=(0.5, -0.06))
+    fig.legend(h, l, frameon=False, ncol=4, loc="lower center", bbox_to_anchor=(0.5, -0.06))
     files.append(_save(fig, "fig6_boulder_landing"))
 
     print("\nfigures:\n  " + "\n  ".join(os.path.relpath(f, HERE) for f in files))

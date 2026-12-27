@@ -25,6 +25,7 @@ from typing import Dict, Tuple, Optional
 
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from matplotlib import cm, colors
+import figstyle as FIG  # shared figure style (MCMC journal look)
 
 import mesh_utility
 from polyhedral_gravity import Polyhedron, PolyhedronIntegrity, GravityEvaluable
@@ -416,7 +417,7 @@ def plot1_displacement_map_TAG(
     tris = v0[f]
     coll = Poly3DCollection(tris, facecolors=facecolors, edgecolor="none", alpha=1.0)
 
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
     ax.add_collection3d(coll)
 
@@ -426,11 +427,11 @@ def plot1_displacement_map_TAG(
         [spec.radius * np.cos(th), spec.radius * np.sin(th), np.zeros_like(th)]
     )
     rim_glob = rim_local @ spec.rotation.T + spec.center
-    ax.plot(rim_glob[:, 0], rim_glob[:, 1], rim_glob[:, 2], linewidth=2.0)
+    ax.plot(rim_glob[:, 0], rim_glob[:, 1], rim_glob[:, 2], linewidth=1.4)
 
     ax.auto_scale_xyz(v0[:, 0], v0[:, 1], v0[:, 2])
     _set_axes_equal(ax)
-    ax.set_title(r"TAG-like local perturbation: surface $||\Delta v||$")
+    ax.set_title(r"TAG-like Local Perturbation: Surface $||\Delta v||$")
     ax.set_xlabel("X")
     ax.set_ylabel("Y")
     ax.set_zlabel("Z")
@@ -438,15 +439,15 @@ def plot1_displacement_map_TAG(
     sm = cm.ScalarMappable(norm=norm, cmap=cmap)
     sm.set_array([])
     cbar = fig.colorbar(sm, ax=ax, shrink=0.65, pad=0.08)
-    cbar.set_label(r"$||\Delta v||$ (LU)")
+    cbar.set_label(r"$||\Delta v||$ [LU]")
 
     if outpath:
-        plt.savefig(outpath, dpi=400, bbox_inches="tight")
+        plt.savefig(outpath, bbox_inches="tight")
     return fig, ax
 
 
 def plot2_cylinder_and_points(vertices, faces, spec, points, outpath=None):
-    fig = plt.figure(figsize=(12, 8))
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
     ax = fig.add_subplot(111, projection="3d")
 
     tris = vertices[np.asarray(faces, dtype=int)]
@@ -458,25 +459,25 @@ def plot2_cylinder_and_points(vertices, faces, spec, points, outpath=None):
 
     X, Y, Z = _cylinder_wireframe(spec)
     ax.plot_wireframe(
-        X, Y, Z, rcount=Z.shape[0], ccount=Z.shape[1], linewidth=0.6, alpha=0.9
+        X, Y, Z, rcount=Z.shape[0], ccount=Z.shape[1], linewidth=0.4, alpha=0.9
     )
 
     # axis
     p0 = spec.center
     p1 = spec.center + spec.rotation.T @ np.array([0.0, 0.0, spec.height])
-    ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]], linewidth=2.0)
+    ax.plot([p0[0], p1[0]], [p0[1], p1[1]], [p0[2], p1[2]], linewidth=1.4)
 
-    ax.scatter(points[:, 0], points[:, 1], points[:, 2], s=6, alpha=0.7)
+    ax.scatter(points[:, 0], points[:, 1], points[:, 2], s=2.9, alpha=0.7)
 
     ax.auto_scale_xyz(vertices[:, 0], vertices[:, 1], vertices[:, 2])
     _set_axes_equal(ax)
-    ax.set_title("Cylinder + gravity sample points")
+    ax.set_title("Cylinder + Gravity Sample Points")
     ax.set_xlabel("X")
     ax.set_ylabel("Y")
     ax.set_zlabel("Z")
 
     if outpath:
-        plt.savefig(outpath, dpi=400, bbox_inches="tight")
+        plt.savefig(outpath, bbox_inches="tight")
     return fig, ax
 
 
@@ -505,19 +506,19 @@ def plot3_power_spectrum(base_params, pert_params, n_n, n_m, outpath=None):
     rmsd = np.sqrt(np.sum(Ad**2 + Bd**2, axis=1))
 
     m = np.arange(n_m)
-    fig = plt.figure(figsize=(12, 8))
-    plt.semilogy(m, rms0, marker="o", linestyle="-", label="RMS(base)")
-    plt.semilogy(m, rms1, marker="s", linestyle="--", label="RMS(pert)")
-    plt.semilogy(m, rmsd, marker="d", linestyle="-.", label="RMS(delta)")
-    plt.xlabel("Order $m$ (-)")
-    plt.ylabel(r"$\sqrt{\sum_n (A_{mn}^2 + B_{mn}^2)}$ (-)")
-    plt.title("Power spectrum by order (cylindrical coeffs)")
-    plt.grid(True, linestyle="--", which="both", alpha=0.6)
+    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
+    plt.semilogy(m, rms0, marker="o", linestyle="-", label="RMS(Base)")
+    plt.semilogy(m, rms1, marker="s", linestyle="--", label="RMS(Pert)")
+    plt.semilogy(m, rmsd, marker="d", linestyle="-.", label="RMS(Delta)")
+    plt.xlabel("Order $m$ [-]")
+    plt.ylabel(r"$\sqrt{\sum_n (A_{mn}^2 + B_{mn}^2)}$ [-]")
+    plt.title("Power Spectrum by Order (Cylindrical Coeffs)")
+    plt.grid(True, which="both")
     plt.minorticks_on()
     plt.legend(frameon=True)
 
     if outpath:
-        plt.savefig(outpath, dpi=400, bbox_inches="tight")
+        plt.savefig(outpath, bbox_inches="tight")
     return fig
 
 

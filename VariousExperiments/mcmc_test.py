@@ -1,5 +1,8 @@
 import numpy as np
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from scipy.stats import multivariate_normal
 
 
@@ -88,7 +91,7 @@ basis_vals = basis_functions(X_flat[:, 0], X_flat[:, 1], X_flat[:, 2], basis_cen
 estimated_density = np.dot(basis_vals, final_params).reshape(Xg.shape)
 
 # Visualization
-fig, axes = plt.subplots(2, 3, figsize=(15, 10))
+fig, axes = plt.subplots(2, 3, figsize=(FIG.TXT_W, 4.77))
 
 # Prior distribution (initial parameter distribution)
 axes[0, 0].hist(accepted[0], bins=20, alpha=0.7, label="Prior")

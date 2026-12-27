@@ -112,6 +112,9 @@ from scipy.interpolate import (
 )
 import matplotlib.pyplot as plt
 import matplotlib as mpl
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from polyhedral_gravity import Polyhedron, PolyhedronIntegrity, GravityEvaluable
 import time, os
 from concurrent.futures import ThreadPoolExecutor
@@ -204,8 +207,8 @@ else:
 
 # Okabe-Ito, the colour-vision-deficiency-safe palette used by the GLOBAL
 # scripts, in the same role order.
-COLOR = ["#D55E00", "#E69F00", "#0072B2", "#009E73", "#CC79A7", "#56B4E9"]
-ACCENT = "#882255"  # structural elements (the analysis cylinder), as in GLOBAL
+COLOR = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.GREEN, FIG.PURPLE, FIG.SKY]
+ACCENT = FIG.WINE  # structural elements (the analysis cylinder), as in GLOBAL
 
 # Raw unweighted SI fit at R*=8 m, H=16 m, N_field=2000.  cond is relative to
 # the largest singular value.  ΔM is a STAIRCASE in cond (one step per
@@ -238,75 +241,23 @@ BASIS_SWEEP_N_MAX = tuple(range(1, 21))
 BASIS_SWEEP_N_DRAWS = 3
 BASIS_SWEEP_WORKERS = min(12, os.cpu_count() or 1)
 
-USE_TEX = False  # os.environ.get("GLOBAL_NO_TEX", "") == ""
+# Figure style (fonts, printed sizes, colours, grids) comes from figstyle, shared
+# with the GLOBAL scripts and the MCMC repository.
+USE_TEX = FIG.USE_TEX
+FONT_SCALE = 1.0  # legacy multiplier of explicit text sizes
 
-
-# ── font scale ──────────────────────────────────────────────────────────────
-# ONE knob for every text size in this file: the rcParams below and every
-# explicit `fontsize=` / `labelsize=` are written as (base * FONT_SCALE).
-FONT_SCALE = 1.35
-
-mpl.rcParams.update(
-    {
-        "axes.prop_cycle": mpl.cycler(color=COLOR),
-        # Same switch as the GLOBAL scripts.  Every label here is written to be
-        # valid in BOTH modes — maths in $...$, no bare unicode, no % — so
-        # flipping it changes only the typeface and the speed.
-        "text.usetex": USE_TEX,
-        "font.family": "serif" if USE_TEX else "STIXGeneral",
-        "mathtext.fontset": "stix",
-        "text.latex.preamble": r"\usepackage{amsmath}\usepackage{amssymb}",
-        "font.size": 12 * FONT_SCALE,
-        "axes.labelsize": 13 * FONT_SCALE,
-        "axes.titlesize": 13 * FONT_SCALE,
-        # ── journal styling ────────────────────────────────────────────
-        # Ticks inward on all four sides with minors, hairline spines, frameless
-        # legends, faint grids and 300 dpi output: the conventions AAS/Icarus
-        # figures follow.  Titles are NOT bold — a bold title inside a
-        # single-column figure competes with the caption below it.
-        "axes.linewidth": 0.8,
-        "axes.titleweight": "normal",
-        "axes.titlepad": 8.0,
-        "axes.labelpad": 3.5,
-        "xtick.direction": "in",
-        "ytick.direction": "in",
-        "xtick.top": True,
-        "ytick.right": True,
-        "xtick.minor.visible": True,
-        "ytick.minor.visible": True,
-        "xtick.major.width": 0.8,
-        "ytick.major.width": 0.8,
-        "xtick.minor.width": 0.6,
-        "ytick.minor.width": 0.6,
-        "xtick.major.size": 4.0,
-        "ytick.major.size": 4.0,
-        "xtick.minor.size": 2.2,
-        "ytick.minor.size": 2.2,
-        "legend.frameon": False,
-        "legend.handlelength": 1.8,
-        "legend.borderaxespad": 0.6,
-        "grid.linewidth": 0.5,
-        "grid.alpha": 0.25,
-        "lines.linewidth": 1.8,
-        "lines.markeredgewidth": 0.7,
-        "savefig.dpi": 300,
-        "savefig.bbox": "tight",
-        "pdf.fonttype": 42,  # editable text in the PDF, not outlines
-        "figure.dpi": 110,
-    }
-)
 
 SEP = "=" * 65
 DASH = "─" * 65
 
 # Diagnostic panels are standalone.  The basis sweep uses small multiples,
 # as in GLOBAL_pt2, so different alpha values share axes and a colour scale.
-FS = (7.2, 5.4)  # default standalone panel (same as the GLOBAL scripts)
-FS_MAP = (6.4, 5.4)  # equal-aspect map with its own colour bar
+FS = (FIG.COL_W, 2.63)  # default standalone panel (same as the GLOBAL scripts)
+FS_MAP = (FIG.COL_W, 2.95)  # equal-aspect map with its own colour bar
 
 
 # see the GLOBAL scripts: 3-D axis labels need a pad that tracks the font scale
-LPAD3D = 10 * FONT_SCALE
+LPAD3D = 6.0
 
 
 def _save(fig, outdir, name, pad=None):
@@ -1703,7 +1654,7 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
 
     def _decor(ax):
         """Footprint circle, equal aspect and axis labels, on every map."""
-        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1.2, alpha=0.65)
+        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.85, alpha=0.65)
         ax.set_aspect("equal")
         ax.set_xlabel(rf"$x-x_0$  [{_UL['len']}]")
         ax.set_ylabel(rf"$y-y_0$  [{_UL['len']}]")
@@ -1746,7 +1697,7 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
         vmin=1 - 4 * tol,
         vmax=1 + 4 * tol,
     )
-    fig.colorbar(cr, ax=ax, **CBAR).set_label("Monte-Carlo / analytic  [-]")
+    fig.colorbar(cr, ax=ax, **CBAR).set_label("Monte-Carlo / Analytic  [-]")
     _decor(ax)
     _save(fig, outdir, "fig4_covariance_map_ratio.pdf")
     figs.append(fig)
@@ -1765,14 +1716,14 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
             alpha=0.78,
             edgecolor="k",
             lw=0.3,
-            label="Monte-Carlo coefficient draws",
+            label="Monte-Carlo Coefficient Draws",
         )
         xg = np.linspace(e.min(), e.max(), 400)
         ax.plot(
             xg,
             np.exp(-0.5 * (xg / sd) ** 2) / (sd * np.sqrt(2 * np.pi)),
             color="k",
-            lw=2.2,
+            lw=1.55,
             zorder=4,
             label=r"Analytic $N(0,\Sigma_{\Delta M})$",
         )
@@ -1781,19 +1732,19 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
                 k * sd,
                 color="0.30",
                 ls="--",
-                lw=1.5,
+                lw=1.05,
                 zorder=3,
                 label=r"Analytic $\pm\sqrt{\Sigma_{\Delta M}}$" if k == 1 else None,
             )
     else:
-        ax.axvline(0, color="k", label="Zero assumed mass variance")
+        ax.axvline(0, color="k", label="Zero Assumed Mass Variance")
     ax.set_xlabel(
         rf"$\Delta M_{{\mathrm{{draw}}}}-\Delta M_{{\mathrm{{nominal}}}}$  [{_UL['mass']}]"
     )
     ax.set_ylabel(f"PDF  [1/{_U['mass']}]")
-    ax.grid(True, alpha=0.3)
+    ax.grid(True)
     ax.set_axisbelow(True)
-    ax.legend(fontsize=9 * FONT_SCALE)
+    ax.legend()
     _save(fig_m, outdir, "fig5_covariance_mass.pdf")
     return figs + [fig_m], mc
 
@@ -2855,7 +2806,6 @@ def plot_results(res, outdir=None):
         for axis in [ax.xaxis, ax.yaxis, ax.zaxis]:
             axis.pane.fill = False
             axis.pane.set_edgecolor("white")
-        ax.tick_params(labelsize=9 * FONT_SCALE)
         # 3-D labels sit beyond their tick labels; mplot3d's default 4 pt pad
         # puts them on the numbers once the text is scaled up for print
         ax.set_xlabel(f"$x$ [{_UL['len']}]", labelpad=LPAD3D)
@@ -2884,7 +2834,7 @@ def plot_results(res, outdir=None):
                 [cy + R * np.sin(a)] * 2,
                 [z0, z0 + H],
                 color=color,
-                lw=1.3,
+                lw=0.9,
                 zorder=5,
             )
 
@@ -2894,7 +2844,7 @@ def plot_results(res, outdir=None):
     # single surface by Delta h shows precisely what changed and nothing that
     # did not.  The field points and the analysis cylinder go on the same axes,
     # so what moved and the volume it is measured over are one frame.
-    fig1 = plt.figure(figsize=(8.8, 7.2))
+    fig1 = plt.figure(figsize=(FIG.TXT_W, 5.86))
     ax = fig1.add_subplot(111, projection="3d")
     _nice_3d_axes(ax)
 
@@ -2943,11 +2893,10 @@ def plot_results(res, outdir=None):
     ax.legend(
         handles=[
             plt.Line2D(
-                [], [], color=ACCENT, lw=1.8, label=r"Analysis cylinder $R^*,\,H$"
+                [], [], color=ACCENT, lw=1.25, label=r"Analysis Cylinder $R^*,\,H$"
             )
         ],
         loc="upper right",
-        fontsize=9 * FONT_SCALE,
     )
     _save(fig1, outdir, "fig1_geometry.pdf")
 
@@ -2968,15 +2917,14 @@ def plot_results(res, outdir=None):
             rp,
             zp,
             c=vals,
-            s=14,
+            s=7,
             lw=0,
             rasterized=True,
             **kw,
         )
         cb = ax.get_figure().colorbar(sc, ax=ax, pad=0.035, fraction=0.046)
-        cb.set_label(label, fontsize=10 * FONT_SCALE)
-        cb.ax.tick_params(labelsize=8 * FONT_SCALE)
-        ax.axhline(0.0, color="0.35", ls="--", lw=1.1, zorder=1)  # the sheet plane
+        cb.set_label(label)
+        ax.axhline(0.0, color="0.35", ls="--", lw=0.75, zorder=1)  # the sheet plane
         # Equal-AREA radial axis.  The points are uniform in VOLUME, so their
         # number per unit rho grows as rho, and on a linear axis they look
         # bunched at the rim — an artefact of projecting a 3-D uniform cloud
@@ -2992,9 +2940,9 @@ def plot_results(res, outdir=None):
             ),
         )
         ax.set_xticks([0, 2, 4, 6, 8])
-        ax.set_xlabel(rf"$\rho$  [{_UL['len']}]  (equal-area scale)")
+        ax.set_xlabel(rf"$\rho$  [{_UL['len']}]  (Equal-area Scale)")
         ax.set_ylabel(rf"$z-z_0$  [{_UL['len']}]")
-        ax.grid(True, alpha=0.3)
+        ax.grid(True)
         ax.set_axisbelow(True)
         for sd_ in ("top", "right"):
             ax.spines[sd_].set_visible(False)
@@ -3046,21 +2994,21 @@ def plot_results(res, outdir=None):
         rms_m,
         "-o",
         color=COLOR[0],
-        lw=2.2,
-        ms=8,
+        lw=1.55,
+        ms=5.6,
         mec="k",
-        mew=0.7,
+        mew=0.5,
         zorder=4,
         label=r"RMS over $n$",
     )
     ax.set_yscale("log")
     ax.set_ylim((rms_m / gsd).min() * 0.45, (rms_m * gsd).max() * 2.2)
     ax.set_xticks(ms)
-    ax.set_xlabel(r"Azimuthal order $m$  [-]")
+    ax.set_xlabel(r"Azimuthal Order $m$  [-]")
     ax.set_ylabel(rf"$|\Delta\mathbf{{CS}}_{{mn}}|$  [{_UL['pot']}]")
-    ax.grid(True, axis="y", which="both", ls=":", alpha=0.45)
+    ax.grid(True, axis="y", which="both")
     ax.set_axisbelow(True)
-    ax.legend(fontsize=8.5 * FONT_SCALE, loc="upper right", framealpha=0.92)
+    ax.legend(loc="upper right")
     for sd_ in ("top", "right"):
         ax.spines[sd_].set_visible(False)
     _save(fig2c, outdir, "fig2_gravity_change_spectrum.pdf")
@@ -3088,7 +3036,7 @@ def plot_results(res, outdir=None):
 
     def _decor3(ax):
         """Footprint circle, equal aspect and axis labels, on every Δσ map."""
-        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=1.2, alpha=0.65)
+        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.85, alpha=0.65)
         ax.set_aspect("equal")
         ax.set_xlabel(rf"$x-x_0$  [{_UL['len']}]")
         ax.set_ylabel(rf"$y-y_0$  [{_UL['len']}]")
@@ -3198,7 +3146,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0)):
         fig, axs = plt.subplots(
             nrows,
             ncols,
-            figsize=(3.8 * ncols, 3.5 * nrows),
+            figsize=FIG.size(3.8 * ncols, 3.5 * nrows),
             sharex=True,
             sharey=True,
             squeeze=False,
@@ -3223,35 +3171,33 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0)):
             ax.set_xticks(xticks, labels=xlabels)
             ax.set_yticks(yticks, labels=ylabels)
             ax.minorticks_off()
-            ax.tick_params(labelsize=8.5 * FONT_SCALE)
             lam = sw["lambda_min"][ia]
             title = (
                 rf"$\alpha={alpha:g}$, $\lambda_{{\max}}={sw['lambda_max'][ia, 0, 0]:.1f}$ {_UL['len']}"
                 "\n"
                 rf"$\lambda_{{\min}}\in[{lam.min():.2f},\,{lam.max():.2f}]$ {_UL['len']} across cells"
             )
-            ax.set_title(title, fontsize=9.5 * FONT_SCALE)
+            ax.set_title(title)
             if has_reference and np.isclose(alpha, ref[0]):
                 ax.plot(
                     np.flatnonzero(ns == ref[2])[0],
                     np.flatnonzero(ms == ref[1])[0],
                     marker="*",
-                    ms=14,
+                    ms=9.8,
                     color="k",
                     mec="white",
-                    mew=0.8,
+                    mew=0.55,
                     ls="none",
                 )
             # Label the lowest visible axes in each column, even on ragged grids.
             if panel + ncols >= len(indices):
-                ax.set_xlabel(r"Radial count $n_{\max}$  [-]", fontsize=10 * FONT_SCALE)
+                ax.set_xlabel(r"Radial Count $n_{\max}$  [-]")
                 ax.tick_params(labelbottom=True)
         for ax in axs.ravel()[len(indices) :]:
             ax.set_visible(False)
-        fig.supylabel(r"Azimuthal count $m_{\max}$  [-]", fontsize=10.5 * FONT_SCALE)
+        fig.supylabel(r"Azimuthal Count $m_{\max}$  [-]")
         cb = fig.colorbar(im, ax=visible, fraction=0.035, pad=0.025, extend=extend)
-        cb.set_label(label, fontsize=10 * FONT_SCALE)
-        cb.ax.tick_params(labelsize=8.5 * FONT_SCALE)
+        cb.set_label(label)
         if has_reference:
             fig.legend(
                 handles=[
@@ -3261,19 +3207,18 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0)):
                         marker="*",
                         color="k",
                         mec="white",
-                        mew=0.8,
-                        ms=13,
+                        mew=0.55,
+                        ms=9.1,
                         ls="none",
-                        label="Main-run basis",
+                        label="Main-run Basis",
                     )
                 ],
                 loc="upper center",
                 bbox_to_anchor=(0.5, -0.005),
-                fontsize=9 * FONT_SCALE,
                 frameon=False,
             )
         note_y = -0.070 if has_reference else -0.015
-        fig.text(0.5, note_y, fixed, ha="center", va="top", fontsize=8.5 * FONT_SCALE)
+        fig.text(0.5, note_y, fixed, ha="center", va="top", fontsize=FIG.FS_TEXT)
         fig.text(
             0.5,
             note_y - 0.045,
@@ -3281,7 +3226,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0)):
             r"$\lambda_{\max}=2\pi/k_{\min}$ (before SVD filtering)",
             ha="center",
             va="top",
-            fontsize=8.5 * FONT_SCALE,
+            fontsize=FIG.FS_TEXT,
         )
         return fig
 
@@ -3383,29 +3328,29 @@ def plot_calibration_sweep(sw, outdir=None):
                 color="0.87",
                 lw=0,
                 zorder=0,
-                label="Rejected: held-out misfit" if k == 0 else None,
+                label="Rejected: Held-out Misfit" if k == 0 else None,
             )
         ax.axvspan(
-            lo, hi, color=ACCENT, alpha=0.14, lw=0, zorder=0.5, label="Stable band"
+            lo, hi, color=ACCENT, alpha=0.14, lw=0, zorder=0.5, label="Stable Band"
         )
         ax.axvline(
             sw["cond_star"],
             color=ACCENT,
-            lw=1.8,
+            lw=1.25,
             zorder=3,
-            label=r"Selected cutoff $c^\ast$",
+            label=r"Selected Cutoff $c^\ast$",
         )
         ax.axvline(
             sw["cond_ref"],
             color="k",
             ls=":",
-            lw=1.3,
+            lw=0.9,
             zorder=3,
-            label="Reference cutoff",
+            label="Reference Cutoff",
         )
         ax.set_xscale("log")
         ax.set_xlim(c[0], c[-1])
-        ax.set_xlabel(r"SVD cutoff $c$, relative to $s_{\max}$  [-]")
+        ax.set_xlabel(r"SVD Cutoff $c$, Relative to $s_{\max}$  [-]")
         ax.set_axisbelow(True)
 
     # (a) signed percentage mass error for every draw: the staircase in c
@@ -3414,50 +3359,50 @@ def plot_calibration_sweep(sw, outdir=None):
     error = sw.get("error_percent", relative_error_percent(sw["ratio"], 1.0))
     for k in range(n_cl):
         for j in range(error.shape[1]):
-            ax.plot(c, error[k, j], color=cols[k], lw=0.6, alpha=0.35, zorder=1.5)
+            ax.plot(c, error[k, j], color=cols[k], lw=0.4, alpha=0.35, zorder=1.5)
         ax.plot(
             c,
             np.median(error[k], axis=0),
             color=cols[k],
-            lw=2.4,
+            lw=1.7,
             zorder=4,
-            label=f"{names[k]}, median of draws",
+            label=f"{names[k]}, Median of Draws",
         )
-    ax.axhline(0.0, color="k", lw=0.9, zorder=2)
+    ax.axhline(0.0, color="k", lw=0.65, zorder=2)
     ax.set_ylabel(
-        r"Relative mass error  $100(\widehat{\Delta M}-\Delta M_{\rm true})/\Delta M_{\rm true}$  [\%]"
+        r"Relative Mass Error  $100(\widehat{\Delta M}-\Delta M_{\rm true})/\Delta M_{\rm true}$  [$\%$]"
     )
-    ax.grid(True, alpha=0.3)
-    ax.legend(fontsize=8 * FONT_SCALE, loc="lower left")
+    ax.grid(True)
+    ax.legend(loc="lower left")
     _save(fig_r, outdir, "fig6_calibration_ratio.pdf")
 
     # (b) what the rule sees — no truth anywhere on this panel
     fig_c, ax = plt.subplots(figsize=FS)
     frame(ax)
     ax.plot(
-        c, sw["instab"], color=COLOR[0], lw=2.2, zorder=4, label=r"Instability $I(c)$"
+        c, sw["instab"], color=COLOR[0], lw=1.55, zorder=4, label=r"Instability $I(c)$"
     )
     ax.plot(
         c,
         sw["cv_norm"].max(axis=0),
         color=COLOR[2],
-        lw=2.2,
+        lw=1.55,
         zorder=4,
-        label=r"Held-out misfit $\mathrm{CV}/\mathrm{CV}_{\min}$",
+        label=r"Held-out Misfit $\mathrm{CV}/\mathrm{CV}_{\min}$",
     )
     ax.axhline(
         sw["kappa"],
         color=COLOR[2],
-        lw=1.0,
+        lw=0.7,
         ls="--",
         zorder=2,
-        label=r"Admissibility threshold $\kappa$",
+        label=r"Admissibility Threshold $\kappa$",
     )
     ax.plot(
         c,
         np.median(sw["sig_delta"], axis=(0, 1)),
         color=COLOR[3],
-        lw=1.6,
+        lw=1.1,
         ls="-.",
         zorder=4,
         label=r"OD $\sigma_{\Delta M}/|\Delta M|$",
@@ -3465,13 +3410,13 @@ def plot_calibration_sweep(sw, outdir=None):
     ax.set_yscale("log")
     ax.set_ylabel("Criterion  [-]")
     ax.tick_params(axis="y", which="both", right=False)
-    ax.grid(True, alpha=0.3)
+    ax.grid(True)
     ax2 = ax.twinx()  # drawn above ax, so the grey spans do not hide the rank
-    ax2.step(c, np.median(sw["rank"], axis=(0, 1)), where="mid", color="0.35", lw=1.1)
-    ax2.set_ylabel("Retained singular values  [-]", color="0.35")
+    ax2.step(c, np.median(sw["rank"], axis=(0, 1)), where="mid", color="0.35", lw=0.75)
+    ax2.set_ylabel("Retained Singular Values  [-]", color="0.35")
     ax2.tick_params(axis="y", which="both", colors="0.35")
     ax.legend(
-        fontsize=8 * FONT_SCALE, loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2
+        loc="upper center", bbox_to_anchor=(0.5, -0.15), ncol=2
     )
     _save(fig_c, outdir, "fig6_calibration_criteria.pdf")
     return [fig_r, fig_c]

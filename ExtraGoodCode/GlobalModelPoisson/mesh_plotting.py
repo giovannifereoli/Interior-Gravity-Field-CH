@@ -2,6 +2,9 @@ import matplotlib.patches as patches
 import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib import cm
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..", "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 
 def plot_triangulation(vertices, faces, title, filename=None):
@@ -18,7 +21,7 @@ def plot_triangulation(vertices, faces, title, filename=None):
 
     """
     print("Plotting Triangulation")
-    fig, ax = plt.subplots(subplot_kw={"projection": "3d"}, figsize=(5, 5))
+    fig, ax = plt.subplots(subplot_kw={"projection": "3d"}, figsize=(FIG.TXT_W, 7.16))
     ax.plot_trisurf(
         vertices[:, 0],
         vertices[:, 1],
@@ -38,7 +41,7 @@ def plot_triangulation(vertices, faces, title, filename=None):
     ax.set_zlim(-1, 1)
 
     if filename is not None:
-        fig.savefig(filename, dpi=300)
+        fig.savefig(filename)
 
 
 def plot_grid_2d(
@@ -72,7 +75,7 @@ def plot_grid_2d(
 
     """
     print("Plotting Grid 2D")
-    fig, ax = plt.subplots(figsize=(5, 5))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 7.16))
 
     Z = z.reshape((len(X), len(Y)))
 
@@ -80,7 +83,7 @@ def plot_grid_2d(
 
     if plot_rectangle:
         rect = patches.Rectangle(
-            (-1, -1), 2, 2, linewidth=1, edgecolor="r", facecolor="none"
+            (-1, -1), 2, 2, linewidth=1, edgecolor=FIG.VERMILLION, facecolor="none"
         )
         ax.add_patch(rect)
 
@@ -101,7 +104,7 @@ def plot_grid_2d(
     # fig.colorbar(surf, aspect=5, orientation='vertical', shrink=0.5)
 
     if filename is not None:
-        fig.savefig(filename, dpi=300)
+        fig.savefig(filename)
 
 
 def plot_grid_3d(X, Y, z, title, filename=None, labels=("$x$", "$y$")):
@@ -120,7 +123,7 @@ def plot_grid_3d(X, Y, z, title, filename=None, labels=("$x$", "$y$")):
 
     """
     print("Plotting Grid 3D")
-    fig, ax = plt.subplots(figsize=(5, 5), subplot_kw={"projection": "3d"})
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 7.16), subplot_kw={"projection": "3d"})
 
     Z = z.reshape((len(X), len(Y)))
 
@@ -136,7 +139,7 @@ def plot_grid_3d(X, Y, z, title, filename=None, labels=("$x$", "$y$")):
     fig.set_dpi(300)
 
     if filename is not None:
-        fig.savefig(filename, dpi=300)
+        fig.savefig(filename)
 
 
 def plot_quiver(
@@ -170,18 +173,18 @@ def plot_quiver(
 
     """
     print("Plotting Quiver")
-    fig, ax = plt.subplots(figsize=(5, 5))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 7.16))
 
     U = np.reshape(xy[:, 0], (len(X), -1))
     V = np.reshape(xy[:, 1], (len(Y), -1))
 
     ax.quiver(
-        X, Y, U, V, angles="xy", linewidth=0.1, color="b", pivot="mid", units="xy"
+        X, Y, U, V, angles="xy", linewidth=0.1, color=FIG.BLUE, pivot="mid", units="xy"
     )
 
     if plot_rectangle:
         rect = patches.Rectangle(
-            (-1, -1), 2, 2, linewidth=1, edgecolor="r", facecolor="none"
+            (-1, -1), 2, 2, linewidth=1, edgecolor=FIG.VERMILLION, facecolor="none"
         )
         ax.add_patch(rect)
 
@@ -200,7 +203,7 @@ def plot_quiver(
     ax.set_ylabel(yl)
 
     if filename is not None:
-        fig.savefig(filename, dpi=300)
+        fig.savefig(filename)
 
 
 # Switch to turn plotting the polygon of, if one is to lazy to refactor code
@@ -224,6 +227,6 @@ def plot_polygon(ax, vertices, coordinate):
         plane_points = vertices[abs(vertices[:, coordinate]) < 1e10]
         xy = np.delete(plane_points, coordinate, 1)
         polygon = patches.Polygon(
-            xy, closed=True, linewidth=1, edgecolor="r", facecolor="none"
+            xy, closed=True, linewidth=1, edgecolor=FIG.VERMILLION, facecolor="none"
         )
         ax.add_patch(polygon)

@@ -34,6 +34,9 @@ from tqdm import tqdm
 
 import matplotlib.pyplot as plt
 from matplotlib.colors import TwoSlopeNorm
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..", "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from scipy.interpolate import griddata
 from trimesh.intersections import mesh_plane
@@ -500,24 +503,24 @@ print(
 
 percentage_error = 100.0 * residuals / np.sqrt(np.mean(b**2))
 
-plt.figure(figsize=(10, 6))
+plt.figure(figsize=(FIG.TXT_W, 4.3))
 plt.hist(
-    percentage_error, bins=50, color="#2c7bb6", alpha=0.7, edgecolor="k", density=True
+    percentage_error, bins=50, color=FIG.BLUE, alpha=0.7, edgecolor="k", density=True
 )
 mu, std = norm.fit(percentage_error)
 xg = np.linspace(percentage_error.min(), percentage_error.max(), 1000)
 plt.plot(
     xg,
     norm.pdf(xg, mu, std),
-    color="#d7191c",
+    color=FIG.VERMILLION,
     linestyle="--",
-    linewidth=2,
+    linewidth=1.4,
     label=rf"$\mu={mu:.4f},\ \sigma={std:.4f}$",
 )
-plt.xlabel("Residual (% of RMS potential)")
+plt.xlabel("Residual (% of RMS Potential)")
 plt.ylabel("Density")
-plt.title("Potential fit residuals, interior samples")
-plt.grid(True, linestyle="--", alpha=0.6)
+plt.title("Potential Fit Residuals, Interior Samples")
+plt.grid(True)
 plt.legend()
 plt.tight_layout()
 plt.show()
@@ -547,9 +550,9 @@ face_errors = np.mean(vertex_errors[faces], axis=1)
 
 vmax = np.max(np.abs(face_errors))
 cnorm = TwoSlopeNorm(vmin=-vmax, vcenter=0.0, vmax=vmax)
-face_colors = plt.cm.seismic(cnorm(face_errors))
+face_colors = plt.cm.RdBu_r(cnorm(face_errors))
 
-fig = plt.figure(figsize=(12, 8))
+fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
 ax = fig.add_subplot(111, projection="3d")
 ax.add_collection3d(
     Poly3DCollection(
@@ -565,11 +568,11 @@ mid = vertices.mean(axis=0)
 ax.set_xlim(mid[0] - span / 2, mid[0] + span / 2)
 ax.set_ylim(mid[1] - span / 2, mid[1] + span / 2)
 ax.set_zlim(mid[2] - span / 2, mid[2] + span / 2)
-ax.set_xlabel("X (m)"), ax.set_ylabel("Y (m)"), ax.set_zlabel("Z (m)")
-ax.set_title("Surface potential error")
-mappable = plt.cm.ScalarMappable(cmap="seismic", norm=cnorm)
+ax.set_xlabel("X [m]"), ax.set_ylabel("Y [m]"), ax.set_zlabel("Z [m]")
+ax.set_title("Surface Potential Error")
+mappable = plt.cm.ScalarMappable(cmap="RdBu_r", norm=cnorm)
 mappable.set_array(face_errors)
-plt.colorbar(mappable, ax=ax, shrink=0.6).set_label("Percentage error (%)")
+plt.colorbar(mappable, ax=ax, shrink=0.6).set_label("Percentage Error [%]")
 plt.tight_layout()
 plt.show()
 
@@ -606,30 +609,30 @@ def plot_power_spectrum(fitted_params, labels, covariance):
     err = np.sqrt(var_power)
     ks = np.arange(max_ln)
 
-    plt.figure(figsize=(10, 6))
+    plt.figure(figsize=(FIG.TXT_W, 4.3))
     plt.semilogy(
-        ks, np.maximum(power, 1e-300), marker="o", color="#2c7bb6", label="Power"
+        ks, np.maximum(power, 1e-300), marker="o", color=FIG.BLUE, label="Power"
     )
     plt.fill_between(
         ks,
         np.maximum(power - err, 1e-300),
         power + err,
-        color="#2c7bb6",
+        color=FIG.BLUE,
         alpha=0.3,
-        label=r"$\pm1\sigma$ (propagated)",
+        label=r"$\pm1\sigma$ (Propagated)",
     )
     plt.semilogy(
         ks,
         np.maximum(sigma_power, 1e-300),
         marker="x",
         linestyle="--",
-        color="#fdae61",
-        label=r"$\sigma$-only power",
+        color=FIG.ORANGE,
+        label=r"$\sigma$-Only Power",
     )
-    plt.xlabel(r"Total order $l+n$")
-    plt.ylabel("Power / uncertainty")
-    plt.title("Radial-harmonic power spectrum with uncertainty bands")
-    plt.grid(True, which="both", linestyle="--", alpha=0.6)
+    plt.xlabel(r"Total Order $l+n$")
+    plt.ylabel("Power / Uncertainty")
+    plt.title("Radial-harmonic Power Spectrum with Uncertainty Bands")
+    plt.grid(True, which="both")
     plt.legend()
     plt.tight_layout()
     plt.show()
@@ -659,21 +662,21 @@ grid_vals = griddata(
     (lon, lat), fitted_surface, (grid_lon, grid_lat), method="linear", fill_value=np.nan
 )
 
-plt.figure(figsize=(12, 6))
+plt.figure(figsize=(FIG.TXT_W, 3.58))
 plt.imshow(
     grid_vals, extent=(0, 360, -90, 90), origin="lower", cmap="viridis", aspect="auto"
 )
-plt.xlabel("Longitude (deg)")
-plt.ylabel("Latitude (deg)")
-plt.title("Fitted surface potential")
-plt.colorbar().set_label(r"Potential (m$^2$/s$^2$)")
+plt.xlabel("Longitude [deg]")
+plt.ylabel("Latitude [deg]")
+plt.title("Fitted Surface Potential")
+plt.colorbar().set_label(r"Potential [m$^2$/s$^2$]")
 plt.tight_layout()
 plt.show()
 
 try:
     import cartopy.crs as ccrs
 
-    fig = plt.figure(figsize=(12, 6))
+    fig = plt.figure(figsize=(FIG.TXT_W, 3.58))
     ax = plt.axes(projection=ccrs.Mollweide())
     cf = ax.contourf(
         grid_lon,
@@ -683,12 +686,12 @@ try:
         transform=ccrs.PlateCarree(),
         cmap="viridis",
     )
-    ax.gridlines(draw_labels=True, linewidth=0.5, linestyle="--", alpha=0.5)
+    ax.gridlines(draw_labels=True, linewidth=0.35, linestyle="--", alpha=0.5)
     ax.set_global()
     plt.colorbar(cf, orientation="horizontal", pad=0.05).set_label(
-        r"Potential (m$^2$/s$^2$)"
+        r"Potential [m$^2$/s$^2$]"
     )
-    plt.title("Fitted surface potential (Mollweide)")
+    plt.title("Fitted Surface Potential (Mollweide)")
     plt.tight_layout()
     plt.show()
 except ImportError:
@@ -729,7 +732,7 @@ if neg_frac > 0.01:
 
 
 def plot_density_slices(points, values, center, radius, mesh, num_per_axis=60):
-    fig, axes = plt.subplots(1, 3, figsize=(18, 6))
+    fig, axes = plt.subplots(1, 3, figsize=(FIG.TXT_W, 2.39))
     x0, y0, z0 = center
     tol = radius / (num_per_axis / 2.0)
     res = max(num_per_axis // 2, 20)
@@ -760,15 +763,15 @@ def plot_density_slices(points, values, center, radius, mesh, num_per_axis=60):
             cf = ax.contourf(GI, GJ, grid, levels=levels, cmap="viridis", extend="both")
             plt.colorbar(cf, ax=ax, label=r"Density (kg/m$^3$)")
             for line in mesh_plane(mesh, np.array(normal), np.array(center)):
-                ax.plot(line[:, i], line[:, j], "k-", linewidth=1, alpha=0.6)
-        ax.set_xlabel(f"{lab_i} (m)")
-        ax.set_ylabel(f"{lab_j} (m)")
-        ax.set_title(f"{lab_i}{lab_j}-plane slice")
+                ax.plot(line[:, i], line[:, j], "k-", linewidth=0.7, alpha=0.6)
+        ax.set_xlabel(f"{lab_i} [m]")
+        ax.set_ylabel(f"{lab_j} [m]")
+        ax.set_title(f"{lab_i}{lab_j}-Plane Slice")
         ax.set_xlim(c_i - radius, c_i + radius)
         ax.set_ylim(c_j - radius, c_j + radius)
         ax.set_aspect("equal")
 
-    plt.suptitle("Recovered density, slices through the body centre")
+    plt.suptitle("Recovered Density, Slices Through the Body Centre")
     plt.tight_layout()
     plt.show()
 

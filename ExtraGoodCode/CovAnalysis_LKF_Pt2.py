@@ -3,6 +3,9 @@ from scipy.special import jv as BesselJ, jvp as BesselJp, jn_zeros
 from scipy.integrate import solve_ivp
 from tqdm import tqdm
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 
 # Define constants
@@ -419,43 +422,43 @@ if __name__ == "__main__":
     print("Final STM diagonal (first 6):", np.diag(stm[:6, :6, -1]))
 
     # Plotting
-    fig = plt.figure(figsize=(15, 12))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.73))
 
     # 3D Trajectory Plot
     ax1 = fig.add_subplot(231, projection='3d')
-    ax1.plot(state[0, :], state[1, :], state[2, :], label='Trajectory', color='b')
-    ax1.scatter([0], [0], [CYLINDER_CENTER[2]], color='r', s=100, label='Cylinder Center')
+    ax1.plot(state[0, :], state[1, :], state[2, :], label='Trajectory', color=FIG.BLUE)
+    ax1.scatter([0], [0], [CYLINDER_CENTER[2]], color=FIG.VERMILLION, s=49, label='Cylinder Center')
     theta = np.linspace(0, 2*np.pi, 50)
     z_cyl = np.linspace(CYLINDER_CENTER[2] - 0.1, CYLINDER_CENTER[2] + 0.1, 10)
     theta, z_cyl = np.meshgrid(theta, z_cyl)
     x_cyl = CYLINDER_RADIUS * np.cos(theta)
     y_cyl = CYLINDER_RADIUS * np.sin(theta)
-    ax1.plot_wireframe(x_cyl, y_cyl, z_cyl, color='r', alpha=0.3, label='Cylinder')
-    ax1.set_xlabel('X (m)')
-    ax1.set_ylabel('Y (m)')
-    ax1.set_zlabel('Z (m)')
+    ax1.plot_wireframe(x_cyl, y_cyl, z_cyl, color=FIG.VERMILLION, alpha=0.3, label='Cylinder')
+    ax1.set_xlabel('X [m]')
+    ax1.set_ylabel('Y [m]')
+    ax1.set_zlabel('Z [m]')
     ax1.set_title('3D Trajectory')
     ax1.legend()
     ax1.grid(True)
 
     # Position vs. Time
     ax2 = fig.add_subplot(232)
-    ax2.plot(t, state[0, :], label='X', color='r')
-    ax2.plot(t, state[1, :], label='Y', color='g')
-    ax2.plot(t, state[2, :], label='Z', color='b')
-    ax2.set_xlabel('Time (s)')
-    ax2.set_ylabel('Position (m)')
+    ax2.plot(t, state[0, :], label='X', color=FIG.VERMILLION)
+    ax2.plot(t, state[1, :], label='Y', color=FIG.GREEN)
+    ax2.plot(t, state[2, :], label='Z', color=FIG.BLUE)
+    ax2.set_xlabel('Time [s]')
+    ax2.set_ylabel('Position [m]')
     ax2.set_title('Position vs. Time')
     ax2.legend()
     ax2.grid(True)
 
     # Velocity vs. Time
     ax3 = fig.add_subplot(233)
-    ax3.plot(t, state[3, :], label='Vx', color='r')
-    ax3.plot(t, state[4, :], label='Vy', color='g')
-    ax3.plot(t, state[5, :], label='Vz', color='b')
-    ax3.set_xlabel('Time (s)')
-    ax3.set_ylabel('Velocity (m/s)')
+    ax3.plot(t, state[3, :], label='Vx', color=FIG.VERMILLION)
+    ax3.plot(t, state[4, :], label='Vy', color=FIG.GREEN)
+    ax3.plot(t, state[5, :], label='Vz', color=FIG.BLUE)
+    ax3.set_xlabel('Time [s]')
+    ax3.set_ylabel('Velocity [m/s]')
     ax3.set_title('Velocity vs. Time')
     ax3.legend()
     ax3.grid(True)
@@ -465,7 +468,7 @@ if __name__ == "__main__":
     labels = ['∂x/∂x0', '∂y/∂y0', '∂z/∂z0', '∂vx/∂vx0', '∂vy/∂vy0', '∂vz/∂vz0']
     for i in range(6):
         ax4.plot(t, stm[i, i, :], label=labels[i])
-    ax4.set_xlabel('Time (s)')
+    ax4.set_xlabel('Time [s]')
     ax4.set_ylabel('STM Diagonal Elements')
     ax4.set_title('STM Diagonal Elements vs. Time')
     ax4.legend()
@@ -486,13 +489,13 @@ if __name__ == "__main__":
         np.sqrt(np.maximum(P[4, 4, :], 0)),
         np.sqrt(np.maximum(P[5, 5, :], 0)),
     ])
-    ax5.plot(t, pos_std[0, :], label='σ_x', color='r')
-    ax5.plot(t, pos_std[1, :], label='σ_y', color='g')
-    ax5.plot(t, pos_std[2, :], label='σ_z', color='b')
-    ax5.plot(t, vel_std[0, :], label='σ_vx', linestyle='--', color='r')
-    ax5.plot(t, vel_std[1, :], label='σ_vy', linestyle='--', color='g')
-    ax5.plot(t, vel_std[2, :], label='σ_vz', linestyle='--', color='b')
-    ax5.set_xlabel('Time (s)')
+    ax5.plot(t, pos_std[0, :], label='σ_x', color=FIG.VERMILLION)
+    ax5.plot(t, pos_std[1, :], label='σ_y', color=FIG.GREEN)
+    ax5.plot(t, pos_std[2, :], label='σ_z', color=FIG.BLUE)
+    ax5.plot(t, vel_std[0, :], label='σ_vx', linestyle='--', color=FIG.VERMILLION)
+    ax5.plot(t, vel_std[1, :], label='σ_vy', linestyle='--', color=FIG.GREEN)
+    ax5.plot(t, vel_std[2, :], label='σ_vz', linestyle='--', color=FIG.BLUE)
+    ax5.set_xlabel('Time [s]')
     ax5.set_ylabel('Standard Deviation (m, m/s)')
     ax5.set_title('Position and Velocity Uncertainty')
     ax5.legend()
@@ -506,7 +509,7 @@ if __name__ == "__main__":
         ax6.plot(t, coeff_std, label=f'σ_coeff_{idx-6}')
     variance_sum = np.sum(np.diagonal(P[6:, 6:, :], axis1=1, axis2=2), axis=0)
     ax6.plot(t, variance_sum, label='Sum of Coefficient Variances', color='k', linestyle='--')
-    ax6.set_xlabel('Time (s)')
+    ax6.set_xlabel('Time [s]')
     ax6.set_ylabel('Std. Dev. or Variance Sum')
     ax6.set_title('Coefficient Uncertainty')
     ax6.legend()

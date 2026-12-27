@@ -89,6 +89,9 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 PROJECT_DIR = Path(__file__).resolve().parent
 DATA_DIR = PROJECT_DIR / "data" / "ryugu_sci"
@@ -1326,19 +1329,19 @@ def forward(data_dir: Path) -> None:
 
 
 # ═══════════════════════════════════════════════════════════════════════════
-# figures: the conventions of cylinder_mass_estimation_GLOBAL / _pt2
-# (shared rcParams and FONT_SCALE, titled small multiples, corner boxes, dotted
-#  grids, one legend under the figure, OneDrive-safe G._savefig, vector PDF)
+# figures: the shared figstyle (MCMC journal look: printed size, 7-8 pt text,
+#  titled small multiples, corner boxes, one legend under the figure,
+#  OneDrive-safe G._savefig, vector PDF)
 # ═══════════════════════════════════════════════════════════════════════════
-BOULDER_STYLE = {"B1": ("#0072B2", "o"), "B2": ("#D55E00", "s"), "B3": ("#009E73", "^"), "B4": ("#CC79A7", "D")}
-DET_COLOR = "#F0E442"  # detected centroid on grey images
-LIMB_COLOR = "#D55E00"
-STRUCT_COLOR = "#882255"  # structural elements (cylinder), as in GLOBAL
-CH_VIOLET = "#5D3A9B"  # CH, as in GLOBAL
+BOULDER_STYLE = {"B1": (FIG.BLUE, "o"), "B2": (FIG.VERMILLION, "s"), "B3": (FIG.GREEN, "^"), "B4": (FIG.PURPLE, "D")}
+DET_COLOR = FIG.YELLOW  # detected centroid on grey images
+LIMB_COLOR = FIG.VERMILLION
+STRUCT_COLOR = FIG.WINE  # structural elements (cylinder), as in GLOBAL
+CH_VIOLET = FIG.VIOLET  # CH, as in GLOBAL
 
 
 def _style():
-    """Agg backend + the shared rcParams of cylinder_mass_estimation_GLOBAL; returns (plt, G, FONT_SCALE)."""
+    """Agg backend + the shared figstyle (via cylinder_mass_estimation_GLOBAL); returns (plt, G, FONT_SCALE)."""
     import matplotlib
 
     matplotlib.use("Agg")
@@ -1355,7 +1358,7 @@ def _save(G, plt, fig, path):
 
 
 def _grid(ax):
-    ax.grid(True, which="both", ls=":", alpha=0.45)
+    ax.grid(True, which="both")
     ax.set_axisbelow(True)
 
 
@@ -1363,8 +1366,8 @@ def _box(ax, txt, fs, where="ul"):
     """Numbers in a white corner box (pt2 style)."""
     x, ha = (0.03, "left") if where[1] == "l" else (0.97, "right")
     y, va = (0.96, "top") if where[0] == "u" else (0.04, "bottom")
-    ax.text(x, y, txt, transform=ax.transAxes, ha=ha, va=va, fontsize=7.0 * fs, linespacing=1.32,
-            bbox=dict(fc="white", ec="0.8", lw=0.5, alpha=0.92, pad=2.5), zorder=10)
+    ax.text(x, y, txt, transform=ax.transAxes, ha=ha, va=va, fontsize=FIG.FS_NOTE, linespacing=1.32,
+            bbox=FIG.BOX, zorder=10)
 
 
 def _legend_below(fig, handles, labels, fs, ncol=None, bottom=0.11, tight=True):
@@ -1372,14 +1375,13 @@ def _legend_below(fig, handles, labels, fs, ncol=None, bottom=0.11, tight=True):
         fig.tight_layout(rect=[0, bottom, 1, 1])
     else:  # hand-built gridspec: tight_layout would ignore it
         fig.subplots_adjust(left=0.08, right=0.985, top=0.95, bottom=bottom)
-    fig.legend(handles, labels, loc="lower center", ncol=ncol or len(labels), frameon=False, fontsize=9 * fs,
-               bbox_to_anchor=(0.5, 0.005))
+    fig.legend(handles, labels, loc="lower center", ncol=ncol or len(labels), frameon=False, bbox_to_anchor=(0.5, 0.005))
 
 
 def _bare(ax):
     ax.set_xticks([])
     ax.set_yticks([])
-    ax.tick_params(which="both", length=0)
+    ax.tick_params(which="both")
 
 
 def _handle(plt, **kw):
@@ -1394,18 +1396,18 @@ def fig_pose(tiles, path, ncol=6):
 
     plt, G, fs = _style()
     nrow = math.ceil(len(tiles) / ncol)
-    fig, axs = plt.subplots(nrow, ncol, figsize=(11.4, 2.15 * nrow))
+    fig, axs = plt.subplots(nrow, ncol, figsize=FIG.size(11.4, 2.15 * nrow))
     for ax, (iid, cam, img, m) in zip(axs.flat, tiles):
         small = np.asarray(Image.fromarray(np.clip(img, 0, 255).astype(np.uint8)).resize((500, 500), Image.BILINEAR), float)
         ms = np.asarray(Image.fromarray(m.astype(np.uint8) * 255).resize((500, 500), Image.NEAREST)) > 127
         ax.imshow(small, cmap="gray", vmin=np.percentile(small, 1), vmax=small.max(), interpolation="nearest")
         if ms.any():
-            ax.contour(ms, levels=[0.5], colors=LIMB_COLOR, linewidths=0.9)
-        ax.set_title(f"{cam.t:.0f} s", fontsize=9 * fs, pad=3)
+            ax.contour(ms, levels=[0.5], colors=LIMB_COLOR, linewidths=0.65)
+        ax.set_title(f"{cam.t:.0f} s", pad=3)
         _bare(ax)
     for ax in axs.flat[len(tiles):]:
         ax.axis("off")
-    _legend_below(fig, [_handle(plt, color=LIMB_COLOR, lw=1.5)], ["Projected Shape-Model Limb (K24 Camera States)"], fs,
+    _legend_below(fig, [_handle(plt, color=LIMB_COLOR, lw=1.05)], ["Projected Shape-Model Limb (K24 Camera States)"], fs,
                   bottom=0.04)
     _save(G, plt, fig, path)
 
@@ -1415,7 +1417,7 @@ def fig_cutouts(data_dir, report, path, half=24):
     plt, G, fs = _style()
     names = sorted({r[0] for r in report if r[5]})  # boulders that enter the fit
     ncol = max(sum(r[0] == n for r in report) for n in names)
-    fig, axs = plt.subplots(len(names), ncol, figsize=(12.0, 1.2 * len(names) + 0.8), squeeze=False)
+    fig, axs = plt.subplots(len(names), ncol, figsize=FIG.size(12.0, 1.2 * len(names) + 0.8), squeeze=False)
     imgs = {}
     for i, n in enumerate(names):
         rows = [r for r in report if r[0] == n]
@@ -1433,13 +1435,13 @@ def fig_cutouts(data_dir, report, path, half=24):
             ax.set_facecolor("k")
             ax.imshow(sub, cmap="gray", vmin=lo, vmax=max(hi, lo + 1), interpolation="nearest",
                       extent=(cx - half - 0.5, cx + half + 0.5, cy + half + 0.5, cy - half - 0.5))
-            ax.add_patch(plt.Circle(uv, 5.0, fill=False, ec=col, lw=1.3))
+            ax.add_patch(plt.Circle(uv, 5.0, fill=False, ec=col, lw=0.9))
             if got:
-                ax.plot(*meas, "x", color=DET_COLOR, ms=7, mew=1.4)
-            ax.set_title(f"{t:.0f} s", fontsize=8 * fs, pad=2)
-        axs[i, 0].set_ylabel(n, fontsize=10 * fs, color=col, rotation=0, ha="right", va="center", labelpad=8)
-    hs = [_handle(plt, ls="", marker="o", mfc="none", mec="0.3", ms=10, mew=1.3),
-          _handle(plt, ls="", marker="x", color=DET_COLOR, mec="0.2", ms=8, mew=1.6)]
+                ax.plot(*meas, "x", color=DET_COLOR, ms=4.9, mew=1)
+            ax.set_title(f"{t:.0f} s", fontsize=FIG.FS_TEXT, pad=2)
+        axs[i, 0].set_ylabel(n, color=col, rotation=0, ha="right", va="center", labelpad=8)
+    hs = [_handle(plt, ls="", marker="o", mfc="none", mec="0.3", ms=7, mew=0.9),
+          _handle(plt, ls="", marker="x", color=DET_COLOR, mec="0.2", ms=5.6, mew=1.1)]
     _legend_below(fig, hs, ["Fitted Track (Final Prediction)", "Associated Centroid"], fs, bottom=0.12)
     _save(G, plt, fig, path)
 
@@ -1464,42 +1466,42 @@ def fig_trajectories(site, f, path):
     arcs = _arcs(site, f)
     g, H = site.R.height_map(site.body, site.enu, half=CH_R + 20.0, step=5.0, top=CH_H)
     H = np.where(np.isfinite(H), H, np.nan)
-    fig, (a, b) = plt.subplots(1, 2, figsize=(12.6, 5.6), gridspec_kw=dict(width_ratios=[1.0, 1.1]))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.18), gridspec_kw=dict(width_ratios=[1.0, 1.1]))
     lv = np.arange(50 * math.floor(np.nanmin(H) / 50), 50 * math.ceil(np.nanmax(H) / 50) + 1, 50.0)  # round 50-m levels
     cf = a.contourf(g, g, H.T, levels=lv, cmap="Greys_r")
     cb = fig.colorbar(cf, ax=a, fraction=0.046, pad=0.03)
-    cb.set_label(r"Terrain Height $z$ [m]", fontsize=10 * fs)
+    cb.set_label(r"Terrain Height $z$ [m]")
     th = np.linspace(0, 2 * np.pi, 361)
-    a.plot(CH_R * np.cos(th), CH_R * np.sin(th), "--", color=STRUCT_COLOR, lw=1.4)
-    b.add_patch(plt.Rectangle((0, 0), CH_R, CH_H, fill=False, ls="--", ec=STRUCT_COLOR, lw=1.4))
+    a.plot(CH_R * np.cos(th), CH_R * np.sin(th), "--", color=STRUCT_COLOR, lw=1)
+    b.add_patch(plt.Rectangle((0, 0), CH_R, CH_H, fill=False, ls="--", ec=STRUCT_COLOR, lw=1))
     for n, (tt, q, to, qo) in arcs.items():
         col, mk = BOULDER_STYLE[n]
-        a.plot(q[:, 0], q[:, 1], color=col, lw=2.0)
-        a.plot(qo[:, 0], qo[:, 1], mk, color=col, ms=6.5, mec="k", mew=0.5)
+        a.plot(q[:, 0], q[:, 1], color=col, lw=1.4)
+        a.plot(qo[:, 0], qo[:, 1], mk, color=col, ms=4.5, mec="k", mew=0.35)
         az = math.atan2(q[-1, 1], q[-1, 0])  # terrain under the arc's azimuth
         rr = np.linspace(0, CH_R, 150)
         ix = np.clip(np.round((rr * math.cos(az) + g[-1]) / (g[1] - g[0])).astype(int), 0, len(g) - 1)
         iy = np.clip(np.round((rr * math.sin(az) + g[-1]) / (g[1] - g[0])).astype(int), 0, len(g) - 1)
-        b.plot(rr, H[ix, iy], ":", color=col, lw=1.4)
-        b.plot(np.hypot(q[:, 0], q[:, 1]), q[:, 2], color=col, lw=2.0)
-        b.plot(np.hypot(qo[:, 0], qo[:, 1]), qo[:, 2], mk, color=col, ms=6.5, mec="k", mew=0.5)
+        b.plot(rr, H[ix, iy], ":", color=col, lw=1)
+        b.plot(np.hypot(q[:, 0], q[:, 1]), q[:, 2], color=col, lw=1.4)
+        b.plot(np.hypot(qo[:, 0], qo[:, 1]), qo[:, 2], mk, color=col, ms=4.5, mec="k", mew=0.35)
     for ax in (a, b):
-        ax.plot(0, 0, "*", color="k", ms=13, mec="w", mew=0.6, zorder=6)
+        ax.plot(0, 0, "*", color="k", ms=9.1, mec="w", mew=0.4, zorder=6)
         _grid(ax)
     a.set_xlim(-CH_R - 20, CH_R + 20)
     a.set_ylim(-CH_R - 20, CH_R + 20)
     a.set_aspect("equal")
-    a.set_xlabel(r"East $E$ [m]", fontsize=10 * fs)
-    a.set_ylabel(r"North $N$ [m]", fontsize=10 * fs)
-    a.set_title("Top View, Local ENU at the SCI Site", fontsize=10.5 * fs)
+    a.set_xlabel(r"East $E$ [m]")
+    a.set_ylabel(r"North $N$ [m]")
+    a.set_title("Top View, Local ENU at the SCI Site")
     b.set_xlim(0, CH_R + 20)
     b.set_ylim(min(-60.0, np.nanmin(H) * 0.3), CH_H + 25)
-    b.set_xlabel(r"Horizontal Distance $\rho$ [m]", fontsize=10 * fs)
-    b.set_ylabel(r"Height $z$ [m]", fontsize=10 * fs)
-    b.set_title("Side View (Range vs. Height)", fontsize=10.5 * fs)
-    hs = [_handle(plt, color=BOULDER_STYLE[n][0], marker=BOULDER_STYLE[n][1], mec="k", mew=0.5, lw=2.0, ms=6.5) for n in arcs]
-    hs += [_handle(plt, color=STRUCT_COLOR, ls="--", lw=1.4), _handle(plt, color="0.3", ls=":", lw=1.4),
-           _handle(plt, ls="", marker="*", color="k", ms=12)]
+    b.set_xlabel(r"Horizontal Distance $\rho$ [m]")
+    b.set_ylabel(r"Height $z$ [m]")
+    b.set_title("Side View (Range vs. Height)")
+    hs = [_handle(plt, color=BOULDER_STYLE[n][0], marker=BOULDER_STYLE[n][1], mec="k", mew=0.35, lw=1.4, ms=4.5) for n in arcs]
+    hs += [_handle(plt, color=STRUCT_COLOR, ls="--", lw=1), _handle(plt, color="0.3", ls=":", lw=1),
+           _handle(plt, ls="", marker="*", color="k", ms=8.4)]
     _legend_below(fig, hs, [f"{n} (Fitted Arc, Observed Epochs)" for n in arcs] + ["CH Cylinder", "Terrain Under Each Arc",
                                                                                   "Impact Point"], fs, ncol=3, bottom=0.15)
     _save(G, plt, fig, path)
@@ -1513,7 +1515,7 @@ def fig_residuals(f, path):
     """
     plt, G, fs = _style()
     names = list(f.names)
-    fig = plt.figure(figsize=(12.6, 3.1 * len(names) + 1.2))
+    fig = plt.figure(figsize=FIG.size(12.6, 3.1 * len(names) + 1.2))
     gs = fig.add_gridspec(len(names), 3, width_ratios=[4.0, 1.25, 1.25], wspace=0.07, hspace=0.16)
     mk_c = {0: "o", 1: "^"}  # sample u, line v
     for r, n in enumerate(names):
@@ -1532,43 +1534,43 @@ def fig_residuals(f, path):
             t, px, sig = data[kind]
             for c in (0, 1):
                 if kind == "pre":
-                    ax.plot(t + dx, px[:, c], mk_c[c], ms=7, mfc="w", mec="0.45", mew=1.2, zorder=3)
+                    ax.plot(t + dx, px[:, c], mk_c[c], ms=4.9, mfc="w", mec="0.45", mew=0.85, zorder=3)
                 else:
-                    ax.errorbar(t + dx, px[:, c], yerr=sig, fmt=mk_c[c], color=col, ms=7, mec="k", mew=0.5,
-                                elinewidth=1.0, capsize=2.5, zorder=4)
-        ax.axhline(0, color="0.4", lw=0.9)
+                    ax.errorbar(t + dx, px[:, c], yerr=sig, fmt=mk_c[c], color=col, ms=4.9, mec="k", mew=0.35,
+                                elinewidth=0.7, capsize=1.75, zorder=4)
+        ax.axhline(0, color="0.4", lw=0.65)
         ax.set_ylim(-lim, lim)
-        ax.set_ylabel(f"{n} Residual [px]", fontsize=10 * fs, color=col)
+        ax.set_ylabel(f"{n} Residual [px]", color=col)
         _grid(ax)
         bins = np.linspace(-lim, lim, 13)
         yy = np.linspace(-lim, lim, 300)
         lines = []
         for hx, kind, fc, name in ((hp, "pre", "0.75", "prefit"), (hq, "post", col, "postfit")):
             v = data[kind][1].ravel()
-            hx.hist(v, bins=bins, orientation="horizontal", color=fc, alpha=0.8, edgecolor="k", lw=0.4)
+            hx.hist(v, bins=bins, orientation="horizontal", color=fc, alpha=0.8, edgecolor="k", lw=0.3)
             mu, sd = v.mean(), v.std(ddof=1)
             hx.plot(len(v) * (bins[1] - bins[0]) * np.exp(-0.5 * ((yy - mu) / sd) ** 2) / (sd * math.sqrt(2 * math.pi)),
-                    yy, color="k", lw=1.2)
+                    yy, color="k", lw=0.85)
             hx.tick_params(labelleft=False)
             hx.xaxis.set_major_locator(plt.MaxNLocator(nbins=3, integer=True))
             _grid(hx)
             lines.append(f"{name}: RMS {math.sqrt(np.mean(v**2)):.2f} px, $\\mu$ ${mu:+.2f}$ px")
         _box(ax, "\n".join(lines), fs, "ll")
         if r == 0:
-            ax.set_title("Residuals vs. Time (Open: Prefit, Filled: Postfit)", fontsize=10.5 * fs)
-            hp.set_title("Prefit", fontsize=10.5 * fs)
-            hq.set_title("Postfit", fontsize=10.5 * fs)
+            ax.set_title("Residuals vs. Time (Open: Prefit, Filled: Postfit)")
+            hp.set_title("Prefit")
+            hq.set_title("Postfit")
         if r < len(names) - 1:
             for a_ in (ax, hp, hq):
                 a_.tick_params(labelbottom=False)
         else:
-            ax.set_xlabel("Time After Impact [min]", fontsize=10 * fs)
-            hp.set_xlabel("Count", fontsize=10 * fs)
-            hq.set_xlabel("Count", fontsize=10 * fs)
-    hs = [_handle(plt, ls="", marker="o", mfc="w", mec="0.45", mew=1.2, ms=7),
-          _handle(plt, ls="", marker="o", color="0.35", mec="k", mew=0.5, ms=7),
-          _handle(plt, ls="", marker="o", color="0.6", ms=7), _handle(plt, ls="", marker="^", color="0.6", ms=7),
-          _handle(plt, color="k", lw=1.2)]
+            ax.set_xlabel("Time After Impact [min]")
+            hp.set_xlabel("Count")
+            hq.set_xlabel("Count")
+    hs = [_handle(plt, ls="", marker="o", mfc="w", mec="0.45", mew=0.85, ms=4.9),
+          _handle(plt, ls="", marker="o", color="0.35", mec="k", mew=0.35, ms=4.9),
+          _handle(plt, ls="", marker="o", color="0.6", ms=4.9), _handle(plt, ls="", marker="^", color="0.6", ms=4.9),
+          _handle(plt, color="k", lw=0.85)]
     _legend_below(fig, hs, ["Prefit", r"Postfit ($\pm 1\sigma$)", "Sample $u$", "Line $v$", "Normal Fit"], fs,
                   bottom=0.115, tight=False)
     _save(G, plt, fig, path)
@@ -1605,21 +1607,21 @@ def fig_ch_validation(site, f, path):
     err = np.full(len(P), np.nan)
     gp = site.body.acc(P[~out])
     err[~out] = np.linalg.norm(site.gravity(P[~out]) - gp, axis=1) / np.linalg.norm(gp, axis=1)
-    fig, (a, b) = plt.subplots(1, 2, figsize=(12.6, 5.2), gridspec_kw=dict(width_ratios=[1.3, 1.0]))
-    im = a.pcolormesh(s, zz, err.reshape(S2.shape), norm=LogNorm(1e-5, 1e-1), cmap="Purples", shading="nearest",
+    fig, (a, b) = plt.subplots(1, 2, figsize=(FIG.TXT_W, 2.95), gridspec_kw=dict(width_ratios=[1.3, 1.0]))
+    im = a.pcolormesh(s, zz, err.reshape(S2.shape), norm=LogNorm(1e-5, 1e-1), cmap="viridis", shading="nearest",
                        edgecolors="face", linewidth=0, rasterized=True)  # no cell seams in the PDF
     cb = fig.colorbar(im, ax=a, fraction=0.035, pad=0.02)
-    cb.set_label(r"$|\mathbf{a}_{\rm CH}-\mathbf{a}_{\rm poly}|\,/\,|\mathbf{a}_{\rm poly}|$  [-]", fontsize=10 * fs)
+    cb.set_label(r"$|\mathbf{a}_{\rm CH}-\mathbf{a}_{\rm poly}|\,/\,|\mathbf{a}_{\rm poly}|$  [-]")
     a.contourf(s, zz, out.reshape(S2.shape).astype(float), levels=[0.5, 1.5], colors=["0.55"])
-    a.plot([-CH_R, -CH_R, CH_R, CH_R], [zz[0], CH_H, CH_H, zz[0]], "--", color=STRUCT_COLOR, lw=1.4)
+    a.plot([-CH_R, -CH_R, CH_R, CH_R], [zz[0], CH_H, CH_H, zz[0]], "--", color=STRUCT_COLOR, lw=1)
     for n, (tt, qq, to, qo) in arcs.items():  # every arc, projected on this plane
-        a.plot(qq @ u, qq[:, 2], color=BOULDER_STYLE[n][0], lw=2.0)
+        a.plot(qq @ u, qq[:, 2], color=BOULDER_STYLE[n][0], lw=1.4)
     a.set_aspect("equal")
     a.set_xlim(s[0], s[-1])
     a.set_ylim(zz[0], zz[-1])
-    a.set_xlabel(f"Distance Along the {nref} Azimuth [m]", fontsize=10 * fs)
-    a.set_ylabel(r"Height $z$ [m]", fontsize=10 * fs)
-    a.set_title("Field Error, Vertical Plane", fontsize=10.5 * fs)
+    a.set_xlabel(f"Distance Along the {nref} Azimuth [m]")
+    a.set_ylabel(r"Height $z$ [m]")
+    a.set_title("Field Error, Vertical Plane")
     _, _, loc = f.unpack(f.xi)
     dmax = 0.0
     for n in f.names:
@@ -1630,17 +1632,17 @@ def fig_ch_validation(site, f, path):
         pp = _poly_track(site, loc[n], t)
         d = [np.hypot(*(f.cams[m[0]].project(pc[k])[0] - f.cams[m[0]].project(pp[k])[0])) for k, m in enumerate(mm)]
         dmax = max(dmax, max(d))
-        b.plot(t / 60.0, d, mk + "-", color=col, ms=6.5, mec="k", mew=0.5, lw=1.4)
-    b.axhline(1.0, color="0.35", lw=1.0, ls="--")
+        b.plot(t / 60.0, d, mk + "-", color=col, ms=4.5, mec="k", mew=0.35, lw=1)
+    b.axhline(1.0, color="0.35", lw=0.7, ls="--")
     b.set_yscale("log")
     b.set_ylim(1e-3, 3)
-    b.set_xlabel("Time After Impact [min]", fontsize=10 * fs)
-    b.set_ylabel("Track Difference at the Frames [px]", fontsize=10 * fs)
-    b.set_title("CH vs. Polyhedron, Image Plane", fontsize=10.5 * fs)
+    b.set_xlabel("Time After Impact [min]")
+    b.set_ylabel("Track Difference at the Frames [px]")
+    b.set_title("CH vs. Polyhedron, Image Plane")
     _box(b, f"max {dmax:.2f} px", fs, "lr")
     _grid(b)
-    hs = [_handle(plt, color=BOULDER_STYLE[n][0], marker=BOULDER_STYLE[n][1], mec="k", mew=0.5, lw=1.6, ms=6.5) for n in f.names]
-    hs += [_handle(plt, color=STRUCT_COLOR, ls="--", lw=1.4), _handle(plt, color="0.35", ls="--", lw=1.0)]
+    hs = [_handle(plt, color=BOULDER_STYLE[n][0], marker=BOULDER_STYLE[n][1], mec="k", mew=0.35, lw=1.1, ms=4.5) for n in f.names]
+    hs += [_handle(plt, color=STRUCT_COLOR, ls="--", lw=1), _handle(plt, color="0.35", ls="--", lw=0.7)]
     _legend_below(fig, hs, list(f.names) + ["CH Cylinder", r"$1\sigma$ Centroid Noise"], fs, bottom=0.12)
     _save(G, plt, fig, path)
 
@@ -1651,38 +1653,38 @@ def fig_gm_ch(site, out, path):
     best = out[list(out)[-1]]
     Sz = best.cov_xi[:best.nz, :best.nz]
     m, sd, fl = site.gm(best.xi[:best.nz], Sz)
-    fig, (a, b) = plt.subplots(1, 2, figsize=(12.0, 4.9))
+    fig, (a, b) = plt.subplots(1, 2, figsize=(FIG.TXT_W, 2.92))
     x = np.linspace(GM0 - 3.5 * GM_SIGMA, GM0 + 3.5 * GM_SIGMA, 400)
     pdf = lambda m, s: np.exp(-0.5 * ((x - m) / s) ** 2) / (s * math.sqrt(2 * math.pi))  # noqa: E731
-    a.plot(x, pdf(GM0, GM_SIGMA), color="0.5", ls="--", lw=1.6, label="Prior (Watanabe et al. 2019)")
-    a.plot(x, pdf(m, sd), color=CH_VIOLET, lw=2.0, label="Implied by the CH Posterior")
+    a.plot(x, pdf(GM0, GM_SIGMA), color="0.5", ls="--", lw=1.1, label="Prior (Watanabe et al. 2019)")
+    a.plot(x, pdf(m, sd), color=CH_VIOLET, lw=1.4, label="Implied by the CH Posterior")
     a.axvspan(m - fl, m + fl, color=CH_VIOLET, alpha=0.12, lw=0)
     a.set_ylim(0, None)
-    a.set_xlabel(r"$GM$ [m$^3$ s$^{-2}$]", fontsize=10 * fs)
-    a.set_ylabel("Probability Density [-]", fontsize=10 * fs)
-    a.set_title("Gravitational Parameter (Derived, Not a State)", fontsize=10.5 * fs)
-    a.legend(loc="upper right", fontsize=8 * fs)
+    a.set_xlabel(r"$GM$ [m$^3$ s$^{-2}$]")
+    a.set_ylabel("Probability Density [-]")
+    a.set_title("Gravitational Parameter (Derived, Not a State)")
+    a.legend(loc="upper right")
     _box(a, rf"prior: ${GM0:.2f}\pm{GM_SIGMA:.2f}$" + "\n" + rf"CH: ${m:.2f}\pm{sd:.2f}$" + "\n"
          + rf"shaded: $\pm{fl:.2f}$ floor" + "\n(c exact; bulk vs. anomalies)", fs, "ul")
     _grid(a)
     ev = np.sqrt(np.clip(np.linalg.eigvalsh(0.5 * (Sz + Sz.T)), 0, None))
     ns = len(ev)  # every principal direction
     xb = np.arange(1, ns + 1)
-    b.bar(xb[:best.n_est], ev[:best.n_est], color=CH_VIOLET, alpha=0.8, edgecolor="k", lw=0.4,
+    b.bar(xb[:best.n_est], ev[:best.n_est], color=CH_VIOLET, alpha=0.8, edgecolor="k", lw=0.3,
           label=f"Case {list(out)[-1][0]}: {best.n_est} Estimated")
     b.bar(xb[best.n_est:], ev[best.n_est:ns], color="0.82", edgecolor="none",
           label=f"Case {list(out)[-1][0]}: {best.nz - best.n_est} Consider (Prior Kept)")
     if len(out) > 2:  # all directions estimated, for reference
         fB = out[list(out)[-2]]
         eB = np.sqrt(np.clip(np.linalg.eigvalsh(fB.cov_xi[:fB.nz, :fB.nz]), 0, None))
-        b.step(np.arange(1, len(eB) + 1), eB, where="mid", color="k", lw=1.0, label=f"Case {list(out)[-2][0]}: All Estimated")
-        b.legend(loc="center right", fontsize=8 * fs)
-    b.axhline(1 / math.sqrt(2), color="0.35", lw=1.0, ls="--")
+        b.step(np.arange(1, len(eB) + 1), eB, where="mid", color="k", lw=0.7, label=f"Case {list(out)[-2][0]}: All Estimated")
+        b.legend(loc="center right")
+    b.axhline(1 / math.sqrt(2), color="0.35", lw=0.7, ls="--")
     b.set_ylim(0, 1.12)
     b.set_xlim(0.3, ns + 0.7)
-    b.set_xlabel("Principal Posterior Direction (Sorted)", fontsize=10 * fs)
-    b.set_ylabel(r"$\sigma_{\rm post}\,/\,\sigma_{\rm prior}$  [-]", fontsize=10 * fs)
-    b.set_title("CH Coefficients: Information From the Boulders", fontsize=10.5 * fs)
+    b.set_xlabel("Principal Posterior Direction (Sorted)")
+    b.set_ylabel(r"$\sigma_{\rm post}\,/\,\sigma_{\rm prior}$  [-]")
+    b.set_title("CH Coefficients: Information From the Boulders")
     b.xaxis.set_major_locator(plt.MaxNLocator(integer=True))
     _box(b, f"DFS $= {best.nz - np.trace(Sz):.2f}$ of {best.nz}\n"
          + r"dashed: $1/\sqrt{2}$ (data = prior)", fs, "lr")
@@ -1702,31 +1704,30 @@ def fig_ch_coefficients(site, f, path):
     m_all = np.repeat(ch.m, 2)[ch.keep]
     n_all = np.repeat(np.tile(np.arange(1, nn + 1), CH_MODES[0]), 2)[ch.keep]
     trig = np.tile([0, 1], len(ch.m))[ch.keep]  # 0 = A (cos), 1 = B (sin)
-    fig, axs = plt.subplots(2, 1, figsize=(13.4, 7.2), sharey=True)
+    fig, axs = plt.subplots(2, 1, figsize=(FIG.TXT_W, 3.85), sharey=True)
     for ax, t, name in zip(axs, (0, 1), (r"$A_{mn}$ (cos $m\varphi$)", r"$B_{mn}$ (sin $m\varphi$)")):
         sel = np.flatnonzero(trig == t)
         sel = sel[np.lexsort((n_all[sel], m_all[sel]))]  # by degree m, then order n
         x = np.arange(len(sel))
         ax.bar(x, ratio[sel], width=0.85, color=CH_VIOLET, alpha=0.8, edgecolor="none")
-        ax.axhline(1 / math.sqrt(2), color="0.35", lw=1.0, ls="--")
+        ax.axhline(1 / math.sqrt(2), color="0.35", lw=0.7, ls="--")
         ms = m_all[sel]
         for k in np.flatnonzero(np.diff(ms)) + 0.5:  # degree separators
-            ax.axvline(k, color="0.55", lw=0.7)
+            ax.axvline(k, color="0.55", lw=0.5)
         for mm in np.unique(ms):
             xm = x[ms == mm].mean()
-            ax.text(xm, 1.035, f"$m={mm}$", ha="center", va="bottom", fontsize=7.5 * fs)
+            ax.text(xm, 1.035, f"$m={mm}$", ha="center", va="bottom", fontsize=FIG.FS_NOTE)
         ax.set_xlim(-0.7, len(sel) - 0.3)
         ax.set_ylim(0, 1.12)
         ax.set_xticks(x[n_all[sel] == 1])
         ax.set_xticklabels([])
-        ax.set_ylabel(r"$\sigma_{\rm post}\,/\,\sigma_{\rm prior}$  [-]", fontsize=10 * fs)
-        ax.grid(True, axis="y", ls=":", alpha=0.45)
+        ax.set_ylabel(r"$\sigma_{\rm post}\,/\,\sigma_{\rm prior}$  [-]")
+        ax.grid(True, axis="y")
         ax.set_axisbelow(True)
         r = ratio[sel]
         _box(ax, f"{name}: {len(sel)} coefficients\nmin {r.min():.3f}, {np.sum(r < 0.99)} below 0.99", fs, "ll")
-    axs[1].set_xlabel(rf"Coefficient, Grouped by Degree $m$ (Order $n = 1 \ldots {nn}$ Within Each Group)", fontsize=10 * fs)
-    fig.suptitle(f"CH Coefficients: Posterior / Prior $1\\sigma$ (Case B, DFS $= {f.nz - np.trace(Pz):.2f}$)",
-                 fontsize=10.5 * fs)
+    axs[1].set_xlabel(rf"Coefficient, Grouped by Degree $m$ (Order $n = 1 \ldots {nn}$ Within Each Group)")
+    fig.suptitle(f"CH Coefficients: Posterior / Prior $1\\sigma$ (Case B, DFS $= {f.nz - np.trace(Pz):.2f}$)")
     fig.tight_layout(rect=[0, 0, 1, 0.97])
     _save(G, plt, fig, path)
 
@@ -1743,7 +1744,7 @@ def fig_field(site, out, path):
     Sz = best.cov_xi[:best.nz, :best.nz]
     down = -site.enu.E[:, 2]
     arcs = _arcs(site, best)
-    fig, axs = plt.subplots(1, len(arcs), figsize=(12.6, 4.9), sharey=True, squeeze=False)
+    fig, axs = plt.subplots(1, len(arcs), figsize=(FIG.TXT_W, 2.78), sharey=True, squeeze=False)
     for ax, (n, (tt, q, to, qo)) in zip(axs[0], arcs.items()):
         col, mk = BOULDER_STYLE[n]
         k = np.argsort(q[:, 2])  # the arcs rise monotonically in the observed window
@@ -1756,19 +1757,19 @@ def fig_field(site, out, path):
         s0 = np.sqrt(np.sum(Gd**2, 1)) / g0
         ax.fill_between(h, -s0, s0, color="0.86", lw=0)
         ax.fill_between(h, d - sp, d + sp, color=col, alpha=0.35, lw=0)
-        ax.plot(h, d, color=col, lw=2.2)
-        ax.axhline(0, color="0.4", lw=0.9)
-        ax.plot(qo[:, 2], np.zeros(len(qo)), mk, color=col, ms=7, mec="k", mew=0.5, zorder=5, clip_on=False)
-        ax.set_title(n, fontsize=10.5 * fs, color=col)
-        ax.set_xlabel("Height Above the Site [m]", fontsize=10 * fs)
+        ax.plot(h, d, color=col, lw=1.55)
+        ax.axhline(0, color="0.4", lw=0.65)
+        ax.plot(qo[:, 2], np.zeros(len(qo)), mk, color=col, ms=4.9, mec="k", mew=0.35, zorder=5, clip_on=False)
+        ax.set_title(n, color=col)
+        ax.set_xlabel("Height Above the Site [m]")
         ax.set_xlim(0, h.max())
         j = np.argmin(np.abs(h - 100.0))
         _box(ax, f"at 100 m:\nprior $\\pm{s0[j]:.1f}$\\%\nfit ${d[j]:+.1f}\\pm{sp[j]:.1f}$\\%", fs, "ur")
         _grid(ax)
-    axs[0, 0].set_ylabel("Change in Downward Gravity\nvs. A-Priori Model [\\% of $|\\mathbf{g}|$]", fontsize=10 * fs)
-    fig.suptitle("Gravity Along the Boulder Arcs: Prior Uncertainty vs. What the Fit Leaves", fontsize=10.5 * fs)
-    hs = [_handle(plt, color="0.3", lw=2.2), _handle(plt, color="0.5", lw=7, alpha=0.5), _handle(plt, color="0.86", lw=7),
-          _handle(plt, ls="", marker="o", color="0.6", mec="k", ms=7)]
+    axs[0, 0].set_ylabel('Change in Downward Gravity\nvs. A-Priori Model [$\\%$ of $|\\mathbf{g}|$]')
+    fig.suptitle("Gravity Along the Boulder Arcs: Prior Uncertainty vs. What the Fit Leaves")
+    hs = [_handle(plt, color="0.3", lw=1.55), _handle(plt, color="0.5", lw=4.9, alpha=0.5), _handle(plt, color="0.86", lw=4.9),
+          _handle(plt, ls="", marker="o", color="0.6", mec="k", ms=4.9)]
     _legend_below(fig, hs, ["Fit (Posterior Mean)", r"Fit $1\sigma$", r"Prior $1\sigma$", "Observed Frames"], fs, bottom=0.14)
     _save(G, plt, fig, path)
 
@@ -1782,63 +1783,63 @@ def _ellipse(Cxy, k):
 def fig_forward(out, g, H, tobs, path):
     """(a) top view of the fitted + forward arcs, (b) height vs time, (c) landing sites with 1/3-sigma and Monte Carlo."""
     plt, G, fs = _style()
-    fig, (a, b, c) = plt.subplots(1, 3, figsize=(14.2, 5.6), gridspec_kw=dict(width_ratios=[1.15, 1.25, 1.0]))
+    fig, (a, b, c) = plt.subplots(1, 3, figsize=(FIG.TXT_W, 2.82), gridspec_kw=dict(width_ratios=[1.15, 1.25, 1.0]))
     lv = np.arange(-400.0, 50 * math.ceil(H.max() / 50) + 1, 50.0)  # the flank beyond -400 m: one shade
     cf = a.contourf(g, g, H.T, levels=lv, cmap="Greys_r", extend="min")
     cb = fig.colorbar(cf, ax=a, fraction=0.046, pad=0.03)
-    cb.set_label(r"Terrain Height $z$ [m]", fontsize=10 * fs)
+    cb.set_label(r"Terrain Height $z$ [m]")
     th = np.linspace(0, 2 * np.pi, 361)
-    a.plot(CH_R * np.cos(th), CH_R * np.sin(th), "--", color=STRUCT_COLOR, lw=1.4)
+    a.plot(CH_R * np.cos(th), CH_R * np.sin(th), "--", color=STRUCT_COLOR, lw=1)
     t_win = max(t.max() for t in tobs.values())
     lines, pts = [], []
     b.axvspan(0, t_win / 3600, color="0.9", lw=0)
-    b.axhline(-1.0, color=STRUCT_COLOR, ls="--", lw=1.2)
+    b.axhline(-1.0, color=STRUCT_COLOR, ls="--", lw=0.85)
     for n, r in out.items():
         col, mk = BOULDER_STYLE[n]
         t, q = r["t"], r["q"]
         obs, below = t <= tobs[n].max(), q[:, 2] < -1.0
         qo = np.column_stack([np.interp(tobs[n], t, q[:, j]) for j in range(3)])
         for ax, X, Y in ((a, q[:, 0], q[:, 1]), (b, t / 3600, q[:, 2])):
-            ax.plot(np.where(obs, X, np.nan), np.where(obs, Y, np.nan), color=col, lw=2.8)
-            ax.plot(np.where(~obs & ~below, X, np.nan), np.where(~obs & ~below, Y, np.nan), color=col, lw=1.4)
-            ax.plot(np.where(below, X, np.nan), np.where(below, Y, np.nan), color=col, lw=1.4, ls="--")
-        a.plot(qo[:, 0], qo[:, 1], mk, color=col, ms=6, mec="k", mew=0.5, zorder=5)
-        b.plot(tobs[n] / 3600, qo[:, 2], mk, color=col, ms=6, mec="k", mew=0.5, zorder=5)
+            ax.plot(np.where(obs, X, np.nan), np.where(obs, Y, np.nan), color=col, lw=1.95)
+            ax.plot(np.where(~obs & ~below, X, np.nan), np.where(~obs & ~below, Y, np.nan), color=col, lw=1)
+            ax.plot(np.where(below, X, np.nan), np.where(below, Y, np.nan), color=col, lw=1, ls="--")
+        a.plot(qo[:, 0], qo[:, 1], mk, color=col, ms=4.2, mec="k", mew=0.35, zorder=5)
+        b.plot(tobs[n] / 3600, qo[:, 2], mk, color=col, ms=4.2, mec="k", mew=0.35, zorder=5)
         if r["kind"] is None:
             continue
         qe = np.asarray(r["qe"])
         if r["kind"] == "land":
             for ax, X, Y in ((a, qe[0], qe[1]), (b, r["te"] / 3600, qe[2])):
-                ax.plot(X, Y, "X", color=col, ms=11, mec="k", mew=0.8, zorder=6)
+                ax.plot(X, Y, "X", color=col, ms=7.7, mec="k", mew=0.55, zorder=6)
             m = r["mc"]
             m = m[m[:, 4] > 0.5]
-            c.plot(m[:, 1], m[:, 2], ".", color=col, ms=3.5, alpha=0.5, zorder=2)
+            c.plot(m[:, 1], m[:, 2], ".", color=col, ms=2.4, alpha=0.5, zorder=2)
             e = _ellipse(np.asarray(r["Cq"])[:2, :2], 1)
-            c.plot(qe[0] + e[0], qe[1] + e[1], color=col, lw=1.8, zorder=4)
-            c.plot(*qe[:2], "X", color=col, ms=11, mec="k", mew=0.8, zorder=6)
+            c.plot(qe[0] + e[0], qe[1] + e[1], color=col, lw=1.25, zorder=4)
+            c.plot(*qe[:2], "X", color=col, ms=7.7, mec="k", mew=0.55, zorder=6)
             pts.append(m[:, 1:3])
             lines.append(f"{n}: {r['te'] / 3600:.2f} h, $\\sigma_t$ {r['st'] / 60:.0f} (MC {m[:, 0].std(ddof=1) / 60:.0f}) min")
         else:
             u = np.asarray(r["ve"])[:2] / np.linalg.norm(np.asarray(r["ve"])[:2])
-            a.plot(*qe[:2], "o", color=col, ms=9, mfc="w", mec=col, mew=2.0, zorder=6)
-            a.annotate("", qe[:2] + 70 * u, qe[:2], arrowprops=dict(arrowstyle="-|>", color=col, lw=1.6), zorder=6)
-            b.plot(r["te"] / 3600, qe[2], "o", color=col, ms=9, mfc="w", mec=col, mew=2.0, zorder=6)
+            a.plot(*qe[:2], "o", color=col, ms=6.3, mfc="w", mec=col, mew=1.4, zorder=6)
+            a.annotate("", qe[:2] + 70 * u, qe[:2], arrowprops=dict(arrowstyle="-|>", color=col, lw=1.1), zorder=6)
+            b.plot(r["te"] / 3600, qe[2], "o", color=col, ms=6.3, mfc="w", mec=col, mew=1.4, zorder=6)
             a.annotate(("escaping" if r["energy"] > 0 else "bound") + f", {r['te'] / 60:.0f} min", qe[:2],
-                       xytext=(10, 4), textcoords="offset points", ha="left", fontsize=7.5 * fs, color=col,
-                       bbox=dict(fc="white", ec="0.8", lw=0.5, alpha=0.9, pad=1.5))
+                       xytext=(10, 4), textcoords="offset points", ha="left", fontsize=FIG.FS_NOTE, color=col,
+                       bbox=FIG.BOX)
     for ax in (a, b):
-        ax.plot(0, 0, "*", color="k", ms=13, mec="w", mew=0.6, zorder=7)
+        ax.plot(0, 0, "*", color="k", ms=9.1, mec="w", mew=0.4, zorder=7)
         _grid(ax)
     a.set_xlim(-CH_R - 20, CH_R + 20)
     a.set_ylim(-CH_R - 20, CH_R + 20)
     a.set_aspect("equal")
-    a.set_xlabel(r"East $E$ [m]", fontsize=10 * fs)
-    a.set_ylabel(r"North $N$ [m]", fontsize=10 * fs)
-    a.set_title("Top View, Local ENU", fontsize=10.5 * fs)
+    a.set_xlabel(r"East $E$ [m]")
+    a.set_ylabel(r"North $N$ [m]")
+    a.set_title("Top View, Local ENU")
     b.set_xlim(0, None)
-    b.set_xlabel("Time After Impact [h]", fontsize=10 * fs)
-    b.set_ylabel(r"Height $z$ [m]", fontsize=10 * fs)
-    b.set_title("Height Above the Site Tangent Plane", fontsize=10.5 * fs)
+    b.set_xlabel("Time After Impact [h]")
+    b.set_ylabel(r"Height $z$ [m]")
+    b.set_title("Height Above the Site Tangent Plane")
     _box(b, f"shaded: observed window (0\u2013{t_win / 60:.0f} min)", fs, "ur")
     if pts:  # frame the bulk of the Monte Carlo landings
         allp = np.vstack(pts)
@@ -1848,16 +1849,16 @@ def fig_forward(out, g, H, tobs, path):
         c.set_ylim(mid[1] - half, mid[1] + half)
         _box(c, "\n".join(lines) + "\nellipse: linear $1\\sigma$", fs, "ll")
     c.set_aspect("equal")
-    c.set_xlabel(r"East $E$ [m]", fontsize=10 * fs)
-    c.set_ylabel(r"North $N$ [m]", fontsize=10 * fs)
-    c.set_title("Landing Sites (Posterior Draws)", fontsize=10.5 * fs)
+    c.set_xlabel(r"East $E$ [m]")
+    c.set_ylabel(r"North $N$ [m]")
+    c.set_title("Landing Sites (Posterior Draws)")
     _grid(c)
     names = list(out)
-    hs = [_handle(plt, color=BOULDER_STYLE[n][0], marker=BOULDER_STYLE[n][1], mec="k", mew=0.5, lw=2.0, ms=6.5) for n in names]
-    hs += [_handle(plt, color="0.3", lw=2.8), _handle(plt, color="0.3", lw=1.4), _handle(plt, color="0.3", lw=1.4, ls="--"),
-           _handle(plt, ls="", marker="X", color="0.5", mec="k", ms=10), _handle(plt, ls="", marker="o", mfc="w", mec="0.3", mew=2.0, ms=9),
-           _handle(plt, ls="", marker=".", color="0.4", ms=7), _handle(plt, color=STRUCT_COLOR, ls="--", lw=1.4),
-           _handle(plt, ls="", marker="*", color="k", ms=12)]
+    hs = [_handle(plt, color=BOULDER_STYLE[n][0], marker=BOULDER_STYLE[n][1], mec="k", mew=0.35, lw=1.4, ms=4.5) for n in names]
+    hs += [_handle(plt, color="0.3", lw=1.95), _handle(plt, color="0.3", lw=1), _handle(plt, color="0.3", lw=1, ls="--"),
+           _handle(plt, ls="", marker="X", color="0.5", mec="k", ms=7), _handle(plt, ls="", marker="o", mfc="w", mec="0.3", mew=1.4, ms=6.3),
+           _handle(plt, ls="", marker=".", color="0.4", ms=4.9), _handle(plt, color=STRUCT_COLOR, ls="--", lw=1),
+           _handle(plt, ls="", marker="*", color="k", ms=8.4)]
     labs = names + ["Fitted (Observed Window)", "Forward, CH Domain", "Forward, Below the CH Base Plane", "Landing",
                     "Exit From the CH Cylinder", "Monte Carlo Landing", "CH Cylinder / Base Plane", "Impact Point"]
     _legend_below(fig, hs, labs, fs, ncol=6, bottom=0.17)

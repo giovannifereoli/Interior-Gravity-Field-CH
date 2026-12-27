@@ -23,6 +23,9 @@ Dependencies:
 from __future__ import annotations
 import numpy as np
 import matplotlib.pyplot as plt
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 from dataclasses import dataclass
 from typing import Tuple, Optional
 from scipy.optimize import least_squares
@@ -609,27 +612,27 @@ def sh_degree_rms(coeffs: np.ndarray, L: int) -> np.ndarray:
 def plot_degree_spectrum(coeffs: np.ndarray, L: int, title: str):
     deg = np.arange(L + 1)
     rms = sh_degree_rms(coeffs, L)
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.3))
     ax.semilogy(deg, rms, marker="o")
     ax.set_xlabel("Degree $l$")
     ax.set_ylabel(r"RMS $\sqrt{\sum (C_{lm}^2 + S_{lm}^2)}$")
     ax.set_title(title)
-    ax.grid(True, which="both", linestyle="--", alpha=0.6)
+    ax.grid(True, which="both")
     return fig
 
 
 def plot_mu_comparison(mu_true: np.ndarray, mu_lsq: np.ndarray, mu_mcmc: np.ndarray):
-    fig, ax = plt.subplots(figsize=(8, 5))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.47))
     x = np.array([0, 1])
     w = 0.25
     ax.bar(x - w, mu_true, width=w, label="True")
     ax.bar(x, mu_lsq, width=w, label="LSQ")
-    ax.bar(x + w, mu_mcmc, width=w, label="MCMC median")
+    ax.bar(x + w, mu_mcmc, width=w, label="MCMC Median")
     ax.set_xticks(x)
     ax.set_xticklabels([r"$\Delta\mu_1$", r"$\Delta\mu_2$"])
-    ax.set_ylabel(r"$\Delta\mu$ (LU$^3$/TU$^2$)")
-    ax.set_title("Mascon anomaly recovery (global SH fit)")
-    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.set_ylabel(r"$\Delta\mu$ [LU$^3$/TU$^2$]")
+    ax.set_title("Mascon Anomaly Recovery (Global SH Fit)")
+    ax.grid(True)
     ax.legend()
     return fig
 
@@ -637,7 +640,7 @@ def plot_mu_comparison(mu_true: np.ndarray, mu_lsq: np.ndarray, mu_mcmc: np.ndar
 def plot_residual_norm_hist(acc_resid: np.ndarray, acc_model: np.ndarray):
     nr = np.linalg.norm(acc_resid, axis=1)
     nm = np.linalg.norm(acc_model - acc_resid, axis=1)
-    fig, ax = plt.subplots(figsize=(10, 6))
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.3))
     ax.hist(nr, bins=60, alpha=0.6, density=True, label=r"$\|\mathbf{a}_{res}\|$")
     ax.hist(
         nm,
@@ -646,24 +649,24 @@ def plot_residual_norm_hist(acc_resid: np.ndarray, acc_model: np.ndarray):
         density=True,
         label=r"$\|\mathbf{a}_{model}-\mathbf{a}_{res}\|$",
     )
-    ax.set_xlabel("Acceleration norm (Cartesian)")
+    ax.set_xlabel("Acceleration Norm (Cartesian)")
     ax.set_ylabel("PDF")
-    ax.set_title("Residual acceleration vs post-fit mismatch (acc only)")
-    ax.grid(True, linestyle="--", alpha=0.5)
+    ax.set_title("Residual Acceleration vs Post-fit Mismatch (Acc Only)")
+    ax.grid(True)
     ax.legend()
     return fig
 
 
 def plot_point_cloud(points: np.ndarray, r1: np.ndarray, r2: np.ndarray, title: str):
-    fig = plt.figure(figsize=(10, 7))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.01))
     ax = fig.add_subplot(111, projection="3d")
-    ax.scatter(points[:, 0], points[:, 1], points[:, 2], s=2, alpha=0.35)
-    ax.scatter([r1[0]], [r1[1]], [r1[2]], s=80, marker="x")
-    ax.scatter([r2[0]], [r2[1]], [r2[2]], s=80, marker="x")
+    ax.scatter(points[:, 0], points[:, 1], points[:, 2], s=1, alpha=0.35)
+    ax.scatter([r1[0]], [r1[1]], [r1[2]], s=39, marker="x")
+    ax.scatter([r2[0]], [r2[1]], [r2[2]], s=39, marker="x")
     ax.set_title(title)
-    ax.set_xlabel("X (LU)")
-    ax.set_ylabel("Y (LU)")
-    ax.set_zlabel("Z (LU)")
+    ax.set_xlabel("X [LU]")
+    ax.set_ylabel("Y [LU]")
+    ax.set_zlabel("Z [LU]")
     return fig
 
 

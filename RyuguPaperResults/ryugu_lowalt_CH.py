@@ -92,6 +92,9 @@ import urllib.request
 from pathlib import Path
 
 import numpy as np
+import os as _os, sys as _sys  # figstyle lives at the repository root
+_sys.path.insert(0, _os.path.abspath(_os.path.join(_os.path.dirname(__file__), "..")))
+import figstyle as FIG  # noqa: E402  shared figure style (MCMC journal look)
 
 PROJECT_DIR = Path(__file__).resolve().parent
 sys.path.insert(0, str(PROJECT_DIR))
@@ -484,7 +487,7 @@ def geometry(event):
     ncol = 6
     nrow = math.ceil(len(tiles) / ncol)
     fs = G.FONT_SCALE
-    fig, axs = plt.subplots(nrow, ncol, figsize=(12.6, 2.25 * nrow + 0.7), squeeze=False)
+    fig, axs = plt.subplots(nrow, ncol, figsize=FIG.size(12.6, 2.25 * nrow + 0.7), squeeze=False)
     for ax, r in zip(axs.flat, tiles):
         img = load_frame(event, r["stamp"], "w1")[0]
         u = np.array(r["ref_uv"])
@@ -494,14 +497,14 @@ def geometry(event):
         lo, hi = np.percentile(sub, [0.5, 99.9])
         ax.imshow(sub, cmap="gray", vmin=lo, vmax=hi, interpolation="nearest",
                   extent=(x0 - .5, x0 + 2 * h - .5, y0 + 2 * h - .5, y0 - .5))
-        ax.add_patch(plt.Circle(u, 6, fill=False, ec="#56B4E9", lw=1.2))
+        ax.add_patch(plt.Circle(u, 6, fill=False, ec=FIG.SKY, lw=0.85))
         ax.set_xticks([])
         ax.set_yticks([])
         ax.set_title(f"{r['stamp'][9:11]}:{r['stamp'][11:13]}:{r['stamp'][13:]} ({r['src'].split(':')[0]})",
-                     fontsize=8 * fs, pad=2)
+                     fontsize=FIG.FS_TEXT, pad=2)
     for ax in axs.flat[len(tiles):]:
         ax.axis("off")
-    fig.suptitle(f"{EVENTS[event]['obj']}: ONC-W1 cut-outs (80 px) on the reconstructed track (circle)", fontsize=10 * fs)
+    fig.suptitle(f"{EVENTS[event]['obj']}: ONC-W1 Cut-outs (80 px) on the Reconstructed Track (Circle)")
     fig.tight_layout()
     G._savefig(fig, str(IMG_OUT / f"ryugu_lowalt_{event}_pose.pdf"), bbox_inches="tight")
     plt.close(fig)
@@ -622,7 +625,7 @@ def fig_detections(event, P, rows, h=24):
     ncol = 6
     nrow = math.ceil(len(rows) / ncol)
     fs = G.FONT_SCALE
-    fig, axs = plt.subplots(nrow, ncol, figsize=(12.6, 2.25 * nrow + 0.7), squeeze=False)
+    fig, axs = plt.subplots(nrow, ncol, figsize=FIG.size(12.6, 2.25 * nrow + 0.7), squeeze=False)
     for ax, m in zip(axs.flat, rows):
         r = P[m["stamp"]]
         img = load_frame(event, m["stamp"], "w1")[0]
@@ -633,15 +636,15 @@ def fig_detections(event, P, rows, h=24):
         ax.imshow(sub, cmap="gray", vmin=lo, vmax=hi, interpolation="nearest",
                   extent=(x0 - .5, x0 + 2 * h - .5, y0 + 2 * h - .5, y0 - .5))
         if m["found"]:
-            ax.plot([u[0] + 3, u[0] + 7], [u[1], u[1]], color="#F0E442", lw=1.2)
-            ax.plot([u[0], u[0]], [u[1] + 3, u[1] + 7], color="#F0E442", lw=1.2)
+            ax.plot([u[0] + 3, u[0] + 7], [u[1], u[1]], color=FIG.YELLOW, lw=0.85)
+            ax.plot([u[0], u[0]], [u[1] + 3, u[1] + 7], color=FIG.YELLOW, lw=0.85)
         ax.set_xticks([])
         ax.set_yticks([])
         lab = (f"{m['snr']:+.0f}" + r"$\sigma$" + ("" if m["pass_"] == 1 else " (gate)")) if m["found"] else "none"
-        ax.set_title(f"{m['stamp'][9:11]}:{m['stamp'][11:13]}:{m['stamp'][13:]}  {lab}", fontsize=8 * fs, pad=2)
+        ax.set_title(f"{m['stamp'][9:11]}:{m['stamp'][11:13]}:{m['stamp'][13:]}  {lab}", fontsize=FIG.FS_TEXT, pad=2)
     for ax in axs.flat[len(rows):]:
         ax.axis("off")
-    fig.suptitle(f"{EVENTS[event]['obj']}: detections in ONC-W1 (48-px cut-outs; ticks: fitted centroid)", fontsize=10 * fs)
+    fig.suptitle(f"{EVENTS[event]['obj']}: Detections in ONC-W1 (48-px Cut-outs; Ticks: Fitted Centroid)")
     fig.tight_layout()
     G._savefig(fig, str(IMG_OUT / f"ryugu_lowalt_{event}_detections.pdf"), bbox_inches="tight")
     plt.close(fig)
@@ -1415,7 +1418,7 @@ def fig_od_correlation(fits, path):
     n = len(fits)
     nc = 2
     nr = math.ceil(n / nc)
-    fig, axs = plt.subplots(nr, nc, figsize=(13.4, 6.3 * nr + 0.8), squeeze=False)
+    fig, axs = plt.subplots(nr, nc, figsize=FIG.size(13.4, 6.3 * nr + 0.8), squeeze=False)
     for ax, F in zip(axs.flat, fits):
         kinds = [r[6] for r in F["_rows"]]
         sel = [i for i, k in enumerate(kinds) if k in ("local", "stoch", "coef")]  # the state only: no derived quantities
@@ -1429,22 +1432,22 @@ def fig_od_correlation(fits, path):
         for i in range(len(R)):
             for j in range(len(R)):
                 if i != j and abs(R[i, j]) >= 0.5 and len(R) <= 32:
-                    ax.text(j, i, f"{R[i, j]:.2f}".replace("0.", "."), ha="center", va="center", fontsize=4.8 * fs,
+                    ax.text(j, i, f"{R[i, j]:.2f}".replace("0.", "."), ha="center", va="center", fontsize=FIG.FS_SMALL,
                             color="w" if abs(R[i, j]) > 0.8 else "k")
         ax.set_xticks(range(len(R)))
         ax.set_yticks(range(len(R)))
-        lab_fs = 6.5 if len(R) <= 32 else 4.6
-        ax.set_xticklabels(tex, rotation=90, fontsize=lab_fs * fs)
-        ax.set_yticklabels(tex, fontsize=lab_fs * fs)
+        lab_fs = FIG.FS_SMALL if len(R) <= 32 else 4.5
+        ax.set_xticklabels(tex, rotation=90, fontsize=lab_fs)
+        ax.set_yticklabels(tex, fontsize=lab_fs)
         for k in sorted({kinds.index(c) for c in ("stoch", "coef") if c in kinds}):  # state | stochastic | CH
-            ax.axhline(k - 0.5, color="k", lw=0.8)
-            ax.axvline(k - 0.5, color="k", lw=0.8)
-        ax.set_title(_fit_label(F), fontsize=10 * fs)
+            ax.axhline(k - 0.5, color="k", lw=0.55)
+            ax.axvline(k - 0.5, color="k", lw=0.55)
+        ax.set_title(_fit_label(F))
     for ax in axs.flat[n:]:
         ax.axis("off")
     cb = fig.colorbar(im, ax=axs, orientation="horizontal", fraction=0.03, pad=0.08, aspect=50)
-    cb.set_label("Posterior Correlation: Epoch State (+ Impulse) | Stochastic Accelerations $a_{c,k}$ | "
-                 "CH Coefficients (Most Informed per Degree $m$)", fontsize=9.5 * fs)
+    cb.set_label("Posterior Correlation: Epoch State (+ Impulse) | Stochastic Accelerations $a_{c,k}$ |\n"
+                 "CH Coefficients (Most Informed per Degree $m$)")
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
@@ -1466,8 +1469,8 @@ def fig_od_residuals_jpl(fits, path):
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    comp = [("R", "o", "#0072B2"), ("T", "s", "#009E73"), ("N", "^", "#D55E00")]
-    fig = plt.figure(figsize=(13.4, 3.0 * len(fits) + 1.2))
+    comp = [("R", "o", FIG.BLUE), ("T", "s", FIG.GREEN), ("N", "^", FIG.VERMILLION)]
+    fig = plt.figure(figsize=FIG.size(13.4, 3.0 * len(fits) + 1.2))
     gs = fig.add_gridspec(len(fits), 5, width_ratios=[2.6, 0.9, 0.38, 2.6, 0.9], wspace=0.06, hspace=0.42)
     for r, F in enumerate(fits):
         t = F["t"] - F["t"][0]
@@ -1476,14 +1479,14 @@ def fig_od_residuals_jpl(fits, path):
             hx = fig.add_subplot(gs[r, c0 + 1], sharey=ax)
             for k, (c, mk, col) in enumerate(comp):
                 if kind == "Prefit":
-                    ax.plot(t, res[:, k], mk, ms=5, mfc="w", mec=col, mew=1.1, zorder=3)
+                    ax.plot(t, res[:, k], mk, ms=3.5, mfc="w", mec=col, mew=0.75, zorder=3)
                 else:
-                    ax.plot(t, res[:, k], mk, ms=5, color=col, mec="k", mew=0.4, zorder=3)
-                ax.axhline(w[k], color=col, ls="--", lw=0.9, zorder=1)
-                ax.axhline(-w[k], color=col, ls="--", lw=0.9, zorder=1)
+                    ax.plot(t, res[:, k], mk, ms=3.5, color=col, mec="k", mew=0.3, zorder=3)
+                ax.axhline(w[k], color=col, ls="--", lw=0.65, zorder=1)
+                ax.axhline(-w[k], color=col, ls="--", lw=0.65, zorder=1)
             if _t_imp(F) is not None:
-                ax.axvline(_t_imp(F), color="0.3", ls="-.", lw=0.9)
-            ax.axhline(0, color="0.3", lw=0.7)
+                ax.axvline(_t_imp(F), color="0.3", ls="-.", lw=0.65)
+            ax.axhline(0, color="0.3", lw=0.5)
             lim = 1.15 * max(np.abs(res).max(), w.max())
             ax.set_ylim(-lim, lim)
             S._grid(ax)
@@ -1494,25 +1497,25 @@ def fig_od_residuals_jpl(fits, path):
             mu, sd = v.mean(), v.std(ddof=1)
             yy = np.linspace(-lim, lim, 300)
             hx.plot(len(v) * (bins[1] - bins[0]) * np.exp(-0.5 * ((yy - mu) / sd) ** 2) / (sd * math.sqrt(2 * math.pi)),
-                    yy, color="k", lw=1.2)
+                    yy, color="k", lw=0.85)
             hx.tick_params(labelleft=False)
             hx.xaxis.set_major_locator(plt.MaxNLocator(nbins=3, integer=True))
             S._grid(hx)
             ax.text(0.985, 0.965, "\n".join(f"{c}: $\\mu$ = {res[:, k].mean():+.2e}, $\\sigma$ = {res[:, k].std(ddof=1):.2e} mm"
                                            for k, (c, _, _) in enumerate(comp)),
-                    transform=ax.transAxes, ha="right", va="top", fontsize=6.6 * fs, linespacing=1.3, zorder=10,
-                    bbox=dict(fc="#F5DEB3", ec="0.6", lw=0.5, alpha=0.95, pad=2.5))
-            ax.set_ylabel(f"{kind} [mm]", fontsize=9.5 * fs)
+                    transform=ax.transAxes, ha="right", va="top", fontsize=FIG.FS_SMALL, linespacing=1.3, zorder=10,
+                    bbox=FIG.BOX)
+            ax.set_ylabel(f"{kind} [mm]")
             if c0 == 0:
-                ax.set_title(f"SfM Position Residuals: {_fit_label(F)}", fontsize=10 * fs, loc="left")
+                ax.set_title(f"SfM Position Residuals: {_fit_label(F)}", loc="left")
             if r == 0:
-                hx.set_title(kind, fontsize=9.5 * fs)
+                hx.set_title(kind)
             if r == len(fits) - 1:
-                ax.set_xlabel("Time from Epoch [s]", fontsize=10 * fs)
-                hx.set_xlabel("Count", fontsize=10 * fs)
-    hs = [S._handle(plt, ls="", marker=mk, color=col, mec="k", mew=0.4, ms=6) for _, mk, col in comp]
-    hs += [S._handle(plt, ls="", marker="o", mfc="w", mec="0.3", mew=1.1, ms=6), S._handle(plt, color="0.4", ls="--"),
-           S._handle(plt, color="k", lw=1.2), S._handle(plt, color="0.3", ls="-.")]
+                ax.set_xlabel("Time from Epoch [s]")
+                hx.set_xlabel("Count")
+    hs = [S._handle(plt, ls="", marker=mk, color=col, mec="k", mew=0.3, ms=4.2) for _, mk, col in comp]
+    hs += [S._handle(plt, ls="", marker="o", mfc="w", mec="0.3", mew=0.75, ms=4.2), S._handle(plt, color="0.4", ls="--"),
+           S._handle(plt, color="k", lw=0.85), S._handle(plt, color="0.3", ls="-.")]
     S._legend_below(fig, hs, [*COMP_NAMES, "Open: Prefit (a-priori state)", r"$\pm1\sigma$ Data Weight",
                               "Normal Fit", "Impulse Epoch"], fs, ncol=7, bottom=0.085, tight=False)
     S._save(G, plt, fig, path)
@@ -1524,8 +1527,8 @@ def fig_od_stochastic_jpl(fits, path):
 
     plt, G, fs = S._style()
     fits = [F for F in fits if F["case"] == "arc alone"]
-    comp = list(zip(COMP_NAMES, ("#0072B2", "#009E73", "#D55E00")))
-    fig, axs = plt.subplots(3, len(fits), figsize=(13.4, 7.8), squeeze=False, sharex="col")
+    comp = list(zip(COMP_NAMES, (FIG.BLUE, FIG.GREEN, FIG.VERMILLION)))
+    fig, axs = plt.subplots(3, len(fits), figsize=(FIG.TXT_W, 4.17), squeeze=False, sharex="col")
     for c, F in enumerate(fits):
         b, ni, nl = F["b"], int(F["ni"]), int(F["nl"])
         a = 1e9 * F["p"][6 + ni:nl].reshape(-1, 3)
@@ -1539,18 +1542,18 @@ def fig_od_stochastic_jpl(fits, path):
             for j in range(len(a)):  # one candle per batch: body +-1 sigma, wick +-3 sigma, line = estimate
                 w_, x0 = 0.7 * (b[j + 1] - b[j]), b[j] + 0.15 * (b[j + 1] - b[j])
                 xc = 0.5 * (b[j] + b[j + 1])
-                ax.plot([xc, xc], [a[j, k] - 3 * sa[j, k], a[j, k] + 3 * sa[j, k]], color="0.25", lw=0.8, zorder=2)
+                ax.plot([xc, xc], [a[j, k] - 3 * sa[j, k], a[j, k] + 3 * sa[j, k]], color="0.25", lw=0.55, zorder=2)
                 ax.add_patch(Rectangle((x0, a[j, k] - sa[j, k]), w_, 2 * sa[j, k], facecolor=col, alpha=0.55,
-                                       edgecolor="k", lw=0.5, zorder=3))
-                ax.plot([x0, x0 + w_], [a[j, k], a[j, k]], color="k", lw=1.4, zorder=4)
+                                       edgecolor="k", lw=0.35, zorder=3))
+                ax.plot([x0, x0 + w_], [a[j, k], a[j, k]], color="k", lw=1, zorder=4)
             if "af" in F:  # filtered estimates a_k|k of the forward pass
-                ax.errorbar(b[:-1] + 0.93 * np.diff(b), 1e9 * F["af"][:, k], yerr=1e9 * F["saf"][:, k], fmt="D", ms=3.5,
-                            mfc="w", mec="0.15", ecolor="0.35", elinewidth=0.8, capsize=0, zorder=5)
-            ax.step(b, st(sap[:, k]), where="post", color="#C00000", ls=":", lw=1.6)
-            ax.step(b, -st(sap[:, k]), where="post", color="#C00000", ls=":", lw=1.6)
+                ax.errorbar(b[:-1] + 0.93 * np.diff(b), 1e9 * F["af"][:, k], yerr=1e9 * F["saf"][:, k], fmt="D", ms=2.4,
+                            mfc="w", mec="0.15", ecolor="0.35", elinewidth=0.55, capsize=0, zorder=5)
+            ax.step(b, st(sap[:, k]), where="post", color=FIG.WINE, ls=":", lw=1.1)
+            ax.step(b, -st(sap[:, k]), where="post", color=FIG.WINE, ls=":", lw=1.1)
             if _t_imp(F) is not None:
-                ax.axvline(_t_imp(F), color="k", ls="-.", lw=0.9)
-            ax.axhline(0, color="0.3", lw=0.7)
+                ax.axvline(_t_imp(F), color="k", ls="-.", lw=0.65)
+            ax.axhline(0, color="0.3", lw=0.5)
             m = 1.15 * max(np.abs(a[:, k]).max() + 3 * sa[:, k].max(), 1e9 * float(F["stoch"][1]),
                            (1e9 * (np.abs(F["af"][:, k]) + F["saf"][:, k])).max() if "af" in F else 0.0)
             ax.set_ylim(-m, m)
@@ -1558,17 +1561,17 @@ def fig_od_stochastic_jpl(fits, path):
                 ax.set_yscale("symlog", linthresh=1e9 * float(F["stoch"][1]))
             S._grid(ax)
             if c == 0:
-                ax.set_ylabel(f"{name} [nm/s$^2$]", fontsize=9.5 * fs)
+                ax.set_ylabel(f"{name} [nm/s$^2$]")
             if k == 0:
-                ax.set_title(str(F["name"]).replace("_", " "), fontsize=10 * fs)
+                ax.set_title(str(F["name"]).replace("_", " "))
             if k == 2:
-                ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
+                ax.set_xlabel("Time from Epoch [s]")
     from matplotlib.lines import Line2D
 
-    hs = [S._handle(plt, color="k", lw=1.4), S._handle(plt, color="0.6", lw=8, alpha=0.6),
-          S._handle(plt, color="0.25", lw=0.8), Line2D([], [], marker="D", ls="none", ms=4, mfc="w", mec="0.15"),
-          S._handle(plt, color="#C00000", ls=":", lw=1.6), S._handle(plt, color="k", ls="-.")]
-    fig.suptitle("Estimated Stochastic Accelerations in the Arc RTN Frames", fontsize=10.5 * fs)
+    hs = [S._handle(plt, color="k", lw=1), S._handle(plt, color="0.6", lw=5.6, alpha=0.6),
+          S._handle(plt, color="0.25", lw=0.55), Line2D([], [], marker="D", ls="none", ms=2.8, mfc="w", mec="0.15"),
+          S._handle(plt, color=FIG.WINE, ls=":", lw=1.1), S._handle(plt, color="k", ls="-.")]
+    fig.suptitle("Estimated Stochastic Accelerations in the Arc RTN Frames")
     S._legend_below(fig, hs, ["Smoothed Estimate (10-s Batch)", r"Candle Body: Smoothed $\pm1\sigma$", r"Wick: $\pm3\sigma$",
                               r"Filtered Estimate $\pm1\sigma$", r"A Priori $\pm1\sigma$", "Impulsive Maneuver"], fs,
                     bottom=0.08)
@@ -1581,8 +1584,8 @@ def fig_od_uncertainty(fits, path):
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    comp = list(zip(COMP_NAMES, ("#0072B2", "#009E73", "#D55E00"), ("-", "--", "-.")))
-    fig, axs = plt.subplots(1, len(fits), figsize=(13.4, 3.9), squeeze=False)
+    comp = list(zip(COMP_NAMES, (FIG.BLUE, FIG.GREEN, FIG.VERMILLION), ("-", "--", "-.")))
+    fig, axs = plt.subplots(1, len(fits), figsize=(FIG.TXT_W, 2.08), squeeze=False)
     for ax, F in zip(axs[0], fits):
         site = S.Site(float(F["lat"]), float(F["lon"]))
         t = F["t"] - F["t"][0]
@@ -1590,14 +1593,14 @@ def fig_od_uncertainty(fits, path):
         _, H = _dense_partials(F, site, td)
         sd = 1e3 * np.sqrt(np.einsum("nik,kl,nil->ni", H, F["C"], H))
         for k, (name, col, ls) in enumerate(comp):
-            ax.plot(td, sd[:, k], color=col, ls=ls, lw=1.6, label=name)
-        ax.plot(t, np.full_like(t, 0.85 * sd.min()), "|", color="k", ms=9)
+            ax.plot(td, sd[:, k], color=col, ls=ls, lw=1.1, label=name)
+        ax.plot(t, np.full_like(t, 0.85 * sd.min()), "|", color="k", ms=6.3)
         ax.set_yscale("log")
         S._grid(ax)
-        ax.set_title(_fit_label(F), fontsize=9.5 * fs)
-        ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
-    axs[0, 0].set_ylabel(r"Formal $1\sigma$ Position [mm]", fontsize=9.5 * fs)
-    hs = [S._handle(plt, color=c, ls=ls, lw=1.6) for _, c, ls in comp] + [S._handle(plt, ls="", marker="|", color="k", ms=9)]
+        ax.set_title(_fit_label(F))
+        ax.set_xlabel("Time from Epoch [s]")
+    axs[0, 0].set_ylabel(r"Formal $1\sigma$ Position [mm]")
+    hs = [S._handle(plt, color=c, ls=ls, lw=1.1) for _, c, ls in comp] + [S._handle(plt, ls="", marker="|", color="k", ms=6.3)]
     S._legend_below(fig, hs, [*COMP_NAMES, "Data Epochs"], fs, bottom=0.16)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
@@ -1612,9 +1615,9 @@ def fig_od_ch_spectrum(fits, path):
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    cols = ["#0072B2", "#E69F00", "#009E73", "#CC79A7"]
+    cols = [FIG.BLUE, FIG.ORANGE, FIG.GREEN, FIG.PURPLE]
     mk = ["o", "s", "^", "D"]
-    fig, (ax, rx) = plt.subplots(2, 1, figsize=(10.4, 7.4), sharex=True, gridspec_kw=dict(height_ratios=[2.3, 1.0], hspace=0.07))
+    fig, (ax, rx) = plt.subplots(2, 1, figsize=(FIG.TXT_W, 5.09), sharex=True, gridspec_kw=dict(height_ratios=[2.3, 1.0], hspace=0.07))
     for j, F in enumerate(fits):
         Q, nl, keep = F["Q"], int(F["nl"]), F["ch_keep"]
         m_all = np.repeat(F["ch_m"], 2)[keep]
@@ -1623,19 +1626,19 @@ def fig_od_ch_spectrum(fits, path):
         ms = np.unique(m_all)
         rms = lambda v: np.array([np.sqrt(np.mean(v[m_all == m] ** 2)) for m in ms])  # noqa: E731
         lab = _fit_label(F)
-        ax.semilogy(ms, rms(F["c_nom"]), "-", marker=mk[j], color=cols[j], ms=5, lw=1.6, label=lab)
-        ax.semilogy(ms, rms(s_ap), ":", color=cols[j], lw=1.4)
-        ax.semilogy(ms, rms(s_po), "--", color=cols[j], lw=1.6)
-        rx.plot(ms, rms(s_po) / rms(s_ap), "-", marker=mk[j], color=cols[j], ms=4, lw=1.4)
-    rx.axhline(1.0, color="0.4", lw=0.9)
+        ax.semilogy(ms, rms(F["c_nom"]), "-", marker=mk[j], color=cols[j], ms=3.5, lw=1.1, label=lab)
+        ax.semilogy(ms, rms(s_ap), ":", color=cols[j], lw=1)
+        ax.semilogy(ms, rms(s_po), "--", color=cols[j], lw=1.1)
+        rx.plot(ms, rms(s_po) / rms(s_ap), "-", marker=mk[j], color=cols[j], ms=2.8, lw=1)
+    rx.axhline(1.0, color="0.4", lw=0.65)
     S._grid(ax)
     S._grid(rx)
-    ax.set_ylabel(r"RMS over $n$, $A/B$ [m$^2$/s$^2$]", fontsize=10 * fs)
-    ax.set_title("CH Gravity RMS Power", fontsize=10.5 * fs)
-    rx.set_ylabel(r"$\sigma_{\rm post}/\sigma_{\rm prior}$", fontsize=10 * fs)
-    rx.set_xlabel("CH Degree $m$", fontsize=10 * fs)
+    ax.set_ylabel(r"RMS over $n$, $A/B$ [m$^2$/s$^2$]")
+    ax.set_title("CH Gravity RMS Power")
+    rx.set_ylabel(r"$\sigma_{\rm post}/\sigma_{\rm prior}$")
+    rx.set_xlabel("CH Degree $m$")
     hs, ls = ax.get_legend_handles_labels()
-    hs += [S._handle(plt, color="0.3", lw=1.6), S._handle(plt, color="0.3", ls=":", lw=1.4), S._handle(plt, color="0.3", ls="--", lw=1.6)]
+    hs += [S._handle(plt, color="0.3", lw=1.1), S._handle(plt, color="0.3", ls=":", lw=1), S._handle(plt, color="0.3", ls="--", lw=1.1)]
     ls += ["A-priori coefficients", r"Prior $\sigma$", r"Posterior $\sigma$"]
     S._legend_below(fig, hs, ls, fs, ncol=4, bottom=0.17, tight=False)
     S._save(G, plt, fig, path)
@@ -1678,22 +1681,21 @@ def fig_od_vs_bsp(fits, path):
     if not rows:
         return
     plt, G, fs = S._style()
-    comp = list(zip(COMP_NAMES, ("o", "s", "^"), ("#0072B2", "#009E73", "#D55E00")))
-    fig, axs = plt.subplots(len(rows), 3, figsize=(13.4, 3.0 * len(rows) + 1.1), squeeze=False)
+    comp = list(zip(COMP_NAMES, ("o", "s", "^"), (FIG.BLUE, FIG.GREEN, FIG.VERMILLION)))
+    fig, axs = plt.subplots(len(rows), 3, figsize=FIG.size(13.4, 3.0 * len(rows) + 1.1), squeeze=False)
     for r, (F, tt, d_est, d_dat) in enumerate(rows):
         for k, (c, mk, col) in enumerate(comp):
             ax = axs[r, k]
             off = d_est[:, k].mean()
             lin = np.polyval(np.polyfit(tt, d_est[:, k], 1), tt)
-            ax.plot(tt, d_est[:, k], color=S.CH_VIOLET, lw=2.0, label="Estimate - LIDAR SPK")
-            ax.plot(tt, d_dat[:, k], mk, ms=5, mfc="w", mec=col, mew=1.1, label="SfM data - LIDAR SPK")
+            ax.plot(tt, d_est[:, k], color=S.CH_VIOLET, lw=1.4, label="Estimate - LIDAR SPK")
+            ax.plot(tt, d_dat[:, k], mk, ms=3.5, mfc="w", mec=col, mew=0.75, label="SfM Data - LIDAR SPK")
             S._grid(ax)
-            ax.set_title(f"{c}: offset {off:+.2f} m, RMS about a line {1e3 * np.sqrt(np.mean((d_est[:, k] - lin) ** 2)):.0f} mm",
-                         fontsize=8.5 * fs)
+            ax.set_title(f"{c}: Offset {off:+.2f} m, RMS about a Line {1e3 * np.sqrt(np.mean((d_est[:, k] - lin) ** 2)):.0f} mm")
             if k == 0:
-                ax.set_ylabel(f"{_fit_label(F)}\n[m]", fontsize=8.5 * fs)
+                ax.set_ylabel(f"{_fit_label(F)}\n[m]")
             if r == len(rows) - 1:
-                ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
+                ax.set_xlabel("Time from Epoch [s]")
     hs, ls = axs[0, 0].get_legend_handles_labels()
     S._legend_below(fig, hs, ls, fs, bottom=0.18 if len(rows) == 1 else 0.08)
     S._save(G, plt, fig, path)
@@ -1724,8 +1726,8 @@ def fig_od_trajectories(fits, path):
 
     plt, G, fs = S._style()
     fits = [F for F in fits if F["case"] == "arc alone"]
-    comp = [("R", "o", "#0072B2"), ("T", "s", "#009E73"), ("N", "^", "#D55E00")]
-    fig = plt.figure(figsize=(13.4, 3.6 * len(fits) + 1.2))
+    comp = [("R", "o", FIG.BLUE), ("T", "s", FIG.GREEN), ("N", "^", FIG.VERMILLION)]
+    fig = plt.figure(figsize=FIG.size(13.4, 3.6 * len(fits) + 1.2))
     gs = fig.add_gridspec(len(fits), 3, width_ratios=[1.0, 1.35, 1.6], wspace=0.3, hspace=0.45)
     for r, F in enumerate(fits):
         site = S.Site(float(F["lat"]), float(F["lon"]))
@@ -1741,48 +1743,47 @@ def fig_od_trajectories(fits, path):
         sg = np.tile(1e3 * F["sig"], (len(t), 1))
         # top view
         ax = fig.add_subplot(gs[r, 0])
-        ax.plot(qd[:, 0], qd[:, 1], color=S.CH_VIOLET, lw=1.6, zorder=2)
-        ax.plot(q[:, 0], q[:, 1], "o", ms=4.5, mfc="w", mec="k", mew=0.8, zorder=3)
-        ax.plot(*q[0, :2], "*", ms=11, color="#E69F00", mec="k", mew=0.5, zorder=4)
+        ax.plot(qd[:, 0], qd[:, 1], color=S.CH_VIOLET, lw=1.1, zorder=2)
+        ax.plot(q[:, 0], q[:, 1], "o", ms=3.1, mfc="w", mec="k", mew=0.55, zorder=3)
+        ax.plot(*q[0, :2], "*", ms=7.7, color=FIG.ORANGE, mec="k", mew=0.35, zorder=4)
         ax.set_aspect("equal", adjustable="datalim")
         S._grid(ax)
-        ax.set_xlabel("East [m]", fontsize=9.5 * fs)
-        ax.set_ylabel("North [m]", fontsize=9.5 * fs)
-        ax.set_title(str(F["name"]).replace("_", " "), fontsize=10 * fs, loc="left")
+        ax.set_xlabel("East [m]")
+        ax.set_ylabel("North [m]")
+        ax.set_title(str(F["name"]).replace("_", " "), loc="left")
         # height vs time with the terrain under the track
         bx = fig.add_subplot(gs[r, 1])
         bx.fill_between(td[::10], qs[:, 2] - 5, qs[:, 2], color="0.8", zorder=1)
-        bx.plot(td[::10], qs[:, 2], color="0.45", lw=1.0, zorder=1)
-        bx.plot(td, qd[:, 2], color=S.CH_VIOLET, lw=1.6, zorder=2)
-        bx.plot(t, q[:, 2], "o", ms=4.5, mfc="w", mec="k", mew=0.8, zorder=3)
+        bx.plot(td[::10], qs[:, 2], color="0.45", lw=0.7, zorder=1)
+        bx.plot(td, qd[:, 2], color=S.CH_VIOLET, lw=1.1, zorder=2)
+        bx.plot(t, q[:, 2], "o", ms=3.1, mfc="w", mec="k", mew=0.55, zorder=3)
         if int(F["ni"]):
-            bx.axvline(ti, color="0.3", ls="--", lw=1.0)
+            bx.axvline(ti, color="0.3", ls="--", lw=0.7)
         bx.set_ylim(min(qs[:, 2].min(), q[:, 2].min()) - 2, q[:, 2].max() + 0.08 * np.ptp(q[:, 2]) + 1)
         S._grid(bx)
-        bx.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
-        bx.set_ylabel("Up [m]", fontsize=9.5 * fs)
-        bx.set_title(f"epoch {str(F['utc0'])[:19]} UTC, " + rf"$|v_0|$ = {np.linalg.norm(p[3:6]) * 1e2:.1f} cm/s",
-                     fontsize=8.5 * fs)
+        bx.set_xlabel("Time from Epoch [s]")
+        bx.set_ylabel("Up [m]")
+        bx.set_title(f"epoch {str(F['utc0'])[:19]} UTC, " + rf"$|v_0|$ = {np.linalg.norm(p[3:6]) * 1e2:.1f} cm/s")
         # departure from uniform motion
         cx = fig.add_subplot(gs[r, 2])
         A = np.column_stack([np.ones_like(t), t])
         lin = np.linalg.lstsq(A, qa, rcond=None)[0]
         dq, dqd = 1e3 * (qa - A @ lin), 1e3 * (qda - np.column_stack([np.ones_like(td), td]) @ lin)
         for k, (c, mk, col) in enumerate(comp):
-            cx.plot(td, dqd[:, k], color=col, lw=1.4, zorder=2)
-            cx.errorbar(t, dq[:, k], yerr=sg[:, k], fmt=mk, color=col, ms=5, mec="k", mew=0.4, elinewidth=0.8,
+            cx.plot(td, dqd[:, k], color=col, lw=1, zorder=2)
+            cx.errorbar(t, dq[:, k], yerr=sg[:, k], fmt=mk, color=col, ms=3.5, mec="k", mew=0.3, elinewidth=0.55,
                         capsize=1.5, zorder=3)
         if int(F["ni"]):
-            cx.axvline(ti, color="0.3", ls="--", lw=1.0)
-        cx.axhline(0, color="0.4", lw=0.8)
+            cx.axvline(ti, color="0.3", ls="--", lw=0.7)
+        cx.axhline(0, color="0.4", lw=0.55)
         S._grid(cx)
-        cx.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
-        cx.set_ylabel("Position $-$ Straight Line [mm]", fontsize=9.5 * fs)
-    hs = [S._handle(plt, ls="", marker="o", mfc="w", mec="k", mew=0.8, ms=5),
-          S._handle(plt, ls="", marker="*", color="#E69F00", mec="k", ms=10),
-          S._handle(plt, color=S.CH_VIOLET, lw=1.6), S._handle(plt, color="0.45", lw=1.0),
+        cx.set_xlabel("Time from Epoch [s]")
+        cx.set_ylabel("Position $-$ Straight Line [mm]")
+    hs = [S._handle(plt, ls="", marker="o", mfc="w", mec="k", mew=0.55, ms=3.5),
+          S._handle(plt, ls="", marker="*", color=FIG.ORANGE, mec="k", ms=7),
+          S._handle(plt, color=S.CH_VIOLET, lw=1.1), S._handle(plt, color="0.45", lw=0.7),
           S._handle(plt, color="0.3", ls="--")]
-    hs += [S._handle(plt, color=col, marker=mk, mec="k", mew=0.4, ms=5) for _, mk, col in comp]
+    hs += [S._handle(plt, color=col, marker=mk, mec="k", mew=0.3, ms=3.5) for _, mk, col in comp]
     S._legend_below(fig, hs, ["SfM Positions (Spacecraft Origin)", "Epoch", "Estimated Trajectory (CH)",
                               "Shape-Model Surface Under the Track", "Impulse Epoch", *COMP_NAMES],
                     fs, ncol=4, bottom=0.1, tight=False)
@@ -1790,7 +1791,7 @@ def fig_od_trajectories(fits, path):
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
 
-ARC_COLORS = {"td2_fall": "#D55E00", "mascot_coast": "#0072B2", "tdr1a_ascent": "#009E73"}
+ARC_COLORS = {"td2_fall": FIG.VERMILLION, "mascot_coast": FIG.BLUE, "tdr1a_ascent": FIG.GREEN}
 
 
 def _shade(V, F_, light):
@@ -1816,7 +1817,7 @@ def fig_od_shape(fits, path):
     body = sites[0].body
     V, Fc = body.V, body.F
     tracks = [_dense_track(F, st)[1] for F, st in zip(fits, sites)]
-    fig = plt.figure(figsize=(13.4, 10.5))
+    fig = plt.figure(figsize=(FIG.TXT_W, 5.61))
     gs = fig.add_gridspec(len(fits), 2, width_ratios=[1.75, 1.0], wspace=0.0, hspace=0.18)
     # global view, looking at the mean direction of the sites
     us = [F["X"][0] / np.linalg.norm(F["X"][0]) for F in fits]  # view: between the two most separated sites
@@ -1835,13 +1836,13 @@ def fig_od_shape(fits, path):
         col = ARC_COLORS.get(str(F["name"]), "k")
         u = Pd[0] / np.linalg.norm(Pd[0])
         sfc = body.surface_hit(3 * body.RB * u, -u)[0]
-        ax.scatter(*(sfc / 1e3), s=90, marker="o", facecolor=col, edgecolor="k", linewidth=0.8, depthshade=False,
+        ax.scatter(*(sfc / 1e3), s=44, marker="o", facecolor=col, edgecolor="k", linewidth=0.55, depthshade=False,
                    zorder=10)
-        ax.plot(*(Pd.T / 1e3), color=col, lw=2.5, zorder=11)
+        ax.plot(*(Pd.T / 1e3), color=col, lw=1.75, zorder=11)
         tip = sfc / np.linalg.norm(sfc) * (np.linalg.norm(sfc) + 95.0)
-        ax.text(*(tip / 1e3), str(F["name"]).replace("_", " "), color=col, fontsize=9.5 * fs, zorder=12,
+        ax.text(*(tip / 1e3), str(F["name"]).replace("_", " "), color=col, fontsize=FIG.FS_TEXT, zorder=12,
                 ha="center", va="center", fontweight="bold",
-                bbox=dict(fc="white", ec=col, lw=0.6, alpha=0.85, pad=1.5))
+                bbox=FIG.BOX)
     lim = 0.42
     ax.set_xlim(-lim, lim)
     ax.set_ylim(-lim, lim)
@@ -1850,7 +1851,7 @@ def fig_od_shape(fits, path):
     ax.view_init(elev=lat, azim=lon)
     ax.set_axis_off()
     ax.set_title(f"Ryugu (SFM 49k, Body-Fixed), Viewed from Lat {lat:.0f}$^\\circ$, Lon {lon % 360:.0f}$^\\circ$\n"
-                 "Sites of the Fitted Arcs (Dots) and Their Tracks", fontsize=10 * fs)
+                 "Sites of the Fitted Arcs (Dots) and Their Tracks")
     # local views
     for r, (F, st, Pd) in enumerate(zip(fits, sites, tracks)):
         col = ARC_COLORS.get(str(F["name"]), "k")
@@ -1879,32 +1880,32 @@ def fig_od_shape(fits, path):
         for k in (0, -1):  # drop lines to the surface
             u = Pd[k] / np.linalg.norm(Pd[k])
             sq = (body.surface_hit(3 * body.RB * u, -u)[0] - O) @ E
-            bx.plot([qd[k, 0], sq[0]], [qd[k, 1], sq[1]], [qd[k, 2], sq[2]], color="0.3", lw=0.9, ls=":")
-        bx.plot(*qd.T, color=col, lw=2.2, zorder=10)
-        bx.scatter(*q.T, s=14, facecolor="w", edgecolor="k", linewidth=0.7, depthshade=False, zorder=11)
-        bx.scatter(*q[0], s=70, marker="*", color="#E69F00", edgecolor="k", linewidth=0.5, depthshade=False, zorder=12)
+            bx.plot([qd[k, 0], sq[0]], [qd[k, 1], sq[1]], [qd[k, 2], sq[2]], color="0.3", lw=0.65, ls=":")
+        bx.plot(*qd.T, color=col, lw=1.55, zorder=10)
+        bx.scatter(*q.T, s=7, facecolor="w", edgecolor="k", linewidth=0.5, depthshade=False, zorder=11)
+        bx.scatter(*q[0], s=34, marker="*", color=FIG.ORANGE, edgecolor="k", linewidth=0.35, depthshade=False, zorder=12)
         bx.set_xlim(cen[0] - half, cen[0] + half)
         bx.set_ylim(cen[1] - half, cen[1] + half)
         bx.set_zlim(zlo, zhi)
         bx.set_box_aspect((1, 1, 1))  # cube: true scale on all three axes
         bx.set_proj_type("ortho")
         bx.view_init(elev=18, azim=-60)
-        bx.set_xlabel("E [m]", fontsize=8 * fs, labelpad=1)
-        bx.set_ylabel("N [m]", fontsize=8 * fs, labelpad=1)
-        bx.set_zlabel("U [m]", fontsize=8 * fs, labelpad=1)
-        bx.tick_params(labelsize=6.5 * fs, pad=0)
+        bx.set_xlabel("E [m]", fontsize=FIG.FS_TEXT, labelpad=1)
+        bx.set_ylabel("N [m]", fontsize=FIG.FS_TEXT, labelpad=1)
+        bx.set_zlabel("U [m]", fontsize=FIG.FS_TEXT, labelpad=1)
+        bx.tick_params(labelsize=FIG.FS_SMALL, pad=0)
         for axis in (bx.xaxis, bx.yaxis, bx.zaxis):
             axis.set_major_locator(plt.MaxNLocator(4))
         u1 = Pd[-1] / np.linalg.norm(Pd[-1])
         below = np.linalg.norm(body.surface_hit(3 * body.RB * u1, -u1)[0]) - np.linalg.norm(Pd[-1])
         note = f"\n(track ends {below:.1f} m below the SFM 49k surface)" if below > 0 else ""
         bx.set_title(f"{str(F['name']).replace('_', ' ')}: {len(q)} positions, U {q[0, 2]:.0f} m $\\to$ {q[-1, 2]:.0f} m" + note,
-                     fontsize=9 * fs, color=col)
-    hs = [S._handle(plt, ls="", marker="o", mfc="w", mec="k", mew=0.7, ms=5),
-          S._handle(plt, ls="", marker="*", color="#E69F00", mec="k", ms=10),
-          S._handle(plt, color="0.3", lw=1.6), S._handle(plt, color="0.3", ls=":", lw=1.0)]
+                     color=col)
+    hs = [S._handle(plt, ls="", marker="o", mfc="w", mec="k", mew=0.5, ms=3.5),
+          S._handle(plt, ls="", marker="*", color=FIG.ORANGE, mec="k", ms=7),
+          S._handle(plt, color="0.3", lw=1.1), S._handle(plt, color="0.3", ls=":", lw=0.7)]
     fig.legend(hs, ["SfM Positions", "Epoch", "Estimated Trajectory (CH)", "Drop Line to the Surface"],
-               loc="lower center", ncol=4, frameon=False, fontsize=9 * fs, bbox_to_anchor=(0.5, 0.0))
+               loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, 0.0))
     fig.subplots_adjust(left=0.0, right=0.99, top=0.95, bottom=0.06)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
@@ -2033,40 +2034,39 @@ def fig_surface_maps(body, sh, out, path):
     plt, G, fs = S._style()
     lat, lon, err = R.cached("lowalt_global_map", [MAP_L, 2.0, 1.0], lambda: _global_map(body, sh))
     n = len(out)
-    fig = plt.figure(figsize=(13.4, 4.6 + 4.0 * 2))
+    fig = plt.figure(figsize=(FIG.TXT_W, 6.73))
     gs = fig.add_gridspec(3, n, height_ratios=[1.25, 1.0, 1.0], hspace=0.42, wspace=0.18)
     ax = fig.add_subplot(gs[0, :])
-    im = ax.pcolormesh(lon, lat, np.clip(err, -100, 100), cmap="seismic", vmin=-100, vmax=100, shading="nearest")
+    im = ax.pcolormesh(lon, lat, np.clip(err, -100, 100), cmap="RdBu_r", vmin=-100, vmax=100, shading="nearest")
     for o in out:
         la, lo = [float(v) for v in (o["F"]["lat"], o["F"]["lon"])]
-        ax.plot(lo % 360, la, "k*", ms=13, mec="w", mew=0.8)
+        ax.plot(lo % 360, la, "k*", ms=9.1, mec="w", mew=0.55)
         ax.annotate(o["name"].replace("_", " "), (lo % 360, la), xytext=(6, 6), textcoords="offset points",
-                    fontsize=8.5 * fs, color="k", bbox=dict(fc="white", ec="0.6", lw=0.5, alpha=0.85, pad=1.5))
+                    fontsize=FIG.FS_TEXT, color="k", bbox=FIG.BOX)
     ax.set_xlim(0, 360)
     ax.set_ylim(-90, 90)
-    ax.set_xlabel(r"Longitude [$^\circ$]", fontsize=10 * fs)
-    ax.set_ylabel(r"Latitude [$^\circ$]", fontsize=10 * fs)
+    ax.set_xlabel(r"Longitude [$^\circ$]")
+    ax.set_ylabel(r"Latitude [$^\circ$]")
     ax.set_title(f"Acceleration Error 1 m Above the Surface: Ryugu Exterior Harmonics {MAP_L}x{MAP_L} "
-                 f"(median $|\\epsilon|$ = {np.nanmedian(np.abs(err)):.0f}%)", fontsize=10.5 * fs)
+                 f"(median $|\\epsilon|$ = {np.nanmedian(np.abs(err)):.0f}%)")
     cb = fig.colorbar(im, ax=ax, pad=0.01, fraction=0.03)
-    cb.set_label("Acceleration Error [%]", fontsize=9.5 * fs)
+    cb.set_label("Acceleration Error [%]")
     bxs = []
     for c, o in enumerate(out):
         m = o["maps"]
         for r, (key, lab) in enumerate((("sh", f"SH {MAP_L}x{MAP_L}"), ("ch", "CH (12,12) a priori"))):
             bx = fig.add_subplot(gs[1 + r, c])
             bxs.append(bx)
-            im2 = bx.pcolormesh(m["e"], m["e"], np.clip(m[key], -10, 10), cmap="seismic", vmin=-10, vmax=10, shading="nearest")
-            bx.plot(0, 0, "k+", ms=10, mew=1.2)
+            im2 = bx.pcolormesh(m["e"], m["e"], np.clip(m[key], -10, 10), cmap="RdBu_r", vmin=-10, vmax=10, shading="nearest")
+            bx.plot(0, 0, "k+", ms=7, mew=0.85)
             bx.set_aspect("equal")
-            bx.set_title(f"{o['name'].replace('_', ' ')}: {lab}\nmedian $|\\epsilon|$ = {np.nanmedian(np.abs(m[key])):.2f}%",
-                         fontsize=9.5 * fs)
+            bx.set_title(f"{o['name'].replace('_', ' ')}: {lab}\nmedian $|\\epsilon|$ = {np.nanmedian(np.abs(m[key])):.2f}%")
             if r == 1:
-                bx.set_xlabel("East [m]", fontsize=9.5 * fs)
+                bx.set_xlabel("East [m]")
             if c == 0:
-                bx.set_ylabel("North [m]", fontsize=9.5 * fs)
+                bx.set_ylabel("North [m]")
     cb2 = fig.colorbar(im2, ax=bxs, pad=0.015, fraction=0.025)
-    cb2.set_label("Acceleration Error [%]", fontsize=9.5 * fs)
+    cb2.set_label("Acceleration Error [%]")
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
 
@@ -2077,17 +2077,17 @@ def fig_degree_errors(out, path):
     import ryugu_sci_ejecta_srif as S
 
     plt, G, fs = S._style()
-    fig, axs = plt.subplots(1, len(out), figsize=(13.4, 4.4), squeeze=False)
+    fig, axs = plt.subplots(1, len(out), figsize=(FIG.TXT_W, 2.35), squeeze=False)
     for ax, o in zip(axs[0], out):
-        ax.axhspan(1e3 * o["w"].min(), 1e3 * o["w"].max(), color="0.88", zorder=0, label="Data weights")
-        ax.semilogy(SH_DEGREES, 1e3 * np.maximum(o["dr_sh"], 1e-7), "-o", color="#B2182B", ms=5, lw=1.6, label="Exterior SH")
+        ax.axhspan(1e3 * o["w"].min(), 1e3 * o["w"].max(), color="0.88", zorder=0, label="Data Weights")
+        ax.semilogy(SH_DEGREES, 1e3 * np.maximum(o["dr_sh"], 1e-7), "-o", color=FIG.VERMILLION, ms=3.5, lw=1.1, label="Exterior SH")
         ks = sorted(o["dr_trunc"])
-        ax.semilogy(ks, [1e3 * max(o["dr_trunc"][k], 1e-7) for k in ks], "-s", color=S.CH_VIOLET, ms=5, lw=1.8,
-                    label="CH (M = N = degree)")
+        ax.semilogy(ks, [1e3 * max(o["dr_trunc"][k], 1e-7) for k in ks], "-s", color=S.CH_VIOLET, ms=3.5, lw=1.25,
+                    label="CH (M = N = Degree)")
         S._grid(ax)
-        ax.set_xlabel("Degree", fontsize=10 * fs)
-        ax.set_title(f"{o['name'].replace('_', ' ')} ($r/R_B$ {o['rr'][0]:.2f}-{o['rr'][1]:.2f})", fontsize=10 * fs)
-    axs[0, 0].set_ylabel("Arc Position Prediction Error [mm]", fontsize=10 * fs)
+        ax.set_xlabel("Degree")
+        ax.set_title(f"{o['name'].replace('_', ' ')} ($r/R_B$ {o['rr'][0]:.2f}-{o['rr'][1]:.2f})")
+    axs[0, 0].set_ylabel("Arc Position Prediction Error [mm]")
     hs, ls = axs[0, 0].get_legend_handles_labels()
     S._legend_below(fig, hs, ls, fs, bottom=0.18)
     S._save(G, plt, fig, path)
@@ -2105,9 +2105,9 @@ def fig_recon_comparison(out, path):
 
     plt, G, fs = S._style()
     comp = COMP_NAMES
-    cols = {"Constant-density polyhedron": "#E69F00", "SH 8": "#B2182B", "LIDAR-derived trajectory": "#0072B2"}
+    cols = {"Constant-density polyhedron": FIG.ORANGE, "SH 8": FIG.VERMILLION, "LIDAR-derived trajectory": FIG.BLUE}
     # (the LIDAR curve: offset and linear drift removed)
-    fig, axs = plt.subplots(len(out), 3, figsize=(13.4, 3.1 * len(out) + 1.2), squeeze=False)
+    fig, axs = plt.subplots(len(out), 3, figsize=FIG.size(13.4, 3.1 * len(out) + 1.2), squeeze=False)
     for r, o in enumerate(out):
         F, td, sd = o["F"], o["td"], 1e3 * o["s_ch"]
         curves = {k: 1e3 * v for k, v in o["recon"].items()}
@@ -2133,36 +2133,35 @@ def fig_recon_comparison(out, path):
         b, high = F["b"], np.asarray(F["high"], bool)
         for k in range(3):
             ax = axs[r, k]
-            for f_, col in ((3, "#F8C8C8"), (2, "#FCE8A8"), (1, "#B8DCA0")):
+            for f_, col in ((3, FIG.tint(FIG.VERMILLION, 0.25)), (2, FIG.tint(FIG.ORANGE, 0.3)), (1, FIG.tint(FIG.GREEN, 0.3))):
                 ax.fill_between(td, -f_ * sd[:, k], f_ * sd[:, k], color=col, lw=0, zorder=0)
-            ax.plot(td, 3 * sd[:, k], color="#D62728", ls="--", lw=0.8)
-            ax.plot(td, -3 * sd[:, k], color="#D62728", ls="--", lw=0.8)
+            ax.plot(td, 3 * sd[:, k], color=FIG.WINE, ls="--", lw=0.55)
+            ax.plot(td, -3 * sd[:, k], color=FIG.WINE, ls="--", lw=0.55)
             for j in np.flatnonzero(high):
                 ax.axvspan(b[j], b[j + 1], color="0.55", alpha=0.35, lw=0, zorder=1)
             if _t_imp(F) is not None:
-                ax.axvline(_t_imp(F), color="k", ls="-.", lw=1.0)
+                ax.axvline(_t_imp(F), color="k", ls="-.", lw=0.7)
             for lab, v in curves.items():
-                ax.plot(td, v[:, k], color=cols[lab], lw=1.8, ls="--" if lab.startswith("LIDAR") else "-", label=lab)
-            ax.axhline(0, color="0.3", lw=0.6)
+                ax.plot(td, v[:, k], color=cols[lab], lw=1.25, ls="--" if lab.startswith("LIDAR") else "-", label=lab)
+            ax.axhline(0, color="0.3", lw=0.4)
             lim = 1.15 * max(np.nanmax(np.abs(np.vstack([v[:, k] for v in curves.values()]))), 3 * sd[:, k].max())
             ax.set_ylim(-lim, lim)
             S._grid(ax)
-            ax.set_title(f"$\\Delta${comp[k]}" + (f" — {o['name'].replace('_', ' ')}" if k == 0 else ""), fontsize=9.5 * fs,
-                         loc="left")
+            ax.set_title(f"$\\Delta${comp[k]}" + (f" — {o['name'].replace('_', ' ')}" if k == 0 else ""), loc="left")
             if k == 0:
-                ax.set_ylabel("Difference [mm]", fontsize=9.5 * fs)
+                ax.set_ylabel("Difference [mm]")
             if r == len(out) - 1:
-                ax.set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
-    hs = [S._handle(plt, color=c, lw=1.8, ls="--" if k.startswith("LIDAR") else "-") for k, c in cols.items()]
-    hs += [S._handle(plt, color=c, lw=8) for c in ("#B8DCA0", "#FCE8A8", "#F8C8C8")]
+                ax.set_xlabel("Time from Epoch [s]")
+    hs = [S._handle(plt, color=c, lw=1.25, ls="--" if k.startswith("LIDAR") else "-") for k, c in cols.items()]
+    hs += [S._handle(plt, color=c, lw=5.6) for c in (FIG.tint(FIG.GREEN, 0.3), FIG.tint(FIG.ORANGE, 0.3), FIG.tint(FIG.VERMILLION, 0.25))]
     labs = ["Constant-density polyhedron", "SH 8", "LIDAR-derived (offset, drift removed)", r"CH $1\sigma$", r"$2\sigma$",
             r"$3\sigma$"]
     if any(np.asarray(o["F"]["high"], bool).any() for o in out):
-        hs.append(S._handle(plt, color="0.55", lw=8, alpha=0.5))
+        hs.append(S._handle(plt, color="0.55", lw=5.6, alpha=0.5))
         labs.append("High process noise")
     hs.append(S._handle(plt, color="k", ls="-."))
     labs.append("Impulsive maneuver")
-    fig.suptitle("Relative to the CH Reconstruction, Arc RTN Frames", fontsize=10.5 * fs, y=0.995)
+    fig.suptitle("Relative to the CH Reconstruction, Arc RTN Frames", y=0.995)
     S._legend_below(fig, hs, labs, fs, ncol=4, bottom=0.11, tight=False)
     fig.subplots_adjust(top=0.94, hspace=0.38)
     S._save(G, plt, fig, path)
@@ -2300,8 +2299,8 @@ def fig_ch_vs_sh(out, path):
 
     plt, G, fs = S._style()
     shown = (4, 8, 16)
-    sh_cols = {4: "#FDB863", 8: "#E66101", 16: "#B2182B"}
-    fig, axs = plt.subplots(len(out), 3, figsize=(13.4, 3.3 * len(out) + 1.1), squeeze=False,
+    sh_cols = {4: FIG.ORANGE, 8: FIG.VERMILLION, 16: FIG.WINE}
+    fig, axs = plt.subplots(len(out), 3, figsize=FIG.size(13.4, 3.3 * len(out) + 1.1), squeeze=False,
                             gridspec_kw=dict(width_ratios=[1.1, 1.1, 0.9], wspace=0.3, hspace=0.42))
     for r, o in enumerate(out):
         td, best = o["td"], o["Lbest"]
@@ -2310,33 +2309,33 @@ def fig_ch_vs_sh(out, path):
         for L in degs:
             i = SH_DEGREES.index(L)
             lab = f"SH {L}" + (" (best)" if L == best else "")
-            axs[r, 0].semilogy(td, 100 * o["e_sh"][i], color=cols[L], lw=1.4, ls="--" if L == best else "-", label=lab)
-            axs[r, 1].semilogy(td, np.maximum(1e3 * o["drt_sh"][i], 1e-4), color=cols[L], lw=1.4,
+            axs[r, 0].semilogy(td, 100 * o["e_sh"][i], color=cols[L], lw=1, ls="--" if L == best else "-", label=lab)
+            axs[r, 1].semilogy(td, np.maximum(1e3 * o["drt_sh"][i], 1e-4), color=cols[L], lw=1,
                                ls="--" if L == best else "-")
-        axs[r, 0].semilogy(td, 100 * o["e_ch"], color=S.CH_VIOLET, lw=2.6, label="CH")
-        axs[r, 1].semilogy(td, np.maximum(1e3 * o["drt_ch"], 1e-4), color=S.CH_VIOLET, lw=2.6)
+        axs[r, 0].semilogy(td, 100 * o["e_ch"], color=S.CH_VIOLET, lw=1.8, label="CH")
+        axs[r, 1].semilogy(td, np.maximum(1e3 * o["drt_ch"], 1e-4), color=S.CH_VIOLET, lw=1.8)
         axs[r, 1].axhspan(1e3 * o["w"].min(), 1e3 * o["w"].max(), color="0.85", zorder=0)
         labs = ["CH"] + [f"SH {L}" for L in shown] + [f"SH {best}"]
         vals = [o["b_ch"]] + [o["b_sh"][SH_DEGREES.index(L)] for L in shown] + [o["b_sh"][SH_DEGREES.index(best)]]
-        axs[r, 2].bar(range(len(labs)), vals, color=[S.CH_VIOLET] + [sh_cols[L] for L in shown] + ["0.35"], edgecolor="k", lw=0.4)
-        axs[r, 2].axhline(1.0, color="k", lw=1.0)
+        axs[r, 2].bar(range(len(labs)), vals, color=[S.CH_VIOLET] + [sh_cols[L] for L in shown] + ["0.35"], edgecolor="k", lw=0.3)
+        axs[r, 2].axhline(1.0, color="k", lw=0.7)
         axs[r, 2].set_xticks(range(len(labs)))
-        axs[r, 2].set_xticklabels(labs, fontsize=8 * fs)
+        axs[r, 2].set_xticklabels(labs)
         axs[r, 2].set_yscale("log")
         axs[r, 0].set_ylabel(f"{o['name'].replace('_', ' ')}\n($r/R_B$ {o['rr'][0]:.2f}-{o['rr'][1]:.2f})\n"
-                             "Accel. Error [%]", fontsize=8.5 * fs)
-        axs[r, 1].set_ylabel("Position Error [mm]", fontsize=8.5 * fs)
-        axs[r, 2].set_ylabel(r"Bias of $g$ / $\sigma_{\rm post}$", fontsize=8.5 * fs)
+                             "Accel. Error [%]")
+        axs[r, 1].set_ylabel("Position Error [mm]")
+        axs[r, 2].set_ylabel(r"Bias of $g$ / $\sigma_{\rm post}$")
         for ax in axs[r]:
             S._grid(ax)
         if r == 0:
-            axs[r, 0].set_title("Gravity Model Error Along the Arc", fontsize=10 * fs)
-            axs[r, 1].set_title("Trajectory Error (Data Weights Shaded)", fontsize=10 * fs)
-            axs[r, 2].set_title("Bias of the Estimated Gravity", fontsize=10 * fs)
+            axs[r, 0].set_title("Gravity Model Error Along the Arc")
+            axs[r, 1].set_title("Trajectory Error (Data Weights Shaded)")
+            axs[r, 2].set_title("Bias of the Estimated Gravity")
         if r == len(out) - 1:
-            axs[r, 0].set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
-            axs[r, 1].set_xlabel("Time from Epoch [s]", fontsize=9.5 * fs)
-        axs[r, 0].legend(fontsize=7.5 * fs, ncol=2, loc="best")
+            axs[r, 0].set_xlabel("Time from Epoch [s]")
+            axs[r, 1].set_xlabel("Time from Epoch [s]")
+        axs[r, 0].legend(ncol=2, loc="best")
     fig.subplots_adjust(left=0.1, right=0.99, top=0.95, bottom=0.07)
     S._save(G, plt, fig, path)
     print(f"  figure {path.relative_to(PROJECT_DIR)}")
@@ -2412,16 +2411,16 @@ def nuisance(event=None):
     print(f"\n  table {(TAB_DIR / 'ryugu_lowalt_nuisance.tex').relative_to(PROJECT_DIR)}")
     # figure: posterior sigma(g_U) versus arc length, with the prior and a T^-5/2 reference
     plt, G, fs = S._style()
-    fig, ax = plt.subplots(figsize=(8.6, 5.0))
-    cols = ["#0072B2", "#D55E00", "#009E73"]
+    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.16))
+    cols = [FIG.BLUE, FIG.VERMILLION, FIG.GREEN]
     hs, ls = [], []
     for (n, (cv, s0)), col in zip(curves.items(), cols):
         lab = pretty.get(n, n)
-        ax.plot(cv[:, 0], 1e5 * cv[:, 3], "-o", color=col, lw=1.8, ms=6)
-        ax.axhline(1e5 * s0, color=col, ls=":", lw=1.3)
-        hs.append(S._handle(plt, color=col, marker="o", lw=1.8, ms=6))
+        ax.plot(cv[:, 0], 1e5 * cv[:, 3], "-o", color=col, lw=1.25, ms=4.2)
+        ax.axhline(1e5 * s0, color=col, ls=":", lw=0.9)
+        hs.append(S._handle(plt, color=col, marker="o", lw=1.25, ms=4.2))
         ls.append(lab)
-    hs += [S._handle(plt, color="k", ls=":", lw=1.3)]
+    hs += [S._handle(plt, color="k", ls=":", lw=0.9)]
     ls += ["A Priori $1\\sigma$"]
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -2433,9 +2432,9 @@ def nuisance(event=None):
     ax.set_xlim(12, 85)
     ax.set_ylim(0.25, 2.0)
     S._grid(ax)
-    ax.set_xlabel("Arc Length $T$ [s]", fontsize=10 * fs)
-    ax.set_ylabel(r"Formal $1\sigma$ of $g_R$ [$10^{-5}$ m/s$^2$]", fontsize=10 * fs)
-    ax.set_title("Radial Gravity Uncertainty Versus Arc Length", fontsize=11 * fs)
+    ax.set_xlabel("Arc Length $T$ [s]")
+    ax.set_ylabel(r"Formal $1\sigma$ of $g_R$ [$10^{-5}$ m/s$^2$]")
+    ax.set_title("Radial Gravity Uncertainty Versus Arc Length")
     S._legend_below(fig, hs, ls, fs, bottom=0.2)
     path = IMG_OUT / "ryugu_lowalt_arc_length.pdf"
     S._save(G, plt, fig, path)

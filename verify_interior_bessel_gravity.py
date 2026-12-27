@@ -79,6 +79,7 @@ matplotlib.use("Agg")
 import matplotlib as mpl
 import matplotlib.pyplot as plt
 from matplotlib.backends.backend_pdf import PdfPages
+import figstyle as FIG  # shared figure style (MCMC journal look)
 
 # ---------------------------------------------------------------------
 # Global truncation parameters (raise for more accuracy, lower for speed)
@@ -93,7 +94,7 @@ L_POT = 1200  # radial modes for the potential figures
 
 OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "Images")
 
-USETEX = True  # LaTeX typesetting (matches the rest of the repo)
+USETEX = FIG.USE_TEX  # LaTeX typesetting only if figstyle uses it (FIGSTYLE_TEX=1)
 BM = r"\bm" if USETEX else r"\mathbf"  # \bm exists only under real LaTeX
 
 np.seterr(all="ignore")
@@ -864,65 +865,18 @@ def test_region_of_validity(tab, src, masses, L=1500, Nmax=30):
 # PART II -- figures, drawn with the routines verified in Part I
 # #####################################################################
 # ---------------------------------------------------------------------
-# House style: serif/LaTeX text, colour-blind-safe palette, thin frames,
-# inward ticks, and figures sized for a 7.2 in journal text block so the
-# lettering stays legible at print size.
+# House style: the shared figstyle (MCMC journal look), applied on import.
 # ---------------------------------------------------------------------
-mpl.rcParams.update(
-    {
-        "text.usetex": USETEX,
-        "font.family": "serif",
-        "text.latex.preamble": r"\usepackage{amsmath}"
-        r"\usepackage{amssymb}"
-        r"\usepackage{mathrsfs}"
-        r"\usepackage{bm}",
-        "mathtext.fontset": "cm",
-        "font.size": 9,
-        "axes.labelsize": 10,
-        "axes.titlesize": 10,
-        "legend.fontsize": 8,
-        "xtick.labelsize": 8.5,
-        "ytick.labelsize": 8.5,
-        "figure.dpi": 130,
-        "savefig.dpi": 400,
-        "savefig.bbox": "tight",
-        "savefig.pad_inches": 0.03,
-        "axes.grid": True,
-        "grid.alpha": 0.25,
-        "grid.linewidth": 0.5,
-        "axes.axisbelow": True,
-        "axes.linewidth": 0.8,
-        "xtick.direction": "in",
-        "ytick.direction": "in",
-        "xtick.top": True,
-        "ytick.right": True,
-        "xtick.major.width": 0.8,
-        "ytick.major.width": 0.8,
-        "xtick.minor.visible": False,
-        "lines.linewidth": 1.3,
-        "lines.markeredgewidth": 0.9,
-        "legend.framealpha": 0.92,
-        "legend.edgecolor": "0.75",
-        "legend.fancybox": False,
-        "legend.borderpad": 0.4,
-        "legend.handlelength": 2.4,  # long enough to show dash patterns
-        "legend.columnspacing": 1.1,
-        "legend.labelspacing": 0.35,
-        "figure.facecolor": "white",
-        "savefig.facecolor": "white",
-        "pdf.compression": 6,
-    }
-)
 
-C_SERIES = "#0077BB"  # blue   -- the Bessel series
-C_CLOSED = "#E6001A"  # red    -- the closed form / ground truth
-C_ALT = "#009988"     # teal   -- third case
-C_ORANGE = "#F08C00"  # orange -- Dirichlet / second case
-C_PURPLE = "#AA3377"  # purple -- fourth case
-C_GREY = "#7f7f7f"
-C_MARK = "#882255"    # dark red -- annotations on the continuation
+C_SERIES = FIG.BLUE  # blue   -- the Bessel series
+C_CLOSED = FIG.VERMILLION  # red    -- the closed form / ground truth
+C_ALT = FIG.GREEN     # teal   -- third case
+C_ORANGE = FIG.ORANGE  # orange -- Dirichlet / second case
+C_PURPLE = FIG.PURPLE  # purple -- fourth case
+C_GREY = FIG.GREY
+C_MARK = FIG.WINE    # dark red -- annotations on the continuation
 
-FIGW = 7.2  # full text-block width, inches
+FIGW = FIG.TXT_W  # full text-block width, inches
 
 
 def save(fig, stem, pdf=None):
@@ -934,7 +888,7 @@ def save(fig, stem, pdf=None):
     plt.close(fig)
 
 
-def band(ax, x0, x1, color="#cfe6f7", alpha=0.5):
+def band(ax, x0, x1, color=FIG.tint(FIG.SKY, 0.3), alpha=0.5):
     """Shade a region of validity behind everything else."""
     return ax.axvspan(x0, x1, color=color, alpha=alpha, lw=0, zorder=-5)
 
@@ -1006,7 +960,7 @@ def fig1(tab):
             alpha=0.5,
             solid_capstyle="round",
             zorder=2,
-            label=r"closed form  $x_<^{n}\,/\,[(2n{+}1)\,x_>^{\,n+1}]$",
+            label=r"Closed Form  $x_<^{n}\,/\,[(2n{+}1)\,x_>^{\,n+1}]$",
         )
         ax.plot(
             xs[::7],
@@ -1035,7 +989,6 @@ def fig1(tab):
     fig.suptitle(
         r"Theorem, Part (I): the $\ell$-sum of spherical Bessel products "
         r"collapses to a power law",
-        fontsize=11,
     )
     return fig
 
@@ -1064,7 +1017,7 @@ def fig5(tab):
         lw=2.8,
         alpha=0.5,
         zorder=1,
-        label=r"exact potential",
+        label=r"Exact Potential",
     )
     for k, (Rs, col) in enumerate(zip([0.80, 1.00, 1.60], cols)):
         rr = np.linspace(0.0, 0.995 * Rs, 90)
@@ -1086,8 +1039,8 @@ def fig5(tab):
     ax.set_xlim(0, 1.62)
     ax.set_xlabel(r"$r$")
     ax.set_ylabel(r"$V$")
-    ax.set_title(r"homogeneous ball of radius $a=0.8$")
-    ax.legend(loc="upper right", fontsize=7.6)
+    ax.set_title(r"Homogeneous Ball of Radius $a=0.8$")
+    ax.legend(loc="upper right")
 
     ax = axes[1]
     for Rs, col in zip([0.80, 1.00, 1.60], cols):
@@ -1104,16 +1057,16 @@ def fig5(tab):
             label=r"$\check{R}^{*}_{e}=%.2f$" % Rs,
         )
     ax.axvline(a_body, color=C_GREY, ls=":", lw=0.9)
-    tag(ax, a_body, 0.05, r"$\;$body surface", ha="left", color="0.35", fontsize=7.5)
+    tag(ax, a_body, 0.05, r"$\;$body surface", ha="left", color="0.35", fontsize=FIG.FS_TEXT)
     ax.set_ylim(1e-17, 1e-5)
     ax.set_xlim(0, 1.62)
     ax.set_xlabel(r"$r$")
-    ax.set_ylabel(r"relative error")
-    ax.set_title(r"exactness holds through the surface")
-    ax.legend(loc="upper left", fontsize=7.6)
+    ax.set_ylabel(r"Relative Error")
+    ax.set_title(r"Exactness Holds Through the Surface")
+    ax.legend(loc="upper left")
 
     fig.suptitle(
-        r"Theorem, Part (II) + Corollary (validity inside the mass)", fontsize=11
+        r"Theorem, Part (II) + Corollary (Validity Inside the Mass)"
     )
     return fig
 
@@ -1148,7 +1101,7 @@ def fig6(tab):
 
     ax = axes[0, 0]
     band(ax, 0, 1)
-    ax.plot(xs, vn, color=C_CLOSED, lw=2.8, alpha=0.5, zorder=1, label=r"true potential")
+    ax.plot(xs, vn, color=C_CLOSED, lw=2.8, alpha=0.5, zorder=1, label=r"True Potential")
     ax.plot(
         xs[::4],
         vs[::4],
@@ -1158,22 +1111,22 @@ def fig6(tab):
         mfc="none",
         mew=0.85,
         zorder=2,
-        label=r"interior Bessel series",
+        label=r"Interior Bessel Series",
     )
     ax.axvline(1.0, color="k", lw=1.0)
     ax.axvline(a_body, color=C_GREY, ls=":", lw=0.9)
     ax.set_ylabel(r"$V$")
-    ax.set_title(r"homogeneous ball, $R^{*}_{e}=0.95$, $\check{R}^{*}_{e}=1$")
-    ax.legend(loc="upper right", fontsize=7.6)
+    ax.set_title(r"Homogeneous Ball, $R^{*}_{e}=0.95$, $\check{R}^{*}_{e}=1$")
+    ax.legend(loc="upper right")
 
     ax = axes[1, 0]
     band(ax, 0, 1)
     ax.semilogy(xs, np.abs(vs - vn) / np.abs(vn) + 1e-17, color=C_SERIES, lw=1.2)
     ax.axvline(1.0, color="k", lw=1.0)
     ax.set_ylim(1e-16, 5)
-    ax.set_ylabel(r"relative deviation")
+    ax.set_ylabel(r"Relative Deviation")
     ax.set_xlabel(r"$r/\check{R}^{*}_{e}$")
-    tag(ax, 0.5, 0.09, r"exact to machine precision", ha="center", color="#11555f")
+    tag(ax, 0.5, 0.09, r"exact to machine precision", ha="center", color=FIG.GREEN)
     ax.axvline(2 - a_body, color=C_MARK, ls="-.", lw=1.0)
     tag(ax, 2 - a_body, 0.22, r"$\;2-\tilde{R}_{e}$", color=C_MARK, ha="left")
 
@@ -1209,19 +1162,19 @@ def fig6(tab):
         mfc="none",
         mew=0.85,
         zorder=2,
-        label=r"interior Bessel series",
+        label=r"Interior Bessel Series",
     )
     ax.axvline(1.0, color="k", lw=1.0)
     ax.axvline(0.50, color=C_GREY, ls=":", lw=0.9)
     ax.set_ylabel(r"$V$")
-    ax.set_title(r"three-lump body, $R^{*}_{e}=0.5$, $\check{R}^{*}_{e}=1$")
-    ax.legend(loc="upper right", fontsize=7.6)
+    ax.set_title(r"Three-lump Body, $R^{*}_{e}=0.5$, $\check{R}^{*}_{e}=1$")
+    ax.legend(loc="upper right")
     tag(
         ax,
         1.52,
         0.70,
         "converges, but to an\nunphysical continuation",
-        fontsize=8,
+        fontsize=FIG.FS_TEXT,
         color=C_MARK,
         ha="center",
         va="top",
@@ -1238,19 +1191,19 @@ def fig6(tab):
         1.4e-6,
         r"$N_{\max}$ truncation floor",
         transform=ax.get_yaxis_transform(),
-        fontsize=7.4,
+        fontsize=FIG.FS_TEXT,
         color="0.35",
         va="bottom",
     )
     ax.axvline(1.5, color=C_MARK, ls="-.", lw=1.0)
     tag(ax, 1.5, 0.22, r"$\;2-\tilde{R}_{e}$", color=C_MARK, ha="left")
     ax.set_ylim(1e-11, 5)
-    ax.set_ylabel(r"relative deviation")
+    ax.set_ylabel(r"Relative Deviation")
     ax.set_xlabel(r"$r/\check{R}^{*}_{e}$")
 
     for ax in axes[0]:
         ax.set_xlim(0, 2.0)
-        tag(ax, 0.5, 0.08, r"exact", fontsize=9.5, color="#11555f", ha="center")
+        tag(ax, 0.5, 0.08, r"exact", fontsize=FIG.FS_LABEL, color=FIG.GREEN, ha="center")
     for ax in axes[1]:
         tag(ax, 1.0, 0.90, r"$\;\check{R}^{*}_{e}$", va="top", ha="left", color="0.2")
 
@@ -1260,7 +1213,6 @@ def fig6(tab):
         "\n"
         r"(dash-dotted: where the mirrored continuation first parts "
         r"company with Newton)",
-        fontsize=10.5,
     )
     return fig
 
