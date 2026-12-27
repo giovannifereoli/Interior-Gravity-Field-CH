@@ -306,15 +306,18 @@ DASH = "─" * 65
 
 # Diagnostic panels are standalone.  The basis sweep uses small multiples,
 # as in GLOBAL_pt2, so different alpha values share axes and a colour scale.
-FS = (FIG.COL_W, 2.63)  # default standalone panel (same as the GLOBAL scripts)
-FS_MAP = (FIG.COL_W, 2.95)  # equal-aspect map with its own colour bar
+# Drawn at the printed width (new-aiaa \textwidth times the include fraction),
+# so 6-8 pt text prints at 6-8 pt.
+PAGE_W = FIG.AIAA_TW  # [in]
+FS = (0.55 * PAGE_W, 2.35)  # standalone panel (printed at 0.55 \textwidth)
+FS_ROW = (PAGE_W, 1.95)  # one row of three equal-aspect maps, full width
 
 
 # see the GLOBAL scripts: 3-D axis labels need a pad that tracks the font scale
 LPAD3D = 6.0
 
 
-def _save(fig, outdir, name, pad=None):
+def _save(fig, outdir, name, pad=None, bbox=None):
     """Tight-layout and tight-crop one standalone panel to `outdir/PREFIX+name`;
     no-op if outdir is None.  As in GLOBAL, except that constrained-layout
     figures (the basis-sweep small multiples) keep their own layout engine.
@@ -325,14 +328,16 @@ def _save(fig, outdir, name, pad=None):
     if not outdir:
         return
     os.makedirs(outdir, exist_ok=True)
-    if fig.get_layout_engine() is None:
+    if fig.get_layout_engine() is None and bbox is None:
         with warnings.catch_warnings():  # 3-D axes: "not compatible" is harmless
             warnings.simplefilter("ignore", UserWarning)
             fig.tight_layout()
     kw = {"pad_inches": pad} if pad is not None else {}
+    if bbox is None:  # the crop is exactly the canvas width it prints at
+        FIG.fit_width(fig, pad=pad)
     buf = io.BytesIO()
     fmt = os.path.splitext(name)[1][1:] or "pdf"
-    fig.savefig(buf, format=fmt, bbox_inches="tight", **kw)
+    fig.savefig(buf, format=fmt, bbox_inches="tight" if bbox is None else bbox, **kw)
     _write_bytes(os.path.join(outdir, PREFIX + name), buf.getvalue())
 
 
@@ -375,8 +380,8 @@ CBAR = dict(pad=0.02, fraction=0.030)  # colour bar of a standalone map
 
 
 def _grid(ax, **kw):
-    """GLOBAL's grid: dotted, major and minor, behind the data."""
-    ax.grid(True, which="both", **kw)
+    """The shared faint grid (major ticks only), behind the data."""
+    ax.grid(True, **kw)
     ax.set_axisbelow(True)
 
 
@@ -397,12 +402,8 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
     """Shade the 1σ, 2σ and 3σ noise levels under a coefficient spectrum and
     set the x-limits to match (GLOBAL `sigma_bands`, same figure grammar).
 
-    A CONTINUOUS ramp, not three flat steps: shading the noise as a gradient
-    that darkens toward the axis says "more likely here" without drawing edges
-    the eye reads as features.  Built from many thin fills because
-    `fill_between` takes one colour — 64 of them is visually continuous at
-    print resolution — with a hairline at 1, 2 and 3 sigma so the levels can
-    still be READ off, each named once just outside the right spine.
+    Three flat grey bands, darkest at 1σ, with a hairline at 1, 2 and 3 sigma
+    so the levels can be READ off, each named once just outside the right spine.
 
     Carried FLAT to the frame, `pad` beyond the first and last group: stopped
     at the groups, the fill left a blank strip at either end of the axis.
@@ -411,18 +412,11 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
     y_sig = np.asarray(y_sig, float)
     xe = np.r_[xs[0] - pad, xs, xs[-1] + pad]
     ye = np.r_[y_sig[0], y_sig, y_sig[-1]]
-    n_ramp = 64
-    for t in np.linspace(3.0, 3.0 / n_ramp, n_ramp):
-        ax.fill_between(
-            xe,
-            0.0,
-            t * ye,
-            facecolor=_sigma_shade(t / 3.0),  # 1 at the outer edge, ~0 at axis
-            edgecolor="none",
-            zorder=1,
-        )
+    # flat grey bands, darkest at 1 sigma (the MCMC repository's sigma spans)
+    for k, g in ((3, "0.95"), (2, "0.91"), (1, "0.86")):
+        ax.fill_between(xe, 0.0, k * ye, facecolor=g, edgecolor="none", zorder=1)
     for k in (3, 2, 1):
-        ax.plot(xe, k * ye, color=FIG.GREY, lw=0.4, zorder=1)
+        ax.plot(xe, k * ye, color="0.7", lw=0.4, zorder=1)
         # outside the frame: inside, the label would sit on its own hairline
         ax.annotate(
             rf"{k}$\sigma$",
@@ -2071,14 +2065,12 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
 
     def _decor(ax):
         """Footprint circle, equal aspect and axis labels, on every map."""
-        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.85, alpha=0.65)
+        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.6, alpha=0.65)
         ax.set_aspect("equal")
         ax.set_xlabel(rf"$x-x_0$  [{_UL['len']}]")
         ax.set_ylabel(rf"$y-y_0$  [{_UL['len']}]")
 
-    fig4, axs4 = plt.subplots(
-        1, 3, figsize=FIG.size(3 * FS_MAP[0], FS_MAP[1]), layout="constrained"
-    )
+    fig4, axs4 = plt.subplots(1, 3, figsize=FS_ROW, layout="constrained")
     for ax, mp, lab in (
         (
             axs4[0],
@@ -2115,42 +2107,44 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
     fig_m, ax = plt.subplots(figsize=FS)
     e, sd = mc["dM_err"], mc["an_sigma_dM"]
     if sd > 0:
-        ax.hist(
-            e,
-            bins=60,
-            density=True,
-            color=CH_VIOLET,  # GLOBAL case_hist: CH case colour
-            alpha=0.75,
-            edgecolor="k",
-            lw=0.35,
-            label="Monte-Carlo Draws",
-        )
+        # MCMC histogram: translucent fill + outline; the analytic Gaussian in
+        # vermillion over it (the SRIF curve of the MCMC figures), its ±1σ as
+        # dashed vermillion verticals
+        h_mc = FIG.hist_step(ax, e, 60, FIG.BLUE, density=True, zorder=2,
+                             label="Monte-Carlo Draws")
         xg = np.linspace(e.min(), e.max(), 400)
         ax.plot(
             xg,
             np.exp(-0.5 * (xg / sd) ** 2) / (sd * np.sqrt(2 * np.pi)),
-            color="k",
-            lw=1.55,
+            color=FIG.VERMILLION,
+            lw=1.1,
             zorder=4,
             label=r"Analytic $N(0,\sigma_{\Delta M}^{2})$",
         )
         for k in (-1, 1):
             ax.axvline(
                 k * sd,
-                color="0.30",
+                color=FIG.VERMILLION,
                 ls="--",
-                lw=1.05,
+                lw=0.8,
                 zorder=3,
                 label=r"Analytic $\pm\sigma_{\Delta M}$" if k == 1 else None,
             )
     else:
+        h_mc = None
         ax.axvline(0, color="k", label="Zero Assumed Mass Variance")
     ax.set_xlabel(
         rf"$\Delta M_{{\mathrm{{draw}}}}-\Delta M_{{\mathrm{{nominal}}}}$  [{_UL['mass']}]"
     )
     ax.set_ylabel(f"PDF  [1/{_U['mass']}]")
-    _grid(ax)
-    hist_legend(ax, ncol=3)  # three entries, one row above the axes
+    ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 2), useMathText=True)
+    ax.yaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+    _grid(ax, axis="y")
+    h_, l_ = ax.get_legend_handles_labels()
+    if h_mc is not None:
+        h_, l_ = [h_mc] + h_, ["Monte-Carlo Draws"] + l_
+    # three entries, one row above the axes (clear of the y offset text)
+    FIG.legend_above(ax, h_, l_, ncol=3, y=1.05, fontsize=FIG.FS_NOTE, columnspacing=1.0)
     _save(fig_m, outdir, "fig5_covariance_mass.pdf")
     return figs + [fig_m], mc
 
@@ -3482,28 +3476,7 @@ def plot_results(res, outdir=None):
     if outdir:
         os.makedirs(outdir, exist_ok=True)
 
-    def _nice_3d_axes(ax):
-        """GLOBAL's 3-D look (its fig 1 `make_plots`): the default panes with
-        their grid, default tick text, plain axis labels padded clear of the
-        numbers.  The ONE thing changed here is the depth sort, and only
-        because this panel draws a translucent body over a full-frame surface.
-        """
-        # mplot3d depth-sorts whole ARTISTS, and the terrain is ONE artist
-        # spanning the frame: whatever its alpha, the analysis cylinder was
-        # painted over and invisible at every view angle.  Turning the sort off
-        # makes zorder mean what it means in 2-D, and the cylinder — drawn last
-        # below — becomes a translucent overlay the site still reads through.
-        ax.computed_zorder = False
-        # 3-D labels sit beyond their tick labels; mplot3d's default 4 pt pad
-        # puts them on the numbers once the text is scaled up for print
-        ax.set_xlabel(f"x [{_UL['len']}]", labelpad=LPAD3D)
-        ax.set_ylabel(f"y [{_UL['len']}]", labelpad=LPAD3D)
-        # z needs a wider pad than x/y: its tick labels are the tallest numbers
-        # on the plot ("17.5"), and at LPAD3D the label sits on top of them
-        ax.set_zlabel(f"z [{_UL['len']}]", labelpad=LPAD3D * 1.9)
-        ax.view_init(elev=28, azim=-60)
-
-    def _draw_cylinder(ax, color=ACCENT, alpha=0.13, n_th=48, lw=1.5, label=None):
+    def _draw_cylinder(ax, color=ACCENT, alpha=0.13, n_th=48, lw=0.9, label=None):
         """GLOBAL `draw_cylinder`: translucent lateral wall, the two end rings
         and eight generatrices, so the wall reads as a wall and not as a tint.
 
@@ -3529,7 +3502,7 @@ def plot_results(res, outdir=None):
                 [cy + R * np.sin(t)] * 2,
                 [z0, z0 + H],
                 color=color,
-                lw=0.65,
+                lw=0.45,
                 alpha=0.6,
                 zorder=7,
             )
@@ -3551,61 +3524,57 @@ def plot_results(res, outdir=None):
     # single surface by Delta h shows precisely what changed and nothing that
     # did not.  The field points and the analysis cylinder go on the same axes,
     # so what moved and the volume it is measured over are one frame.
-    fig1 = plt.figure(figsize=(FIG.TXT_W, 5.86))
-    ax = fig1.add_subplot(111, projection="3d")
-    _nice_3d_axes(ax)
-
+    W1 = 0.62 * PAGE_W  # printed width
+    fig1 = plt.figure(figsize=(1.6 * W1, 1.3 * W1))
+    # orthographic camera, transparent panes, small ticks (the MCMC scenes);
+    # drawn in call order, so the cylinder lies over the terrain
+    ax = FIG.new_3d(fig1, view=(28.0, -60.0))
     dh = np.nan_to_num(res["h_post"] - res["h_pre"])
-    # CROP to a window about the TAG site.  Over the full 44 m patch the DTM
-    # edges carry scan artefacts as deep as the crater — those saturated red
-    # and blue streaks are registration noise, not terrain — and the 16 m
-    # cylinder is lost inside a patch three times its width.  Cropping removes
-    # the artefacts and lets the site fill the frame.
     W = 1.9 * R
     ix, iy = np.abs(gx - cx) <= W, np.abs(gy - cy) <= W
     sel = np.ix_(ix, iy)
     GXc, GYc, hc, dhc = GX[sel], GY[sel], res["h_pre"][sel], dh[sel]
-    # symmetric scale on the footprint, so the crater sets the colour range
     _inside = np.hypot(GXc - cx, GYc - cy) <= R
     v = float(np.percentile(np.abs(dhc[_inside]), 99)) or 1.0
     norm = mpl.colors.Normalize(-v, v)
     cmap = plt.get_cmap("RdBu_r")
-    ax.plot_surface(
-        GXc,
-        GYc,
-        hc,
-        facecolors=cmap(norm(dhc)),
-        rstride=1,
-        cstride=1,
-        linewidth=0,
-        antialiased=False,
-        shade=False,
-        alpha=0.97,
-        zorder=1,  # under the cylinder; see `_nice_3d_axes`
+    # Δh colour over SHADED RELIEF: the terrain's own slopes lit from the
+    # upper left, so boulders and the crater rim read as relief and not only
+    # as colour
+    from matplotlib.colors import LightSource
+
+    step = float(gx[1] - gx[0])
+    hs = LightSource(azdeg=315, altdeg=40).hillshade(hc, vert_exag=2.0, dx=step, dy=step)
+    rgb = cmap(norm(dhc))[..., :3] * (0.55 + 0.45 * hs)[..., None]
+    surf = ax.plot_surface(
+        GXc, GYc, hc, facecolors=rgb, rstride=1, cstride=1, linewidth=0,
+        antialiased=False, shade=False, zorder=1,
     )
+    surf.set_rasterized(True)
     _draw_cylinder(ax, label=r"Analysis Cylinder $R^*,\,H$")
-    # NOT `sm`: that name is the recovered sigma map further down this function
-    cbar_src = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
-    cbar_src.set_array([])
-    # pad clears the z label, which mplot3d places outboard of the z ticks;
-    # at 0.10 the bar sat on top of it
-    fig1.colorbar(cbar_src, ax=ax, pad=0.17, shrink=0.65).set_label(
-        rf"$\Delta h$  [{_UL['len']}]",
-    )
     ax.set_xlim(cx - W, cx + W)
     ax.set_ylim(cy - W, cy + W)
     ax.set_zlim(0, z0 + H)
-    # GLOBAL's `set_axes_true_shape`: the box aspect IS the data extent, so the
-    # 16 m cylinder over a 30 m window keeps its true proportions instead of
-    # being drawn into a tall thin box, and each axis gets a tick count scaled
-    # by its share of the largest extent — at the default locator the short z
-    # axis carried ten labels against the long axes' six.
-    _span = np.array([2.0 * W, 2.0 * W, z0 + H], float)
-    ax.set_box_aspect(_span)
-    for _axis, _f in zip((ax.xaxis, ax.yaxis, ax.zaxis), _span / _span.max()):
-        _axis.set_major_locator(mpl.ticker.MaxNLocator(nbins=max(3, round(5 * _f))))
-    ax.legend(loc="upper left")
-    _save(fig1, outdir, "fig1_geometry.pdf")
+    ax.set_box_aspect(np.array([2.0 * W, 2.0 * W, z0 + H], float))
+    L_ = _UL["len"]
+    FIG.style_3d(ax, labels=(f"$x$ [{L_}]", f"$y$ [{L_}]", f"$z$ [{L_}]"))
+    cax = fig1.add_axes([0.9, 0.3, 0.02, 0.4])
+    cbar_src = mpl.cm.ScalarMappable(norm=norm, cmap=cmap)
+    cbar_src.set_array([])
+    cb1 = fig1.colorbar(cbar_src, cax=cax)
+    cb1.set_label(rf"$\Delta h$  [{L_}]", fontsize=FIG.FS_TEXT)
+    cb1.ax.tick_params(labelsize=FIG.FS_SMALL)
+    leg1 = fig1.legend(loc="lower center", fontsize=FIG.FS_NOTE, borderaxespad=0.0)
+
+    def _attach(bb):  # colour bar right of the drawn box, legend above it
+        Wf, Hf = fig1.get_size_inches()
+        cax.set_position([(bb.x1 + 0.12) / Wf, (bb.y0 + 0.2 * bb.height) / Hf,
+                          0.07 / Wf, 0.6 * bb.height / Hf])
+        leg1.set_bbox_to_anchor(((bb.x0 + 0.5 * bb.width) / Wf, (bb.y1 + 0.02) / Hf),
+                                transform=fig1.transFigure)
+
+    crop1 = FIG.fit_3d(fig1, ax, W1, _attach, decorations=[cax, leg1])
+    _save(fig1, outdir, "fig1_geometry.pdf", bbox=crop1)
 
     # ── FIGURE 2 — what TAG changed ────────────────────────────────────
     # Everything static cancels in the difference, so the differences ARE the
@@ -3646,7 +3615,7 @@ def plot_results(res, outdir=None):
         sc = ax.pcolormesh(rc, zc, M.T, shading="gouraud", rasterized=True, **kw)
         cb = ax.get_figure().colorbar(sc, ax=ax, **CBAR)
         cb.set_label(label)
-        ax.axhline(0.0, color="0.3", ls="--", lw=0.75, zorder=1)  # the sheet plane
+        ax.axhline(0.0, color="0.3", ls="--", lw=0.6, zorder=1)  # the sheet plane
         # Equal-AREA radial axis, matching the equal-area cells above: the
         # draw is uniform in VOLUME, so the number of points per unit rho grows
         # as rho and a linear axis both bunches them at the rim and gives the
@@ -3667,7 +3636,7 @@ def plot_results(res, outdir=None):
         ax.set_ylabel(rf"$z-z_0$  [{_UL['len']}]")
         _grid(ax)
 
-    fig2, axs2 = plt.subplots(1, 3, figsize=FIG.size(3 * FS[0], FS[1]), layout="constrained")
+    fig2, axs2 = plt.subplots(1, 3, figsize=(PAGE_W, 1.95), layout="constrained")
     _field_cyl(axs2[0], dU / POT_SCALE, rf"$\Delta U$  [{_POT_LBL}]")
     _field_cyl(
         axs2[1],
@@ -3717,13 +3686,11 @@ def plot_results(res, outdir=None):
         ms,
         rms_m,
         "-o",
-        color=COLOR[2],
-        lw=1.25,
-        ms=6.3,
-        mec="k",
-        mew=0.5,
+        lw=0.9,
+        ms=4.0,
         zorder=5,
         label=r"Signal  $\Delta\mathbf{CS}$",
+        **FIG.marker(COLOR[2]),
     )
     if cov is not None:
         pct = r"\%" if USE_TEX else "%"
@@ -3733,14 +3700,14 @@ def plot_results(res, outdir=None):
             [],
             [],
             [],
-            facecolor=_sigma_shade(0.45),
+            facecolor="0.86",
             edgecolor="none",
             label=(r"OD $\sigma_{\Delta\mathbf{CS}}$"),
         )
         # Upper right: the signal curve falls by an order of magnitude across
         # the panel and the shading runs along the bottom, so the corner above
         # the tail of the signal is the only empty one.
-        ax.legend(frameon=False, loc="upper right")
+        FIG.legend_above(ax, ncol=2, fontsize=FIG.FS_NOTE, columnspacing=1.0)
     ax.set_yscale("log")
     # the ramp reaches down to zero, which a log axis cannot show, so the floor
     # still comes from the CURVE and the 1-sigma level (GLOBAL's fig 4)
@@ -3793,7 +3760,7 @@ def plot_results(res, outdir=None):
 
     def _decor3(ax):
         """Footprint circle, equal aspect and axis labels, on every Δσ map."""
-        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.85, alpha=0.65)
+        ax.plot(R * np.cos(tc), R * np.sin(tc), "k--", lw=0.6, alpha=0.65)
         ax.set_aspect("equal")
         ax.set_xlabel(rf"$x-x_0$  [{_UL['len']}]")
         ax.set_ylabel(rf"$y-y_0$  [{_UL['len']}]")
@@ -3818,9 +3785,7 @@ def plot_results(res, outdir=None):
 
     def _row3(mp, err, stage, fname):
         """One figure-3 row — estimate, truth, error — for ONE inversion stage."""
-        fig, axs = plt.subplots(
-            1, 3, figsize=FIG.size(3 * FS_MAP[0], FS_MAP[1]), layout="constrained"
-        )
+        fig, axs = plt.subplots(1, 3, figsize=FS_ROW, layout="constrained")
         for ax, (fld, lab) in zip(
             axs[:2],
             [
@@ -3885,26 +3850,26 @@ def plot_refinement(res, outdir=None):
 
     fig, ax = plt.subplots(figsize=FS)
     # the gain, as an area: everything between the flat sheet and the curve
-    ax.fill_between(p, rmse, rmse[0], color=CH_VIOLET, alpha=0.13, lw=0, zorder=1)
+    ax.fill_between(p, rmse, rmse[0], color=FIG.tint(CH_VIOLET, 0.14), lw=0, zorder=1)
     ax.axhline(
-        rmse[0], color="0.35", ls=":", lw=1.05, zorder=2, label="Flat Sheet (Pass 0)"
+        rmse[0], color="0.35", ls=":", lw=0.8, zorder=2, label="Flat Sheet (Pass 0)"
     )
     ax.plot(
         p,
         rmse,
         color=CH_VIOLET,
-        lw=1.7,
+        lw=1.0,
         marker="o",
-        ms=4.9,
+        ms=4.0,
         mfc="w",
         mec=CH_VIOLET,
-        mew=1.25,
+        mew=0.8,
         zorder=4,
         label="Terrain Refined",
     )
     # the kept map: the one filled marker on the curve
-    ax.plot(p[-1], rmse[-1], marker="o", ms=5.6, color=CH_VIOLET, zorder=5)
-    ax.legend(frameon=False, loc="upper right")
+    ax.plot(p[-1], rmse[-1], marker="o", ms=4.6, zorder=5, **FIG.marker(CH_VIOLET))
+    FIG.legend_above(ax, ncol=2, fontsize=FIG.FS_NOTE)
     ax.set_xlabel("Iteration [-]")
     ax.set_ylabel(rf"Map RMSE  [{pct} of $\max|\Delta\varrho|$]")
     ax.set_xlim(p[0], p[-1])
@@ -3982,7 +3947,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
                 np.flatnonzero(np.isclose(xs, rx))[0],
                 np.flatnonzero(np.isclose(ys, ry))[0],
                 marker="*",
-                ms=9.8,
+                ms=7.5,
                 color="w",
                 mec="k",
                 mew=0.55,
@@ -4012,7 +3977,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
     extend = (
         "both" if lower and upper else "min" if lower else "max" if upper else "neither"
     )
-    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.43), layout="constrained")
+    fig, axs = plt.subplots(1, 2, figsize=(PAGE_W, 3.05), layout="constrained")
 
     # 1. Every alpha and n_max, m_max collapsed by the median.
     im = axs[0].imshow(
@@ -4099,7 +4064,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
                 color="w",
                 mec="k",
                 mew=0.55,
-                ms=9.8,
+                ms=7.5,
                 ls="none",
                 label="Main-Run Basis",
             ),
@@ -4121,6 +4086,7 @@ def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
     destination = PdfPages(buf) if outdir else nullcontext()
     with destination as pdf:
         if pdf is not None:
+            FIG.fit_width(fig)  # crop exactly the printed width
             pdf.savefig(fig, bbox_inches="tight")
     if outdir:
         _write_bytes(
@@ -4232,7 +4198,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
                 np.flatnonzero(np.isclose(xs, rx))[0],
                 np.flatnonzero(np.isclose(ys, ry))[0],
                 marker="*",
-                ms=9.8,
+                ms=7.5,
                 color="w",
                 mec="k",
                 mew=0.55,
@@ -4255,7 +4221,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
         sec.set_yticks(lam[at], labels=[f"{v:.0f}" for v in lam[at]])
         sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]")
 
-    fig, axs = plt.subplots(1, 2, figsize=(FIG.TXT_W, 3.43), layout="constrained")
+    fig, axs = plt.subplots(1, 2, figsize=(PAGE_W, 3.05), layout="constrained")
 
     # 1. Every alpha and n_max, m_max collapsed by the median.
     im = axs[0].imshow(
@@ -4347,7 +4313,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
                 color="w",
                 mec="k",
                 mew=0.55,
-                ms=9.8,
+                ms=7.5,
                 ls="none",
                 label="Main-Run Basis",
             )
@@ -4380,6 +4346,7 @@ def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
     destination = PdfPages(buf) if outdir else nullcontext()
     with destination as pdf:
         if pdf is not None:
+            FIG.fit_width(fig)  # crop exactly the printed width
             pdf.savefig(fig, bbox_inches="tight")
     if outdir:
         _write_bytes(

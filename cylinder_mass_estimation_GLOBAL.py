@@ -4053,7 +4053,9 @@ def shaded_body(
     return pc
 
 
-def draw_cylinder(ax, cyl, color=ACCENT, alpha=0.20, n_th=48, lw=0.9, label=None):
+def draw_cylinder(
+    ax, cyl, color=ACCENT, alpha=0.20, n_th=48, lw=0.9, label=None, zorder=2
+):
     """
     Draw a `Cylinder` AS a cylinder — translucent lateral surface plus the two
     end rings — instead of scattering the field points that happen to sample it.
@@ -4091,7 +4093,7 @@ def draw_cylinder(ax, cyl, color=ACCENT, alpha=0.20, n_th=48, lw=0.9, label=None
         edgecolor="none",
         antialiased=False,
         shade=False,
-        zorder=2,
+        zorder=zorder,
     )
     for z0 in zz:  # end rings, so the footprint reads even at grazing angles
         c = np.stack(
@@ -4106,7 +4108,7 @@ def draw_cylinder(ax, cyl, color=ACCENT, alpha=0.20, n_th=48, lw=0.9, label=None
             color=color,
             lw=lw,
             alpha=0.85,
-            zorder=3,
+            zorder=zorder + 0.5,
             label=label if z0 == 0.0 else None,
         )
 
@@ -4155,7 +4157,8 @@ SAVE3D_BOX = dict(left=0.02, bottom=0.04, right=0.92, top=0.97)
 
 
 def place_labels(
-    fig, ax, labels, anchors, radii, gap=1.4, avoid=(), margin=5.0, passes=3
+    fig, ax, labels, anchors, radii, gap=1.4, avoid=(), margin=5.0, passes=3,
+    adjust=True,
 ):
     """
     Move each anomaly name to the side of its ball where it collides least.
@@ -4179,7 +4182,8 @@ def place_labels(
     that much and moves if the grown box touches anything.  Returns the chosen
     side per label (+1 right, -1 left).
     """
-    fig.subplots_adjust(**SAVE3D_BOX)  # the geometry `_save3d` will write
+    if adjust:
+        fig.subplots_adjust(**SAVE3D_BOX)  # the geometry `_save3d` will write
     fig.canvas.draw()
     rend = fig.canvas.get_renderer()
 
@@ -4237,7 +4241,7 @@ def place_labels(
     return side
 
 
-def draw_cylinder_2d(ax, cyl, i=0, j=2, color=ACCENT, lw=1.4, ls="-", label=None):
+def draw_cylinder_2d(ax, cyl, i=0, j=2, color=ACCENT, lw=1.0, ls="-", label=None):
     """
     The cylinder's OUTLINE in a 2-D projection (default the x-z plane).
 
@@ -4269,6 +4273,74 @@ def cylinder_hull(cyl, n_th=16):
     return (loc.reshape(-1, 3) @ cyl.rot().T) + cyl.center
 
 
+def geometry_scene(
+    V, F, P, betas, labels, cyls, path, width=None, tags=(), ball=1.0,
+    mesh_alpha=0.55, legend_extra=(), fs=FIG.FS_TEXT, ncol=2,
+):
+    """
+    The interior model in 3-D, in the MCMC repository's scene style: orthographic
+    camera, Lambert-shaded stone shape model (front faces, rasterised),
+    transparent panes, small ticks, the crop fitted to the printed `width`.
+
+    The shell is translucent so the anomalies read as lying UNDER the skin: the
+    balls are drawn first and the skin over them; cylinders behind the body go
+    before the skin too (it covers them), the ones in front after it.
+    `labels` name the balls (placed by `place_labels`); `tags` are (xyz, text)
+    pairs drawn in ACCENT (the network's C-tags), which the names avoid.
+    """
+    from matplotlib.lines import Line2D
+
+    width = W_GEOM if width is None else width
+    fig = plt.figure(figsize=(1.6 * width, 1.2 * width))
+    ax = FIG.new_3d(fig)
+    vdir = FIG.view_dir(*FIG.VIEW)
+    c0 = V.mean(axis=0)
+    mid = lambda c: c.center + 0.5 * c.height * (c.rot() @ np.array([0.0, 0.0, 1.0]))
+    far = [np.dot(mid(c) - c0, vdir) < 0.0 for c in cyls]
+    for c, f in zip(cyls, far):
+        if f:
+            draw_cylinder(ax, c, lw=0.8, zorder=1)
+    rb = mascon_radii(V, F, P, ball * MASCON_BALL * np.ptp(V, axis=0).max())
+    for q, b, r in zip(P, betas, rb):
+        glossy_sphere(ax, q, r, COLOR[0] if b > 0 else COLOR[2], zorder=2)
+    ax.add_collection3d(FIG.stone_mesh(V, F, alpha=mesh_alpha, zorder=3))
+    for c, f in zip(cyls, far):
+        if not f:
+            draw_cylinder(ax, c, lw=0.8, zorder=4)
+    tx = [
+        ax.text(*q, lab, fontsize=fs, va="center", bbox=FIG.BOX, zorder=10)
+        for q, lab in zip(P, labels)
+    ]
+    tg = [
+        ax.text(*q, t, fontsize=FIG.FS_NOTE, color=ACCENT, ha="center", bbox=FIG.BOX,
+                zorder=10)
+        for q, t in tags
+    ]
+    set_axes_true_shape(ax, np.vstack([V] + [cylinder_hull(c) for c in cyls]))
+    FIG.style_3d(ax)
+
+    ball_mk = lambda col: Line2D([], [], ls="none", marker="o", ms=5, **FIG.marker(col))
+    h = [Line2D([], [], color=ACCENT, lw=1.0), ball_mk(COLOR[0]), ball_mk(COLOR[2])]
+    lab = ["CH Cylinder" + ("s" if len(cyls) > 1 else ""),
+           r"Anomaly $\beta_j>0$", r"Anomaly $\beta_j<0$"]
+    for hh, ll in legend_extra:
+        h.append(hh)
+        lab.append(ll)
+    leg = fig.legend(h, lab, loc="lower center", ncol=ncol, fontsize=FIG.FS_NOTE,
+                     borderaxespad=0.0, handlelength=1.6)
+
+    def attach(bb):  # legend centred just above the drawn box (figure fraction)
+        W, H = fig.get_size_inches()
+        leg.set_bbox_to_anchor(((bb.x0 + 0.5 * bb.width) / W, (bb.y1 + 0.03) / H),
+                               transform=fig.transFigure)
+
+    FIG.fit_3d(fig, ax, width, attach, decorations=[leg] + tg)
+    place_labels(fig, ax, tx, P, rb, avoid=tg, adjust=False)
+    crop = FIG.fit_3d(fig, ax, width, attach, decorations=[leg] + tg + tx)
+    _savefig(fig, path, bbox_inches=crop)
+    return fig
+
+
 def _sigma_shade(w):
     """
     Colour for the noise gradient under the coefficient spectra, `w` running
@@ -4289,12 +4361,9 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
     Shade the 1σ, 2σ and 3σ noise levels under a coefficient spectrum, and set
     the x-limits to match.
 
-    A CONTINUOUS ramp, not three flat steps: shading the noise as a gradient
-    that darkens toward the axis says "more likely here" without drawing edges
-    the eye reads as features.  Built from many thin fills because
-    `fill_between` takes one colour — 64 of them is visually continuous at print
-    resolution — with a hairline at 1, 2 and 3 sigma so the levels can still be
-    READ off, each named once just outside the right spine.
+    Three flat grey bands (the MCMC repository's sigma spans), darkest at 1σ,
+    with a hairline at 1, 2 and 3 sigma so the levels can be READ off, each
+    named once just outside the right spine.
 
     Carried FLAT to the frame, `pad` beyond the first and last group: stopped at
     the groups, the fill left a blank strip at either end of the axis.
@@ -4303,18 +4372,12 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
     y_sig = np.asarray(y_sig, float)
     xe = np.r_[xs[0] - pad, xs, xs[-1] + pad]
     ye = np.r_[y_sig[0], y_sig, y_sig[-1]]
-    n_ramp = 64
-    for t in np.linspace(3.0, 3.0 / n_ramp, n_ramp):
-        ax.fill_between(
-            xe,
-            0.0,
-            t * ye,
-            facecolor=_sigma_shade(t / 3.0),  # 1 at the outer edge, ~0 at the axis
-            edgecolor="none",
-            zorder=1,
-        )
+    # Flat grey bands, the MCMC residual plots' ±1σ/±3σ spans: one shade per
+    # level, darkest at 1σ, so the levels read as steps against the data colours.
+    for k, g in ((3, "0.95"), (2, "0.91"), (1, "0.86")):
+        ax.fill_between(xe, 0.0, k * ye, facecolor=g, edgecolor="none", zorder=1)
     for k in (3, 2, 1):
-        ax.plot(xe, k * ye, color=FIG.GREY, lw=0.4, zorder=1)
+        ax.plot(xe, k * ye, color="0.7", lw=0.4, zorder=1)
         # outside the frame: inside, the label would sit on its own hairline,
         # which now runs on to the right spine
         ax.annotate(
@@ -4370,7 +4433,7 @@ def power_spectrum_plot(
     xs = np.asarray(xs, float)
     P = scale * np.array([np.sum(measured[g] ** 2) for g in groups])
     E = scale * np.array([np.sum(sigma[g] ** 2) for g in groups])
-    fig, ax = plt.subplots(figsize=FS)
+    fig, ax = plt.subplots(figsize=FS_HALF)
     # the uncertainty as a filled floor, carried flat to the frame as in
     # `sigma_bands`; a power is a square, so ONE level — 1σ — and no 2σ/3σ
     # hairlines (they would sit at 4 E and 9 E, which reads wrongly)
@@ -4380,24 +4443,22 @@ def power_spectrum_plot(
         xe,
         0.0,
         ye,
-        facecolor=_sigma_shade(0.3),
+        facecolor="0.88",
         edgecolor="none",
         zorder=1,
         label=r"Uncertainty: $\sum\sigma^2$ (1$\sigma$)",
     )
-    ax.plot(xe, ye, color=FIG.GREY, lw=0.85, zorder=2)
+    ax.plot(xe, ye, color="0.6", lw=0.5, zorder=2)
     ok = P > 0  # an all-zero group (e.g. degree 1 of a centred body) has no log
     ax.plot(
         xs[ok],
         P[ok],
         "-o",
-        color=COLOR[2],
-        lw=1.25,
-        ms=6.3,
-        mec="k",
-        mew=0.5,
+        lw=0.9,
+        ms=4.0,
         zorder=5,
         label=meas_label,
+        **FIG.marker(FIG.BLUE),
     )
     ax.set_xlim(xe[0], xe[-1])
     ax.set_xticks(xs if xticks is None else xticks)
@@ -4406,21 +4467,96 @@ def power_spectrum_plot(
     ax.set_yscale("log")
     lo = min(E.min(), P[ok].min()) if ok.any() else E.min()
     ax.set_ylim(0.3 * lo, 3.0 * max(P.max(), E.max()))
-    ax.grid(True, axis="y", which="both")
+    ax.grid(True, axis="y")
     ax.set_axisbelow(True)
-    # legend below the axes in a reserved strip, one column (as fig 4)
-    handles, labels = ax.get_legend_handles_labels()
-    fig.tight_layout(rect=[0, 0.11, 1, 1])
-    fig.legend(
-        handles,
-        labels,
-        loc="lower center",
-        ncol=1,
-        frameon=False,
-        bbox_to_anchor=(0.5, 0.012),
-    )
-    _savefig(fig, path, bbox_inches="tight")
+    FIG.legend_above(ax, ncol=1, fontsize=FIG.FS_NOTE)
+    _savefig(fig, path, fit=True, bbox_inches="tight")
     return P, E
+
+
+def coefficient_panel(xs, y_pre, y_post, y_sig, xlab, path, xticks=None):
+    """
+    The coefficient-residual figure (pt1 fig 4, pt2 fig 5): per-group RMS of the
+    pre-fit discrepancy and of the post-fit residual over the 1σ/2σ/3σ noise
+    bands, white-edged markers, key above the axes.
+    """
+    fig, ax = plt.subplots(figsize=(W_HALF, 2.3))
+    sigma_bands(ax, xs, y_sig)
+    ax.plot(xs, y_pre, "-o", lw=0.9, ms=4.0, zorder=5,
+            label=r"PRE-Fit: Measured $-$ Homogeneous", **FIG.marker(COLOR[2]))
+    ax.plot(xs, y_post, "-s", lw=0.9, ms=3.6, zorder=6,
+            label=r"POST-Fit: Measured $-$ (Homog. $+$ A$\hat\beta$)",
+            **FIG.marker(COLOR[0]))
+    ax.set_xticks(xs if xticks is None else xticks)
+    ax.set_xlabel(xlab)
+    # an AMPLITUDE spectrum (root of a mean square, the coefficients' own
+    # units); of its three curves only the post-fit one is a residual proper
+    ax.set_ylabel("RMS Coefficient Amplitude  [-]")
+    ax.set_yscale("log")
+    # the bands reach down to zero, which a log axis cannot show
+    ax.set_ylim(0.5 * min(y_post.min(), y_sig.min()), 2.5 * y_pre.max())
+    ax.grid(True, axis="y")
+    ax.set_axisbelow(True)
+    FIG.legend_above(ax, ncol=1, fontsize=FIG.FS_NOTE)
+    _savefig(fig, path, fit=True, bbox_inches="tight")
+    return fig
+
+
+def lsh_ratio_grid(L, Ln, names, keys, colmap, markers, hollow, getter, flags,
+                   ylab, path, ylim, thr, ncol_legend=None):
+    """
+    The L_SH sweep figure (pt1 fig 5, pt2 fig 6): one cell per anomaly, every
+    model in each, posterior/prior ratio R on a log axis.  `hollow` (CH-only)
+    draws as a ring so a filled marker inside it reads as two coincident series;
+    a cross marks the degrees where R >= `thr` (prior-dominated).
+    """
+    from matplotlib.lines import Line2D
+
+    n = len(names)
+    ncols = 3
+    nrows = int(np.ceil(n / ncols))
+    fig, axs = plt.subplots(
+        nrows, ncols, figsize=(PAGE_W, 0.45 + 1.45 * nrows), sharex=True, sharey=True,
+        layout="constrained",
+    )
+    axs = np.atleast_2d(axs)
+    any_flag = False
+    for j, (ax, nm) in enumerate(zip(axs.ravel(), names)):
+        for rank, k in enumerate(keys):
+            y = np.asarray(getter(k, j), float)
+            if k == hollow:
+                ax.plot(L, y, "-", color=colmap[k], marker=markers[k], ms=6.0,
+                        mfc="none", mec=colmap[k], mew=0.9, lw=0.9, label=k,
+                        zorder=3 + rank)
+            else:
+                ax.plot(L, y, "-", marker=markers[k], ms=3.6, lw=0.9, label=k,
+                        zorder=3 + rank, **FIG.marker(colmap[k]))
+            fl = np.asarray(flags(k, j), bool)
+            any_flag |= bool(fl.any())
+            ax.plot(L[fl], y[fl], ls="none", marker="x", ms=4.5, color="0.15",
+                    mew=0.7, zorder=10 + rank)
+        ax.axhline(1.0, color="0.35", lw=0.6, zorder=1, label=r"Prior $R = 1$")
+        ax.axvline(Ln, color="0.55", lw=0.6, ls=":", zorder=1)
+        ax.set_title(nm, fontsize=FIG.FS_TEXT, loc="left")
+        ax.set_yscale("log")
+        ax.grid(True, axis="y")
+        ax.set_axisbelow(True)
+    for ax in axs.ravel()[n:]:
+        ax.set_visible(False)
+    for ax in axs[-1]:
+        ax.set_xlabel(r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]")
+    fig.supylabel(ylab, fontsize=FIG.FS_LABEL)
+    axs[0, 0].set_xlim(L[0] - 0.4, L[-1] + 0.4)
+    axs[0, 0].set_xticks(L[:: max(1, len(L) // 6)])
+    axs[0, 0].set_ylim(*ylim)
+    handles, labels = axs[0, 0].get_legend_handles_labels()
+    if any_flag:
+        handles.append(Line2D([], [], ls="none", marker="x", ms=4.5, color="0.15", mew=0.7))
+        labels.append(rf"Prior-Dominated ($R \geq {thr:.2f}$)")
+    fig.legend(handles, labels, loc="outside upper center",
+               ncol=ncol_legend or len(handles), fontsize=FIG.FS_NOTE, frameon=False)
+    _savefig(fig, path, fit=True, bbox_inches="tight")
+    return fig
 
 
 def lognormal_overlay(ax, v, bins, color, ls="-", name="", npts=400):
@@ -4448,13 +4584,15 @@ def lognormal_overlay(ax, v, bins, color, ls="-", name="", npts=400):
         * np.exp(-0.5 * ((np.log(x) - mu) / sd) ** 2)
     )
     med, fac = math.exp(mu), math.exp(sd)
-    e = int(math.floor(math.log10(abs(med))))
-    lab = (
-        rf"{name} Log-normal fit: $\mu={med / 10 ** e:.2f}"
-        rf"\times 10^{{{e}}}$, $\sigma=\times{fac:.2f}$"
-    ).lstrip()
-    ax.plot(x, y, color=color, lw=1.4, ls=ls, zorder=7, label=lab)
+    lab = f"{name} Log-normal fit: {lognormal_text(med, fac)}".lstrip()
+    ax.plot(x, y, color=color, lw=1.0, ls=ls, zorder=7, label=lab)
     return med, fac
+
+
+def lognormal_text(med, fac):
+    """'mu = 1.05 x 10^-4, sigma = x3.07' for a log-normal's median and factor."""
+    e = int(math.floor(math.log10(abs(med))))
+    return rf"$\mu={med / 10 ** e:.2f}\times 10^{{{e}}}$, $\sigma=\times{fac:.2f}$"
 
 
 def cov_ellipse(ax, mean2, cov2, color, nsig=1.0, **kw):
@@ -4486,7 +4624,124 @@ def cov_ellipse_nsig(ax, mean2, cov2, color, lw=1.8, **kw):
     cov_ellipse(ax, mean2, cov2, color, nsig=COV_NSIG, lw=lw, **kw)
 
 
-def draw_silhouette(ax, V, F, i, j, color="0.82", edge="0.6", zorder=0):
+def ellipse_color(case):
+    """Analytic-ellipse colour of a case: its own colour, darkened, over its tints."""
+    return FIG.shade(CASE_COLOR[case], 0.35)
+
+
+def zoom_frame(clouds, covs, cases, zoom, s=0.38, e=0.03, clear=0.03, pad=0.05,
+               equal=True, extra=(), bins=28, smooth=1.6):
+    """
+    View of an estimate-cloud panel: every case's drawn 3σ region and analytic
+    ellipse whole, and — when `zoom` — one corner left EMPTY for the zoom inset
+    (`s` of the axes, a scalar or (sx, sy), plus the edge gap `e` and a
+    clearance `clear`), so the inset never covers a cloud.
+
+    `equal`: one scale on both axes (square frame, for coordinate planes);
+    otherwise each axis is scaled to its own span (two different parameters).
+    The frame is widened toward the corner that needs the least widening; ties
+    go to the lower right.  Returns (xlim, ylim, inset_rect), inset_rect in
+    axes fraction (None without zoom).
+    """
+    from scipy.ndimage import binary_dilation
+
+    Q = [np.atleast_2d(np.asarray(extra, float)).reshape(-1, 2)]
+    for c in cases:
+        GX, GY, H, lev = FIG.hpd_density(clouds[c], bins=bins, smooth=smooth)
+        # the cells inside the 3σ level and their neighbours: the drawn contour
+        # runs between the two, so this bounds it
+        m = binary_dilation(H >= lev[0])
+        Q.append(np.c_[GX[m], GY[m]])
+        vals, vecs = np.linalg.eigh(covs[c])
+        t = np.linspace(0.0, 2.0 * np.pi, 120)
+        el = vecs @ (COV_NSIG * np.sqrt(np.maximum(vals, 0.0))[:, None]
+                     * np.array([np.cos(t), np.sin(t)]))
+        Q.append(clouds[c].mean(axis=0) + el.T)
+    Q = np.vstack(Q)
+    lo, hi = Q.min(axis=0), Q.max(axis=0)
+    c0 = 0.5 * (lo + hi)
+    span = np.full(2, np.max(hi - lo)) if equal else np.maximum(hi - lo, 1e-300)
+    U = (Q - c0) / span  # every point within +-0.5 of the origin
+    half = 0.5 * (1.0 + pad)
+    sx_, sy_ = (s, s) if np.isscalar(s) else s
+
+    def lims(u0, L, a):
+        return (c0[a] + span[a] * u0, c0[a] + span[a] * (u0 + L))
+
+    if not zoom:
+        return lims(-half, 2 * half, 0), lims(-half, 2 * half, 1), None
+    fx, fy = sx_ + e + clear, sy_ + e + clear
+    best = None
+    for kx, ky in ((1, -1), (1, 1), (-1, -1), (-1, 1)):
+        for d in np.linspace(0.0, 6.0 * half, 241):
+            L = 2.0 * half + d
+            x0 = -half - (d if kx < 0 else 0.0)
+            y0 = -half - (d if ky < 0 else 0.0)
+            ix = (x0 + (1.0 - fx) * L, x0 + L) if kx > 0 else (x0, x0 + fx * L)
+            iy = (y0 + (1.0 - fy) * L, y0 + L) if ky > 0 else (y0, y0 + fy * L)
+            hit = np.any(
+                (U[:, 0] > ix[0]) & (U[:, 0] < ix[1]) & (U[:, 1] > iy[0]) & (U[:, 1] < iy[1])
+            )
+            if not hit:
+                break
+        if best is None or d < best[0] - 1e-12:
+            rect = [1.0 - sx_ - e if kx > 0 else e, 1.0 - sy_ - e if ky > 0 else e, sx_, sy_]
+            best = (d, lims(x0, L, 0), lims(y0, L, 1), rect)
+    return best[1], best[2], best[3]
+
+
+def zoom_label(ax_in, mx, my=None):
+    """Magnification (true scale ratio) of a zoom inset, inside its top-left corner;
+    one number when isotropic, else horizontal and vertical."""
+    if my is None or abs(mx / my - 1.0) < 0.1:
+        txt = f"{mx:.0f}" + r"$\times$"
+    else:
+        txt = (r"$\leftrightarrow$" + f"{mx:.0f}" + r"$\times$  "
+               + r"$\updownarrow$" + f"{my:.0f}" + r"$\times$")
+    ax_in.text(0.05, 0.95, txt, transform=ax_in.transAxes, ha="left", va="top",
+               fontsize=FIG.FS_SMALL, color=FIG.DARK, zorder=12)
+
+def cloud_cases(ax, clouds, covs, order, lw=0.9, bins=30, zorder=2, smooth=1.6):
+    """
+    Monte-Carlo clouds in the MCMC corner style — each case's 1σ/2σ/3σ
+    highest-density regions in tints of its colour, widest case first so the
+    tight ones lie on top — and each case's analytic COV_NSIG ellipse over them,
+    in the case's darker shade and dash pattern.
+    `clouds[c]` is (N, 2), `covs[c]` the matching 2x2 covariance.
+    """
+    for i, c in enumerate(order):
+        FIG.hpd_regions(
+            ax, clouds[c], CASE_COLOR[c], zorder=zorder + 0.1 * i, lw=0.3, bins=bins,
+            smooth=smooth,
+        )
+    for c in order:
+        cov_ellipse_nsig(
+            ax, clouds[c].mean(axis=0), covs[c], ellipse_color(c), lw=lw,
+            ls=LS_OF_CASE[c], zorder=zorder + 4,
+        )
+
+
+def cloud_handles(cases):
+    """Key of `cloud_cases`: one entry per case (tints + ellipse), the truth, a title."""
+    from matplotlib.lines import Line2D
+
+    h = [
+        FIG.hpd_handle(CASE_COLOR[c])
+        + (Line2D([], [], color=ellipse_color(c), lw=0.9, ls=LS_OF_CASE[c]),)
+        for c in cases
+    ]
+    h.append(Line2D([], [], ls="none", marker="*", ms=7, mfc="w", mec="k", mew=0.6))
+    title = (
+        rf"Monte Carlo 1$\sigma$, 2$\sigma$, 3$\sigma$ Regions and Analytic "
+        rf"{COV_NSIG:.0f}$\sigma$ Ellipse"
+    )
+    return h, list(cases) + ["Truth"], title
+
+
+CLOUD_LEGEND = dict(fontsize=FIG.FS_NOTE, title_fontsize=FIG.FS_NOTE, handlelength=3.6)
+
+
+def draw_silhouette(ax, V, F, i, j, color="0.88", edge="0.6", zorder=0):
     """Filled cross-section silhouette of the shape projected onto axes (i, j)."""
     from matplotlib.collections import PolyCollection
 
@@ -4503,12 +4758,19 @@ def draw_silhouette(ax, V, F, i, j, color="0.82", edge="0.6", zorder=0):
 
 
 # Every panel below is written to its OWN file: the paper places the figures
-# individually, so nothing is composed into a multi-panel sheet here.  The sizes
-# are single-panel canvases; `bbox_inches="tight"` trims whatever the
-# equal-aspect panels leave over.
-FS = (FIG.COL_W, 2.63)  # default standalone panel
-FS_SQ = (FIG.COL_W, 3.29)  # equal-aspect scatter (the position clouds)
-FS_WIDE = (FIG.TXT_W, 4.26)  # equal-aspect panel with a wide footprint (silhouette)
+# individually, so nothing is composed into a multi-panel sheet here.  Each is
+# drawn at the width the dissertation prints it (new-aiaa \textwidth times the
+# \includegraphics fraction), so its 6-8 pt text prints at 6-8 pt.
+PAGE_W = FIG.AIAA_TW  # [in]
+W_HALF = 0.49 * PAGE_W  # two panels side by side
+W_GEOM = 0.62 * PAGE_W  # 3-D geometry scenes, detection limit
+W_MAP = 0.70 * PAGE_W  # Bouguer maps
+FS_HALF = (W_HALF, 2.3)  # default standalone panel of these figures
+FS_WIDE = (0.66 * PAGE_W, 2.3)  # equal-aspect panel with a wide footprint (silhouette)
+# The journal-size canvases other scripts still import (cov_analysis_SRIF uses
+# G.FS / G.FS_SQ for its own figures); this file's panels use FS_HALF.
+FS = (FIG.COL_W, 2.63)
+FS_SQ = (FIG.COL_W, 3.29)
 
 
 # 3-D axis labels sit BEYOND their tick labels, and mplot3d's default labelpad
@@ -4543,10 +4805,10 @@ def _save(fig, outdir, name, pad=None):
     """
     fig.tight_layout()
     kw = {"pad_inches": pad} if pad is not None else {}
-    _savefig(fig, os.path.join(outdir, name), bbox_inches="tight", **kw)
+    _savefig(fig, os.path.join(outdir, name), fit=True, bbox_inches="tight", **kw)
 
 
-def _savefig(fig, path, **kw):
+def _savefig(fig, path, fit=False, **kw):
     """`fig.savefig(path, **kw)` rendered in memory and written in one call.
 
     Streaming savefig straight into this OneDrive (CloudStorage) folder can die
@@ -4556,6 +4818,10 @@ def _savefig(fig, path, **kw):
     Same remedy as `cylinder_mass_estimation_BENNU_TAG._write_bytes`: render to
     bytes first, so the only filesystem call is a single write.
     """
+    if fit and kw.get("bbox_inches") == "tight":
+        # this file's figures: the crop is exactly the canvas width, the width
+        # the dissertation prints them at (opt-in: other scripts use _savefig)
+        FIG.fit_width(fig, pad=kw.get("pad_inches"))
     buf = io.BytesIO()
     fmt = os.path.splitext(path)[1][1:] or "pdf"
     fig.savefig(buf, format=fmt, **kw)
@@ -4712,7 +4978,7 @@ def bouguer_map(
         dgr = 100.0 * dgr / g_cd
     dgr = dgr.reshape(LAT.shape)
 
-    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 3.65))
+    fig, ax = plt.subplots(figsize=(W_MAP, 2.75))
     v = float(np.percentile(np.abs(dgr), 99)) or 1.0
     # gouraud, not flat: the disturbance is a smooth potential field and the
     # cell edges of a flat mesh read as structure that is not there
@@ -4740,11 +5006,12 @@ def bouguer_map(
         zorder=2,
     )
     ax.contour(
-        lon, lat, dgr, levels=[0.0], colors="k", linewidths=0.9, alpha=0.8, zorder=3
+        lon, lat, dgr, levels=[0.0], colors="k", linewidths=0.7, alpha=0.8, zorder=3
     )
     # let the locator pick round ticks: the contour levels are a linspace and
     # reusing them put values like 0.2631 on the bar
-    cb = fig.colorbar(c, ax=ax, pad=0.02, fraction=0.030)
+    cb = fig.colorbar(c, ax=ax, pad=0.02, fraction=0.025)
+    cb.ax.tick_params(labelsize=FIG.FS_SMALL)
     cb.set_label(
         r"$\Delta g_r / g_{r,\mathrm{CD}}$  " + (r"[$\%$]" if USE_TEX else "[%]")
         if percent
@@ -4768,13 +5035,11 @@ def bouguer_map(
             lo_,
             la_,
             MK[j % len(MK)],
-            ms=7,
-            mec="k",
-            mew=0.65,
+            ms=5,
             ls="none",
             zorder=6,
-            color=COLOR[0] if beta[j] > 0 else COLOR[2],
             label=lab,
+            **FIG.marker(COLOR[0] if beta[j] > 0 else COLOR[2], mew=0.5),
         )
     # cylinders as a wide hollow RING, so where one sits over an anomaly it
     # encircles that anomaly's marker instead of hiding it
@@ -4786,8 +5051,8 @@ def bouguer_map(
             marker="o",
             mfc="none",
             mec=ACCENT,
-            mew=1.4,
-            ms=13.3,
+            mew=1.0,
+            ms=9.5,
             ls="none",
             zorder=5,
         )
@@ -4798,8 +5063,8 @@ def bouguer_map(
             marker="o",
             mfc="none",
             mec=ACCENT,
-            mew=1.4,
-            ms=9.1,
+            mew=1.0,
+            ms=6.5,
             ls="none",
             label="CH Cylinder",
         )
@@ -4812,19 +5077,11 @@ def bouguer_map(
     ax.set_yticks(np.arange(-90, 91, 30))
     ax.set_xlabel(r"Longitude  [$^\circ$]")
     ax.set_ylabel(r"Latitude  [$^\circ$]")
-    ax.grid(True, which="both", ls=":", color="0.35", alpha=0.5)  # graticule over the map
+    ax.grid(True, color="0.25", lw=0.3, alpha=0.35)  # graticule over the map
     ax.set_axisbelow(False)
     n_e = len(Pa) + (1 if marks else 0)
-    ax.legend(
-        ncol=min(4, n_e),
-        frameon=False,
-        loc="lower left",
-        bbox_to_anchor=(0.0, 1.01, 1.0, 0.2),
-        mode="expand",
-        borderaxespad=0.0,
-        handletextpad=0.4,
-        columnspacing=1.1,
-    )
+    FIG.legend_above(ax, ncol=min(4, n_e), fontsize=FIG.FS_NOTE, handletextpad=0.3,
+                     columnspacing=1.0)
     _save(fig, outdir, fname)
     return fig
 
@@ -4871,26 +5128,28 @@ def case_hist(ax, series, xlabel, n_label):
     """
     allv = np.concatenate([series[k] for k in CASES])
     bins = np.logspace(np.log10(allv.min() * 0.8), np.log10(allv.max() * 1.2), 26)
-    for k in CASES:
-        ax.hist(
-            series[k],
-            bins=bins,
-            color=CASE_COLOR[k],
-            alpha=0.75,
-            edgecolor="k",
-            lw=0.35,
-            label=k,
+    # MCMC histograms: a translucent fill outlined in the case colour, and the
+    # fitted log-normal over it in a darker shade of the same colour, so one
+    # legend entry (fill + curve) names both and carries the fit's numbers
+    handles, labels = [], []
+    for i, k in enumerate(CASES):
+        h = FIG.hist_step(ax, series[k], bins, CASE_COLOR[k], zorder=2 + i)
+        med, fac = lognormal_overlay(
+            ax, series[k], bins, FIG.shade(CASE_COLOR[k], 0.35), ls=CASE_LS[k]
         )
-    # the fitted PDF carries the centre AND the width, and its legend entry
-    # reports both
-    for k in CASES:
-        lognormal_overlay(ax, series[k], bins, "k", ls=CASE_LS[k], name=k)
+        ln = ax.get_lines()[-1]
+        ln.set_label("_nolegend_")
+        handles.append((h, ln))
+        labels.append(f"{k}: {lognormal_text(med, fac)}")
     ax.set_xscale("log")
     ax.set_xlabel(xlabel)
     ax.set_ylabel(f"Truth Interiors  (of {n_label})  [-]")
-    ax.grid(True, which="both")
+    ax.grid(True, axis="y")
     ax.set_axisbelow(True)
-    hist_legend(ax)
+    FIG.legend_above(
+        ax, handles, labels, ncol=1, fontsize=FIG.FS_NOTE, handlelength=2.4,
+        title="Histogram and Log-Normal Fit", title_fontsize=FIG.FS_NOTE,
+    )
 
 
 def reach_panels(
@@ -4906,7 +5165,7 @@ def reach_panels(
     ceiling,
     cbar_label,
     path,
-    cyl_lw=1.4,
+    cyl_lw=1.0,
 ):
     """
     One reach figure — SH only | CH only | SH + CH — for one family of maps,
@@ -4928,7 +5187,7 @@ def reach_panels(
     """
     fin = np.concatenate([maps[k][np.isfinite(maps[k])] for k in CASES])
     vmin, vmax = float(np.percentile(fin, 1)), float(min(fin.max(), ceiling))
-    fig, axes = plt.subplots(1, 3, figsize=(FIG.TXT_W, 1.88), sharex=True, sharey=True)
+    fig, axes = plt.subplots(1, 3, figsize=(PAGE_W, 1.62), sharex=True, sharey=True)
     for axm, key in zip(axes, CASES):
         cmesh = axm.pcolormesh(
             x,
@@ -4964,12 +5223,12 @@ def reach_panels(
                 "*" if j == star else "o",
                 color="w",
                 mec="k",
-                mew=0.55,
-                ms=14 if j == star else 9,
+                mew=0.45,
+                ms=9 if j == star else 5.5,
                 zorder=5,
             )
-        axm.set_title(titles[key])
-        axm.set_xlabel("x [LU]")
+        axm.set_title(titles[key], fontsize=FIG.FS_TEXT)
+        axm.set_xlabel("$x$ [LU]")
         # Limits from the BODY, not from the data: the cylinder outlines reach
         # far outside it (in pt2 they point six ways and would widen x by 40%),
         # and autoscaling to them shrinks the map — which is the content — to a
@@ -4979,12 +5238,13 @@ def reach_panels(
         axm.set_xlim(V[:, 0].min() - _pad, V[:, 0].max() + _pad)
         axm.set_ylim(V[:, 2].min() - _pad, V[:, 2].max() + _pad)
         axm.set_aspect("equal")
-    axes[0].set_ylabel("z [LU]")
+    axes[0].set_ylabel("$z$ [LU]")
     # shrink: the panels are equal-aspect and do not fill the canvas height, so
     # an unshrunk bar stands taller than the maps it describes
-    cbm = fig.colorbar(cmesh, ax=axes, pad=0.02, fraction=0.030, shrink=0.95)
-    cbm.set_label(cbar_label)
-    fig.savefig(path, bbox_inches="tight")
+    cbm = fig.colorbar(cmesh, ax=axes, pad=0.015, fraction=0.02, shrink=0.9)
+    cbm.set_label(cbar_label, fontsize=FIG.FS_TEXT)
+    cbm.ax.tick_params(labelsize=FIG.FS_SMALL)
+    _savefig(fig, path, fit=True, bbox_inches="tight")
 
 
 def make_plots(res, outdir="Images"):
@@ -4997,59 +5257,17 @@ def make_plots(res, outdir="Images"):
     # ---- FIG 1: the interior model in 3-D -----------------------------------
     det = res["det"]
     ft = res["beta_true"]
-    fig = plt.figure(figsize=(FIG.TXT_W, 5.99))
-    ax = fig.add_subplot(111, projection="3d")
-    step = max(1, len(F) // 8000)
-    shaded_body(ax, V, F[::step])
-    draw_cylinder(ax, cyl, label="CH Cylinder")
-    # Anomaly radius in DATA units, off the body's own size so it survives a
-    # change of shape file.  It is a DRAWING size, not the physical extent of
-    # the mascons — those are point masses, and their admissible radii are in
-    # the admissibility table — so every ball would be the same, were the
-    # near-surface one not shallow enough to break the skin at that size.
-    r_want = MASCON_BALL * np.ptp(V, axis=0).max()
-    rb = mascon_radii(V, F, P, r_want)
-    tx = []
-    for i_a, (nm, p_a) in enumerate(zip(names, P)):
-        # colour by SIGN so an excess and a deficit are never confused
-        glossy_sphere(ax, p_a, rb[i_a], COLOR[0] if ft[i_a] > 0 else COLOR[2], zorder=4)
-        # short name (first word), on a white patch so the shell behind it
-        # cannot grey it out.  It is born ON its ball: `place_labels` moves it
-        # off, once the axes are final and a name's width is knowable.
-        tx.append(
-            ax.text(
-                p_a[0],
-                p_a[1],
-                p_a[2],
-                nm.split()[0],
-                fontsize=FIG.FS_TEXT,
-                va="center",
-                bbox=FIG.BOX,
-            )
-        )
-    ax.set_xlabel("x [LU]", labelpad=LPAD3D)
-    ax.set_ylabel("y [LU]", labelpad=LPAD3D)
-    ax.set_zlabel("z [LU]", labelpad=LPAD3D)
-    set_axes_true_shape(ax, np.vstack([V, cylinder_hull(cyl)]))
-    ax.scatter([], [], color=COLOR[0], s=34, label=r"Anomaly $\beta_j>0$")
-    ax.scatter([], [], color=COLOR[2], s=34, label=r"Anomaly $\beta_j<0$")
-    # The target used to be a star among dots, then the BIG ball — which it can
-    # no longer be, since it is also the shallowest anomaly and `mascon_radii`
-    # has to shrink it to keep it inside the body.  Nothing in the scene singles
-    # it out any more, so the key names it: the balls are named in the panel, and
-    # this row says which of those names is the target.
-    ax.scatter(
-        [],
-        [],
-        color=COLOR[0] if ft[tgt] > 0 else COLOR[2],
-        s=34,
-        label=f"{names[tgt].split()[0]} (CH Target)",
-    )
-    ax.legend(loc="upper left")
-    # last, and after the limits: the names are placed on the page, not in LU
-    place_labels(fig, ax, tx, P, rb)
+    # The target is also the shallowest anomaly, so `mascon_radii` shrinks its
+    # ball and nothing in the scene singles it out: the key names it.
+    from matplotlib.lines import Line2D
 
-    _save3d(fig, outdir, PREFIX + "fig1_geometry.pdf")
+    tgt_mk = Line2D([], [], ls="none", marker="o", ms=5,
+                    **FIG.marker(COLOR[0] if ft[tgt] > 0 else COLOR[2]))
+    geometry_scene(
+        V, F, P, ft, [nm.split()[0] for nm in names], [cyl],
+        os.path.join(outdir, PREFIX + "fig1_geometry.pdf"),
+        legend_extra=[(tgt_mk, f"{names[tgt].split()[0]} (CH Target)")],
+    )
 
     # ---- FIG 1b: Bouguer map of the truth interior -------------------------
     # BOTH evaluation surfaces: they answer different questions and, for a body
@@ -5082,7 +5300,7 @@ def make_plots(res, outdir="Images"):
     bts, jt = tmc["betas"], tmc["m_tgt"]
 
     # (a) distribution of the per-truth mass-fraction error on the CH target
-    fig, ax = plt.subplots(figsize=FS)
+    fig, ax = plt.subplots(figsize=FS_HALF)
     case_hist(
         ax,
         m_err,
@@ -5092,51 +5310,45 @@ def make_plots(res, outdir="Images"):
     _save(fig, outdir, PREFIX + "fig2a_massfraction_hist.pdf")
 
     # (b) which interiors were drawn: |beta| uniform, sign random, per component
-    fig, ax = plt.subplots(figsize=FS)
+    fig, ax = plt.subplots(figsize=(W_HALF, 2.45))
     rj = np.random.default_rng(5)
     for k in range(bts.shape[1]):
         xk = k + rj.uniform(-0.16, 0.16, len(bts))
         ax.scatter(
             xk,
             bts[:, k],
-            s=13,
+            s=7,
             color=COLOR[3],
-            edgecolor="k",
-            lw=0.3,
-            alpha=0.8,
+            edgecolor="w",
+            lw=0.25,
             zorder=3,
             label="Truth Draws" if k == 0 else None,
         )
-    ax.plot(range(len(ft)), ft, "k*", ms=11.9, zorder=6, label="Nominal Truth")
+    ax.plot(range(len(ft)), ft, "*", ms=9, mfc="k", mec="w", mew=0.5, ls="none",
+            zorder=6, label="Nominal Truth")
     ax.plot(
         range(len(ft)),
         tmc["m_rep_beta"],
         "P",
-        color=ACCENT,
-        ms=7.7,
+        ms=6.5,
+        ls="none",
         zorder=5,
         label="Interior Used for the Ellipses",
+        **FIG.marker(ACCENT, mew=0.5),
     )
-    ax.axhline(0.0, color="k", lw=0.55)
+    ax.axhline(0.0, color="0.3", lw=0.5)
     ax.set_xticks(range(len(names)))
     ax.set_xticklabels([n.split()[0] for n in names])
     ax.set_xlim(-0.55, len(names) - 0.45)
     ax.set_ylabel(r"Truth Mass Fraction  $\beta_j$  [-]")
-    ax.grid(True, axis="y", which="both")
+    ax.ticklabel_format(axis="y", style="sci", scilimits=(-2, 2), useMathText=True)
+    ax.yaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+    ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     # above the axes: the draws fill the panel top to bottom, so any in-axes
     # legend lands on data
-    ax.legend(
-        ncol=3,
-        frameon=False,
-        loc="lower center",
-        bbox_to_anchor=(0.5, 1.01),
-        borderaxespad=0.0,
-        handlelength=1.4,
-        handletextpad=0.4,
-        columnspacing=0.9,
-        markerscale=0.7,
-    )
+    FIG.legend_above(ax, ncol=3, y=1.06, fontsize=FIG.FS_NOTE, handlelength=1.2,
+                     columnspacing=0.9)
     _save(fig, outdir, PREFIX + "fig2a_massfraction_truths.pdf")
 
     # (c) ONE interior: the estimate clouds against the PREDICTED covariance,
@@ -5147,222 +5359,75 @@ def make_plots(res, outdir="Images"):
 
     others = [k for k in range(len(names)) if k != jt]
     for row, ko in enumerate(others):
-        fig, axc = plt.subplots(figsize=FS)
-        # each panel now stands alone, so each carries the full legend
-        first = True
+        fig, axc = plt.subplots(figsize=(W_HALF, 2.6))
         ix = np.ix_([jt, ko], [jt, ko])
-        cA = tmc["m_cloud"][SH_ONLY][:, [jt, ko]]
-        cB = tmc["m_cloud"][SH_CH][:, [jt, ko]]
-        c_ch = tmc["m_cloud"][CH_ONLY][:, [jt, ko]]
-        cov_sh, cov_shch = tmc["m_cov"][SH_ONLY][ix], tmc["m_cov"][SH_CH][ix]
-        cov_ch = tmc["m_cov"][CH_ONLY][ix]
-        mu_sh, mu_shch, mu_ch = cA.mean(axis=0), cB.mean(axis=0), c_ch.mean(axis=0)
+        clouds = {c: tmc["m_cloud"][c][:, [jt, ko]] for c in CASES}
+        covs = {c: tmc["m_cov"][c][ix] for c in CASES}
+        mus = {c: clouds[c].mean(axis=0) for c in CASES}
         tru = tmc["m_rep_beta"][[jt, ko]]
-        axc.scatter(
-            cA[:, 0],
-            cA[:, 1],
-            s=18,
-            color=COLOR[2],
-            edgecolor="none",
-            alpha=0.40,
-            zorder=3,
-            label="SH" if first else None,
-        )
-        # black outline: a blue ellipse on a blue cloud is unreadable
-        cov_ellipse_nsig(
-            axc,
-            mu_sh,
-            cov_sh,
-            "k",
-            lw=1.7,
-            zorder=6,
-            label=rf"SH Analytical {COV_NSIG:.0f}$\sigma$" if first else None,
-        )
-        # CH-only in the MAIN axes, not just the zoom.  Along the target (x) it
-        # is as tight as SH+CH and is a sliver at this scale, but along the lobe
-        # (y) it is the WIDEST of the three — the patch barely sees the lobes,
-        # 1.2x SH's spread for the +x lobe and 2x for the -x one — and only the
-        # parent can show that.  Under SH+CH, so the tighter cloud stays on top.
-        axc.scatter(
-            c_ch[:, 0],
-            c_ch[:, 1],
-            s=13,
-            color=CASE_COLOR[CH_ONLY],
-            edgecolor="none",
-            alpha=0.45,
-            zorder=3.5,
-            label=CH_ONLY if first else None,
-        )
-        cov_ellipse_nsig(
-            axc,
-            mu_ch,
-            cov_ch,
-            "k",
-            lw=1.55,
-            ls="-.",
-            zorder=6.5,
-            label=(rf"{CH_ONLY} Analytical {COV_NSIG:.0f}$\sigma$" if first else None),
-        )
-        axc.scatter(
-            cB[:, 0],
-            cB[:, 1],
-            s=11,
-            color=COLOR[0],
-            edgecolor="none",
-            alpha=0.65,
-            zorder=4,
-            label="SH + CH" if first else None,
-        )
-        cov_ellipse_nsig(
-            axc,
-            mu_shch,
-            cov_shch,
-            "k",
-            lw=1.7,
-            ls=":",
-            zorder=7,
-            label=rf"SH + CH Analytical {COV_NSIG:.0f}$\sigma$" if first else None,
-        )
-        axc.plot(
-            *tru,
-            "*",
-            color="w",
-            ms=10.5,
-            mec="k",
-            mew=0.75,
-            zorder=8,
-            label="Truth" if first else None,
-        )
+        # widest first, so the tighter clouds lie on top: SH, then CH-only (a
+        # sliver along the target but the WIDEST model along the lobe — the
+        # patch barely sees the lobes — which only the parent can show), SH+CH
+        order = sorted(CASES, key=lambda c: -np.sqrt(abs(np.linalg.det(covs[c]))))
+        cloud_cases(axc, clouds, covs, order)
+        axc.plot(*tru, "*", ms=8, mfc="w", mec="k", mew=0.6, zorder=9)
         # per-axis limits, not equal aspect: the two axes carry different
-        # components.  Each holds 3.6 sigma of the WIDEST model on that axis —
-        # SH along the target, CH-only along the lobe — so no cloud runs off;
-        # sized to SH alone, the CH-only cloud was cut off top and bottom.
-        rx, ry = (
-            3.6
-            * max(
-                max(np.sqrt(C[a, a]), abs(m[a] - tru[a]))
-                for C, m in ((cov_sh, mu_sh), (cov_ch, mu_ch), (cov_shch, mu_shch))
-            )
-            for a in (0, 1)
+        # components.  Every cloud whole, and the lower-right (or the least
+        # crowded) corner left empty for the zoom inset.
+        INSET = (0.33, 0.40)
+        (x0_, x1_), (y0_, y1_), rect = zoom_frame(
+            clouds, covs, order, zoom=True, s=INSET, equal=False, extra=[tru], bins=30
         )
-        axc.set_xlim(mu_sh[0] - rx, mu_sh[0] + rx)
-        axc.set_ylim(mu_sh[1] - ry, mu_sh[1] + ry)
-        axc.set_ylabel(
-            rf"$\beta$  {names[ko].split()[0]}  [-]"
-        )
+        rx, ry = 0.5 * (x1_ - x0_), 0.5 * (y1_ - y0_)
+        axc.set_xlim(x0_, x1_)
+        axc.set_ylim(y0_, y1_)
+        axc.set_xlabel(rf"$\beta$  {names[jt].split()[0]}  [-]")
+        axc.set_ylabel(rf"$\beta$  {names[ko].split()[0]}  [-]")
         axc.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
-        axc.yaxis.get_offset_text().set_fontsize(8)
-        axc.grid(True, which="both")
-        axc.set_axisbelow(True)
+        axc.yaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+        axc.xaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+        axc.grid(True)
 
-        # SH+CH is ~20x tighter in the target direction, so at the SH scale its
-        # predicted ellipse collapses to a line.  Inset at its OWN scale, one
-        # magnification per axis: the gain is anisotropic, so a square zoom box
-        # would be as wide as the panel and magnify nothing.  Sized to the
-        # WIDER of the two models it shows — sized to SH+CH alone it cropped
-        # the CH-only cloud — at ZOOM_HALF sigma, which leaves a margin round
-        # both clouds instead of running them into the frame.  Never wider
-        # than the parent, though: along the lobe axis CH-only is the widest
-        # model there is, and the box would run off the panel.
+        # SH+CH is ~20x tighter along the target, so at the SH scale it is a
+        # line: an inset at its OWN scale, one magnification per axis (the gain
+        # is anisotropic), sized to the wider of CH-only and SH+CH at ZOOM_HALF
+        # sigma and never wider than the parent.
+        near = [c for c in order if c in (CH_ONLY, SH_CH)]
         rbx, rby = (
             min(
-                ZOOM_HALF
-                * max(
-                    np.sqrt(cov_shch[a, a]),
-                    np.sqrt(cov_ch[a, a]),
-                    abs(mu_shch[a] - tru[a]),
+                ZOOM_HALF * max(
+                    np.sqrt(covs[SH_CH][a_, a_]), np.sqrt(covs[CH_ONLY][a_, a_]),
+                    abs(mus[SH_CH][a_] - tru[a_]),
                 ),
-                0.92 * r_par,  # keeps the box's own edges inside the frame
+                0.92 * r_par,
             )
-            for a, r_par in ((0, rx), (1, ry))
+            for a_, r_par in ((0, rx), (1, ry))
         )
-        axin = axc.inset_axes([0.665, 0.07, 0.315, 0.40], facecolor="white")
+        cz = mus[SH_CH]
+        axin = axc.inset_axes(rect, facecolor="white")
         axin.set_zorder(10)
-        axin.patch.set_alpha(1.0)
-        axin.scatter(
-            cB[:, 0],
-            cB[:, 1],
-            s=13,
-            color=COLOR[0],
-            edgecolor="none",
-            alpha=0.45,
-            zorder=2,
-        )
-        # CH-only in the zoom as well: its WIDTH along the target, which the
-        # parent cannot resolve, set next to SH+CH's — how much of the joint
-        # fit's tightness the patch alone already supplies.
-        axin.scatter(
-            c_ch[:, 0],
-            c_ch[:, 1],
-            s=13,
-            color=CASE_COLOR[CH_ONLY],
-            edgecolor="none",
-            alpha=0.45,
-            zorder=1,
-        )
-        # BLACK, like the other two predicted ellipses, with its own dash
-        # pattern.  Colour on this figure means the CLOUD a model produced;
-        # every predicted contour is black so the three read as one family, and
-        # the STYLE tells them apart (SH solid, CH-only dash-dot, SH+CH dotted).
-        cov_ellipse_nsig(
-            axin,
-            mu_ch,
-            cov_ch,
-            "k",
-            lw=1.25,
-            ls="-.",
-            zorder=5,
-        )
-        cov_ellipse_nsig(axin, mu_shch, cov_shch, "k", lw=1.55, ls=":", zorder=6)
-        axin.plot(*tru, "*", color="w", ms=8.4, mec="k", mew=0.65, zorder=8)
-        axin.set_xlim(mu_shch[0] - rbx, mu_shch[0] + rbx)
-        axin.set_ylim(mu_shch[1] - rby, mu_shch[1] + rby)
-        # same wording as the position panel's inset.  White backing: the title
-        # sits OUTSIDE the inset's own patch, over the parent SH scatter, and
-        # points showing through the letters make it hard to read at print size.
-        axin.set_title(
-            "CH / SH + CH Zoom",
-            fontsize=FIG.FS_TEXT,
-            color=COLOR[0],
-            pad=4,  # clears the inset's own top spine
-            bbox=FIG.BOX,
-        )
-        axin.tick_params(labelsize=FIG.FS_SMALL, pad=1)
-        # 3 ticks collide at this width, so 2 -- and the TOP y label is pruned:
-        # it sits at the frame's top-left corner, exactly where the title is, and
-        # once the component is negative the minus sign makes it wide enough to
-        # run into the title text.
-        axin.xaxis.set_major_locator(mpl.ticker.MaxNLocator(nbins=2))
-        axin.yaxis.set_major_locator(mpl.ticker.MaxNLocator(nbins=2, prune="upper"))
-        # plain, not sci: an inset's offset text is drawn OUTSIDE its frame,
-        # so a "x1e-2" would float onto the parent axes
-        axin.ticklabel_format(style="plain", useOffset=False)
+        cloud_cases(axin, clouds, covs, near, lw=0.8, bins=28)
+        axin.plot(*tru, "*", ms=6, mfc="w", mec="k", mew=0.5, zorder=9)
+        axin.set_xlim(cz[0] - rbx, cz[0] + rbx)
+        axin.set_ylim(cz[1] - rby, cz[1] + rby)
+        # magnification per axis (the gain is anisotropic) inside the inset,
+        # in place of ticks, whose labels would spill onto the parent's clouds
+        axin.set_xticks([])
+        axin.set_yticks([])
+        zoom_label(axin, INSET[0] * rx / rbx, INSET[1] * ry / rby)
         for sp_ in axin.spines.values():
-            sp_.set_edgecolor(COLOR[0])
-        # dashed grey box, not a ring: a circle in the SH+CH colour would read
-        # as that case's covariance ellipse
+            sp_.set_edgecolor("0.45")
+            sp_.set_linewidth(0.5)
+            sp_.set_visible(True)
         axc.add_patch(
             Rectangle(
-                (mu_shch[0] - rbx, mu_shch[1] - rby),
-                2 * rbx,
-                2 * rby,
-                fill=False,
-                ec="0.35",
-                ls="--",
-                lw=0.75,
-                zorder=9,
+                (cz[0] - rbx, cz[1] - rby), 2 * rbx, 2 * rby,
+                fill=False, ec="0.45", ls="--", lw=0.5, zorder=9,
             )
         )
-        # above the axes, not inside: an opaque box here would sit on the SH
-        # cloud, the widest thing in the panel.  Rows CENTRED — each cloud next
-        # to its own contour, 4 over 3 — and left-aligned that reads as a mistake.
-        # y0 clears the 1e-2 offset text on the top spine.
-        centred_rows_legend(
-            axc, 4, y0=1.06, dy=0.075, handletextpad=0.4, columnspacing=1.0
-        )
-        axc.set_xlabel(
-            rf"$\beta$  {names[jt].split()[0]}  [-]"
-        )
+        h, lab_, title = cloud_handles(CASES)
+        # above the axes, clear of the y offset text on the top spine
+        FIG.legend_above(axc, h, lab_, ncol=len(lab_), y=1.07, title=title, **CLOUD_LEGEND)
         _save(fig, outdir, f"{PREFIX}fig2a_massfraction_cov{row + 1}.pdf")
 
     # ---- FIG 2b: estimator performance vs anomaly size ---------------------
@@ -5379,12 +5444,12 @@ def make_plots(res, outdir="Images"):
     # there are three models now: at 7.6 in the six entries ran off the right
     # edge of the axes whatever the column count, and the threshold annotation
     # collided with the gain bar underneath it.
-    fig, ax = plt.subplots(figsize=(FIG.TXT_W, 4.06))
+    fig, ax = plt.subplots(figsize=(W_GEOM, 2.75))
     mug, acc = det["mu_grid"], det["acc"]
     rel = {k: 100.0 * det["rms"][k] / mug for k in CASES}
 
-    ax.axhspan(acc, 1e6, color="0.5", alpha=0.15, lw=0, zorder=1)
-    ax.axhline(acc, color="0.3", ls="-", lw=1, zorder=4)
+    ax.axhspan(acc, 1e6, color=FIG.SPAN, lw=0, zorder=1)
+    ax.axhline(acc, color="0.35", ls="-", lw=0.7, zorder=4)
     # RIGHT end of the threshold line, not the left: the curves fall with slope
     # -1, so the left end is where they are highest and the gain bar sits, and
     # the label had to squeeze between them.  Above the line on the right there
@@ -5393,10 +5458,10 @@ def make_plots(res, outdir="Images"):
         mug.max() * 1.35,
         acc * 1.14,
         rf"Identifiability Threshold: {acc:.0f}" + (r"$\%$" if USE_TEX else "%"),
-        fontsize=FIG.FS_TEXT,
+        fontsize=FIG.FS_NOTE,
         ha="right",
         va="bottom",
-        color="0.15",
+        color=FIG.DARK,
         zorder=6,
     )
 
@@ -5405,9 +5470,8 @@ def make_plots(res, outdir="Images"):
             mug,
             100.0 * det["sd"][k] / mug,
             color=CASE_COLOR[k],
-            lw=1,
+            lw=0.8,
             ls="--",
-            alpha=0.85,
             zorder=3,
             label=rf"{k}: $100\,\sigma/\beta_0$",
         )
@@ -5415,22 +5479,20 @@ def make_plots(res, outdir="Images"):
             mug,
             rel[k],
             CASE_MARKER[k],
-            color=CASE_COLOR[k],
-            ms=4.2,
-            mec="k",
-            mew=0.35,
+            ms=4.0,
             ls="none",
             zorder=5,
             label=rf"{k}: MC RMS Error",
+            **FIG.marker(CASE_COLOR[k]),
         )
 
     # the gain, read horizontally at the accuracy threshold itself.  The bar
     # spans SH-only to SH+CH, the two ends of the argument; CH-only gets a tick
     # of its own so its detection limit can be read off the same line.
     xs = {k: 100.0 * det["sd"][k] / acc for k in CASES}
-    ax.plot([xs[SH_CH], xs[SH_ONLY]], [acc, acc], color="k", lw=1.25, zorder=6)
+    ax.plot([xs[SH_CH], xs[SH_ONLY]], [acc, acc], color="k", lw=1.0, zorder=6)
     for k in CASES:
-        ax.plot([xs[k], xs[k]], [acc / 1.7, acc * 1.7], color="k", lw=1.25, zorder=6)
+        ax.plot([xs[k], xs[k]], [acc / 1.6, acc * 1.6], color="k", lw=1.0, zorder=6)
 
     ax.set_xscale("log")
     ax.set_yscale("log")
@@ -5441,11 +5503,10 @@ def make_plots(res, outdir="Images"):
     # actively misleading in an asteroid-gravity paper.
     ax.set_xlabel(r"Anomaly Mass Fraction $\beta_0$ (Truth)  [-]")
     ax.set_ylabel(r"MC RMS Error / $\beta_0$  " + (r"[$\%$]" if USE_TEX else "[%]"))
-    ax.grid(True, which="both")
+    ax.grid(True)
     ax.set_axisbelow(True)
-    # three models x two entries each: three columns of two, which is symmetric
-    # and, on the wider canvas, fits inside the axes
-    ax.legend(loc="lower left", ncol=3)
+    # three models x two entries each: three columns of two, above the axes
+    FIG.legend_above(ax, ncol=3, fontsize=FIG.FS_NOTE, columnspacing=1.0)
     _save(fig, outdir, PREFIX + "fig2b_detection.pdf")
 
     # ---- FIG 3: EXPERIMENT 2 — position recovery over TRUTH POSITIONS -------
@@ -5459,11 +5520,12 @@ def make_plots(res, outdir="Images"):
     # (a) distribution of the per-truth RMS position error.  Its twin is fig 2a:
     # both redraw the WHOLE interior, both fit the whole interior, and both
     # report the CH target's component — so the axis names that component.
-    fig, ax = plt.subplots(figsize=FS)
+    fig, ax = plt.subplots(figsize=(0.32 * PAGE_W, 2.3))  # printed at 0.32 \textwidth
     case_hist(
         ax,
         pe,
-        r"Position Error, One Fit per Truth Interior,  $\mathbf{p}_0$  [LU]",
+        # two lines: the panel prints at 0.32 \textwidth
+        "Position Error, One Fit per\n" + r"Truth Interior,  $\mathbf{p}_0$  [LU]",
         len(pe[SH_ONLY]),
     )
     _save(fig, outdir, PREFIX + "fig3_position_hist.pdf")
@@ -5477,38 +5539,39 @@ def make_plots(res, outdir="Images"):
     ax.scatter(
         other[:, 0],
         other[:, 2],
-        s=10,
+        s=4,
         color="0.55",
         edgecolor="none",
-        alpha=0.55,
+        alpha=0.6,
         zorder=4,
         label="Other Anomaly Draws",
     )
     ax.scatter(
         pos[:, 0],
         pos[:, 2],
-        s=17,
+        s=7,
         color=COLOR[3],
-        edgecolor="k",
-        lw=0.3,
-        alpha=0.85,
+        edgecolor="w",
+        lw=0.25,
         zorder=5,
         label="CH Target Draws",
     )
-    ax.plot(P[:, 0], P[:, 2], "k*", ms=11.9, zorder=7, label="Nominal Sites")
+    ax.plot(P[:, 0], P[:, 2], "*", ms=9, mfc="k", mec="w", mew=0.5, ls="none",
+            zorder=7, label="Nominal Sites")
     ax.plot(
         cylc[0],
         cylc[2],
         marker="v",
-        color=ACCENT,
-        ms=8.4,
+        ms=6.5,
+        ls="none",
         zorder=6,
         label="CH Cylinder",
+        **FIG.marker(ACCENT, mew=0.5),
     )
-    ax.set_xlabel("x [LU]")
-    ax.set_ylabel("z [LU]")
+    ax.set_xlabel("$x$ [LU]")
+    ax.set_ylabel("$z$ [LU]")
     ax.set_aspect("equal")
-    ax.legend(loc="lower right")
+    FIG.legend_above(ax, ncol=4, fontsize=FIG.FS_NOTE, handlelength=1.2, columnspacing=1.0)
     _save(fig, outdir, PREFIX + "fig3_position_truths.pdf")
 
     # (c) ONE truth: every anomaly, every plane, every model.
@@ -5529,212 +5592,82 @@ def make_plots(res, outdir="Images"):
 
     planes = ((0, 1, "x", "y"), (0, 2, "x", "z"), (1, 2, "y", "z"))
     n_a = len(P)
-    fig, axs = plt.subplots(n_a, 3, figsize=FIG.size(11.0, 3.5 * n_a))
+    W3 = 0.82 * PAGE_W  # printed at 0.82 \textwidth (the whole figure fits one page)
+    fig, axs = plt.subplots(
+        n_a, 3, figsize=(W3, W3 * n_a / 3 + 0.45), layout="constrained"
+    )
+    fig.get_layout_engine().set(w_pad=0.02, h_pad=0.03, wspace=0.04, hspace=0.04)
     axs = np.atleast_2d(axs)
     for ja in range(n_a):
         tru3 = tmc["rep_truths"][ja]
         for ic, (ia, ib, la, lb) in enumerate(planes):
             axg = axs[ja, ic]
             ixp = np.ix_([ia, ib], [ia, ib])
+            clouds = {c: tmc["cloud"][c][ja][:, [ia, ib]] for c in CASES}
+            covs = {c: tmc["cov"][c][ja][ixp] for c in CASES}
             # SCALE: the main axes hold the LARGEST model, so nothing is cut
-            # off, and an INSET re-draws the same cell at the scale of the
-            # SMALLEST — the two differ by ~20x in every cell (which way round
-            # depends on whether a patch overlooks that anomaly), so one scale
-            # cannot show both.  This is the same main-plus-zoom construction
-            # the single-panel version used, repeated per cell.
+            # off, and an INSET re-draws the cell at the scale of the SMALLEST
             sig_of = {
-                c: max(
-                    np.sqrt(tmc["cov"][c][ja][ia, ia]),
-                    np.sqrt(tmc["cov"][c][ja][ib, ib]),
-                )
-                for c in CASES
+                c: max(np.sqrt(covs[c][0, 0]), np.sqrt(covs[c][1, 1])) for c in CASES
             }
             big = max(sig_of, key=sig_of.get)
             small = min(sig_of, key=sig_of.get)
-            # ALL THREE clouds, not just the widest.  Drawing one meant two of
-            # the three models appeared in a cell as a bare outline with no
-            # scatter behind it, and the reader could not see which estimator
-            # actually produced which spread.  Widest first, so the tight ones
-            # land on top instead of being buried.
-            for cse in sorted(CASES, key=lambda c: -sig_of[c]):
-                cl = tmc["cloud"][cse][ja][:, [ia, ib]]
-                axg.scatter(
-                    cl[:, 0],
-                    cl[:, 1],
-                    s=10,
-                    color=CASE_COLOR[cse],
-                    edgecolor="none",
-                    alpha=0.40,
-                    zorder=2 + CASES.index(cse),
-                )
-            cloud_sh = tmc["cloud"][big][ja][:, [ia, ib]]
-            # every PREDICTED ellipse in black, the STYLE naming the model —
-            # the same convention fig 2a's inset uses
-            for case, ls_ in ((c, LS_OF_CASE[c]) for c in CASES):
-                cov_ellipse_nsig(
-                    axg,
-                    tmc["cloud"][case][ja][:, [ia, ib]].mean(axis=0),
-                    tmc["cov"][case][ja][ixp],
-                    "k",
-                    lw=1.25,
-                    ls=ls_,
-                    zorder=6,
-                    label=(
-                        f"{case} {COV_NSIG:.0f}$\\sigma$"
-                        if (ja == 0 and ic == 0)
-                        else None
-                    ),
-                )
-            axg.plot(
-                tru3[ia],
-                tru3[ib],
-                "*",
-                color="w",
-                ms=9.1,
-                mec="k",
-                mew=0.7,
-                zorder=8,
-                label="Truth" if (ja == 0 and ic == 0) else None,
-            )
-            c_ = tmc["cloud"][big][ja][:, [ia, ib]].mean(axis=0)
-            r_ = 3.9 * sig_of[big]  # the whole widest cloud, with a margin
-            axg.set_xlim(c_[0] - r_, c_[0] + r_)
-            axg.set_ylim(c_[1] - r_, c_[1] + r_)
-            axg.set_aspect("equal")
-            axg.set_xlabel(f"{la} [LU]")
-            axg.set_ylabel(f"{lb} [LU]")
-            axg.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
-            axg.xaxis.get_offset_text().set_fontsize(7)
-            axg.yaxis.get_offset_text().set_fontsize(7)
-            axg.grid(True, which="both")
-            axg.set_axisbelow(True)
-            if ic == 1:
-                axg.set_title(names[ja])
-
-            # THE ZOOM, and only when it would actually zoom.  In cells where
-            # the three models are within a few x of each other the inset
-            # magnified nothing and just covered the data, so it is drawn only
-            # past 5x.  It carries the models that are NEAR the smallest — the
-            # big one is already legible in the main axes, and drawing it here
-            # too put a huge arc across the inset that read as a glitch.
+            order = sorted(CASES, key=lambda c: -sig_of[c])  # widest first
+            cloud_cases(axg, clouds, covs, order, lw=0.8, bins=28)
+            axg.plot(tru3[ia], tru3[ib], "*", ms=7, mfc="w", mec="k", mew=0.5, zorder=9)
+            # FRAME: every cloud whole, plus — where the cell zooms (> 5x) —
+            # an empty corner for the inset, so it never covers a cloud
             ratio = sig_of[big] / max(sig_of[small], 1e-30)
-            near = [c for c in CASES if sig_of[c] <= 3.0 * sig_of[small]]
-            if ratio >= 5.0:
-                azi = axg.inset_axes([0.60, 0.05, 0.36, 0.36], facecolor="white")
+            xl, yl, rect = zoom_frame(clouds, covs, order, zoom=ratio >= 5.0)
+            axg.set_xlim(*xl)
+            axg.set_ylim(*yl)
+            axg.set_aspect("equal")
+            axg.set_xlabel(f"${la}$ [LU]", labelpad=1)
+            axg.set_ylabel(f"${lb}$ [LU]", labelpad=1)
+            for ax_ in (axg.xaxis, axg.yaxis):
+                ax_.set_major_locator(mpl.ticker.MaxNLocator(nbins=4))
+            axg.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
+            axg.tick_params(labelsize=FIG.FS_SMALL)
+            axg.xaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+            axg.yaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+            axg.grid(True)
+            if ic == 1:
+                axg.set_title(names[ja], fontsize=FIG.FS_TEXT)
+
+            # THE ZOOM, only where it zooms (> 5x), carrying the models NEAR
+            # the smallest, in the corner the frame left empty; its
+            # magnification (true scale ratio) is written inside it, no ticks
+            near = [c for c in order if sig_of[c] <= 3.0 * sig_of[small]]
+            if rect is not None:
+                azi = axg.inset_axes(rect, facecolor="white")
                 azi.set_zorder(10)
-                azi.patch.set_alpha(1.0)
-                cs_ = tmc["cloud"][small][ja][:, [ia, ib]]
-                # ZOOM_HALF sigma of the widest model the inset shows, as in
-                # fig 2a — at the tightest one's scale the clouds ran into
-                # the frame on every side
                 rz = ZOOM_HALF * max(sig_of[c] for c in near)
-                cz = cs_.mean(axis=0)
-                for cse in sorted(near, key=lambda c: -sig_of[c]):
-                    cl = tmc["cloud"][cse][ja][:, [ia, ib]]
-                    azi.scatter(
-                        cl[:, 0],
-                        cl[:, 1],
-                        s=7,
-                        color=CASE_COLOR[cse],
-                        edgecolor="none",
-                        alpha=0.45,
-                        zorder=2 + CASES.index(cse),
-                    )
-                for case in near:
-                    cov_ellipse_nsig(
-                        azi,
-                        tmc["cloud"][case][ja][:, [ia, ib]].mean(axis=0),
-                        tmc["cov"][case][ja][ixp],
-                        "k",
-                        lw=1,
-                        ls=LS_OF_CASE[case],
-                        zorder=6,
-                    )
-                azi.plot(
-                    tru3[ia], tru3[ib], "*", color="w", ms=5.6, mec="k", mew=0.55, zorder=8
-                )
+                cz = clouds[small].mean(axis=0)
+                cloud_cases(azi, clouds, covs, near, lw=0.7, bins=26)
+                azi.plot(tru3[ia], tru3[ib], "*", ms=5, mfc="w", mec="k", mew=0.45, zorder=9)
                 azi.set_xlim(cz[0] - rz, cz[0] + rz)
                 azi.set_ylim(cz[1] - rz, cz[1] + rz)
                 azi.set_aspect("equal")
-                # Fig 2a's inset conventions, so the two covariance figures
-                # read the same way: two pruned ticks per axis rather than
-                # none, PLAIN tick format (an inset's offset text is drawn
-                # outside its frame and would float onto the parent), spines in
-                # the zoomed model's colour, and a white-backed title carrying
-                # the model and the magnification.
-                azi.tick_params(labelsize=FIG.FS_SMALL, pad=1)
-                azi.xaxis.set_major_locator(mpl.ticker.MaxNLocator(nbins=2))
-                # Y ticks chosen from the MIDDLE of the range only.  Left to a
-                # locator over the whole range, the topmost round value sat at
-                # the very top of the frame and its label landed under the inset
-                # title in the tall x-z and y-z cells, whatever the pruning.
-                # Restricting the candidates to the central 60% keeps every
-                # label clear of the title while still giving ROUND values —
-                # placing ticks at fixed fractions did the former but printed
-                # numbers like 0.00211.
-                _y0, _y1 = azi.get_ylim()
-                _lo, _hi = _y0 + 0.2 * (_y1 - _y0), _y1 - 0.2 * (_y1 - _y0)
-                _tk = [
-                    t
-                    for t in mpl.ticker.MaxNLocator(nbins=2).tick_values(_lo, _hi)
-                    if _lo <= t <= _hi
-                ]
-                azi.set_yticks(_tk)
-                _yf = mpl.ticker.ScalarFormatter(useOffset=False)
-                _yf.set_scientific(False)  # no offset text floating outside
-                azi.yaxis.set_major_formatter(_yf)
-                azi.ticklabel_format(axis="x", style="plain", useOffset=False)
+                azi.set_xticks([])
+                azi.set_yticks([])
                 for sp_ in azi.spines.values():
-                    sp_.set_edgecolor(CASE_COLOR[small])
-                azi.set_title(
-                    f"{small} Zoom  ({r_ / rz:.0f}" + r"$\times$)",
-                    fontsize=FIG.FS_TEXT,
-                    color=CASE_COLOR[small],
-                    pad=4,  # clears the inset's own top spine
-                    bbox=FIG.BOX,
-                )
-                # the zoom REGION on the parent, as fig 2a marks it: a dashed
-                # grey box, never a ring — a ring in a model's colour reads as
-                # that model's covariance ellipse
+                    sp_.set_edgecolor("0.45")
+                    sp_.set_linewidth(0.5)
+                    sp_.set_visible(True)
+                zoom_label(azi, rect[2] * (xl[1] - xl[0]) / (2.0 * rz))
                 axg.add_patch(
                     Rectangle(
-                        (cz[0] - rz, cz[1] - rz),
-                        2 * rz,
-                        2 * rz,
-                        fill=False,
-                        ec="0.35",
-                        ls="--",
-                        lw=0.7,
-                        zorder=9,
+                        (cz[0] - rz, cz[1] - rz), 2 * rz, 2 * rz,
+                        fill=False, ec="0.45", ls="--", lw=0.5, zorder=9,
                     )
                 )
-    # Which cloud a cell shows is a per-cell decision, so no single axes can
-    # carry all three into the key; these proxies do.  The zoom inset is NOT in
-    # the legend — it is labelled in its own corner, with the magnification.
-    ax0 = axs[0, 0]
-    for c in CASES:
-        ax0.scatter(
-            [],
-            [],
-            s=10,
-            color=CASE_COLOR[c],
-            edgecolor="none",
-            alpha=0.6,
-            label=f"{c}",
-        )
-    handles, labels = ax0.get_legend_handles_labels()
-    fig.tight_layout(rect=[0, 0.06, 1, 1])
+    h, lab_, title = cloud_handles(CASES)
     fig.legend(
-        handles,
-        labels,
-        loc="lower center",
-        ncol=4,
-        frameon=False,
-        bbox_to_anchor=(0.5, 0.008),
+        h, lab_, loc="outside upper center", ncol=len(lab_), title=title,
+        frameon=False, handler_map={tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.0)},
+        **CLOUD_LEGEND,
     )
-    fig.savefig(
-        os.path.join(outdir, PREFIX + "fig3_position_cov.pdf"), bbox_inches="tight"
-    )
+    _savefig(fig, os.path.join(outdir, PREFIX + "fig3_position_cov.pdf"), fit=True, bbox_inches="tight")
 
     # ---- FIG 3b: REACH — where each model can see an anomaly at all --------
     # Two figures from one construction (`reach_panels`): the 1σ on a test
@@ -5811,84 +5744,20 @@ def make_plots(res, outdir="Images"):
     if sp.get("ch_kR") is not None:
         fig4_keys.append(("ch_kr", "CH radial wavenumber $kR$  [-]"))
     for key, xlab in fig4_keys:
-        fig, ax = plt.subplots(figsize=FS)
         d = sp["ch" if key == "ch_kr" else key]
         pre = d["data"]  # measured − homogeneous
         post = d["data"] - d["model"]  # measured − fitted
         xs, gr = _groups(key)
         rms = lambda v: np.array([np.sqrt(np.mean(v[g] ** 2)) for g in gr])
-        # absolute residuals in the coefficients' own units, so the reference is
-        # σ itself — one curve, labelled 1σ — rather than an abstract band about 1.
-        # CAVEAT: reading the ratio red/dashed off the plot is only approximate.
-        # σ_i varies within a group (od_sigma is per-coefficient), and
-        # RMS|r| / RMS(σ)  ≠  RMS(r/σ) unless σ is constant across the group.
-        # Worst case here is SH degree 3: the plot reads 0.30, the actual
-        # whitened statistic is 0.67.  The EXACT consistency numbers are the
-        # discrepancy-to-noise and post-fit residual rows of TABLE 4, which
-        # are properly whitened.
+        # absolute residuals in the coefficients' own units, against sigma
+        # itself.  CAVEAT: reading the ratio off the plot is only approximate —
+        # RMS|r| / RMS(σ) ≠ RMS(r/σ) unless σ is constant across the group; the
+        # EXACT whitened numbers are TABLE 4's.
         y_pre, y_post, y_sig = rms(np.abs(pre)), rms(np.abs(post)), rms(d["sigma"])
-        # NOISE as three nested bands — 1σ, 2σ, 3σ — rather than one 1σ curve,
-        # which invited only "on it or off it"; the bands say how many sigma
-        # every point sits at.  `sigma_bands` also sets the x-limits.
-        sigma_bands(ax, xs, y_sig)
-        ax.plot(
-            xs,
-            y_pre,
-            "-o",
-            color=COLOR[2],
-            lw=1.25,
-            ms=6.3,
-            mec="k",
-            mew=0.5,
-            zorder=5,
-            label=r"PRE-Fit: Measured $-$ Homogeneous",
-        )
-        ax.plot(
-            xs,
-            y_post,
-            "-s",
-            color=COLOR[0],
-            lw=1.25,
-            ms=5.6,
-            mec="k",
-            mew=0.5,
-            zorder=6,
-            label=r"POST-Fit: Measured $-$ (Homog. $+$ A$\hat\beta$)",
-        )
-
-        ax.set_xticks(xs if key != "ch_kr" else np.arange(0, xs.max() + 1.5, 2))
-        ax.set_xlabel(xlab)
-        # NOT "residual": the pre-fit curve is the discrepancy between the
-        # measured field and the homogeneous model, the bands are the noise, and
-        # only the post-fit curve is a residual proper.  What the three share is
-        # that each is the RMS of a coefficient group — an AMPLITUDE spectrum,
-        # not a power one: it is the square ROOT of a mean square, so it carries
-        # the coefficients' own units and sits on the same scale as the sigma
-        # bands drawn with it.  Squaring it would give the power.
-        ax.set_ylabel("RMS Coefficient Amplitude  [-]")
-        ax.set_yscale("log")
-        # the bands reach down to zero, which a log axis cannot show, so the
-        # floor still comes from the CURVES
-        ax.set_ylim(0.5 * min(y_post.min(), y_sig.min()), 2.5 * y_pre.max())
-        ax.grid(True, axis="y", which="both")
-        ax.set_axisbelow(True)
-
-        # legend in a reserved strip under the axes — an in-axes legend here
-        # covered the degree-3 peak.  One column, not three: a single-panel
-        # canvas cannot fit these labels side by side.
-        handles, labels = ax.get_legend_handles_labels()
-        fig.tight_layout(rect=[0, 0.13, 1, 1])
-        fig.legend(
-            handles,
-            labels,
-            loc="lower center",
-            ncol=1,
-            frameon=False,
-            bbox_to_anchor=(0.5, 0.012),
-        )
-        fig.savefig(
+        coefficient_panel(
+            xs, y_pre, y_post, y_sig, xlab,
             os.path.join(outdir, f"{PREFIX}fig4_coefficients_{key}.pdf"),
-            bbox_inches="tight",
+            xticks=None if key != "ch_kr" else np.arange(0, xs.max() + 1.5, 2),
         )
 
     # ---- FIG 4b: power spectrum of the MEASURED field, and its uncertainty ----
@@ -6246,98 +6115,13 @@ def make_sweep_plots(sw, outdir="Images"):
     # alpha by default, and a cell already carries one curve per case
     d_main = sw["by_alpha"][sw["alphas"][0]]
 
-    def _centred_legend(fig, handles, labels, ncol, fontsize=FIG.FS_TEXT):
-        """
-        pt2's legend: rows of at most `ncol`, each its own CENTRED figure legend
-        hung below the canvas (`bbox_inches="tight"` grows the crop to take it
-        in).  The offsets are pt2's in INCHES, so the rows keep pt2's spacing on
-        a one-row grid, where the same figure fractions would overlap them.
-        """
-        fig.tight_layout()
-        h = fig.get_figheight()
-        for r, i0 in enumerate(range(0, len(handles), ncol)):
-            idx = list(range(i0, min(i0 + ncol, len(handles))))
-            fig.legend(
-                [handles[i] for i in idx],
-                [labels[i] for i in idx],
-                loc="upper center",
-                ncol=len(idx),
-                fontsize=fontsize,
-                frameon=False,
-                bbox_to_anchor=(0.5, -(0.096 + 0.371 * r) / h),
-            )
-
     def _grid(getter, ylab, fname, ylim, flags):
-        """One cell per ANOMALY, every case drawn in each (pt2's `_grid`)."""
-        n = len(names)
-        ncols = 3
-        nrows = int(np.ceil(n / ncols))
-        fig, axs = plt.subplots(
-            nrows, ncols, figsize=FIG.size(11.4, 3.2 * nrows), sharex=True, sharey=True
+        """One cell per ANOMALY, every case drawn in each (`lsh_ratio_grid`)."""
+        lsh_ratio_grid(
+            L, Ln, names, CASES, CASE_COLOR, CASE_MARKER, CH_ONLY,
+            lambda k, j: getter(d_main, k, j), lambda k, j: flags(d_main, k, j),
+            ylab, os.path.join(outdir, fname), ylim, thr,
         )
-        axs = np.atleast_2d(axs)
-        for j, (ax, nm) in enumerate(zip(axs.ravel(), names)):
-            # CH-only and SH+CH COINCIDE wherever the patch carries the
-            # solution, and one curve then hides the other outright.  CH-only
-            # draws as a large HOLLOW ring and the rest as smaller filled
-            # markers, so a filled marker inside a ring is visibly two series
-            # at one value rather than a single series.
-            for rank, k in enumerate(CASES):
-                y = np.asarray(getter(d_main, k, j))
-                hollow = k == CH_ONLY
-                ax.plot(
-                    L,
-                    y,
-                    "-",
-                    color=CASE_COLOR[k],
-                    marker=CASE_MARKER[k],
-                    ms=(10 if hollow else 6),
-                    mfc=("none" if hollow else CASE_COLOR[k]),
-                    mec=(CASE_COLOR[k] if hollow else "k"),
-                    mew=(1.5 if hollow else 0.6),
-                    label=k,
-                    zorder=3 + rank,
-                )
-                # Keep the case marker and overlay a cross for little reduction
-                # from the prior.  Every degree is drawn, the flagged ones too.
-                fl = np.asarray(flags(d_main, k, j), bool)
-                ax.plot(
-                    L[fl],
-                    y[fl],
-                    ls="none",
-                    marker="x",
-                    ms=6.3,
-                    color="0.15",
-                    mew=0.9,
-                    zorder=10 + rank,
-                )
-            ax.axhline(1.0, color="0.35", lw=0.7, zorder=1, label=r"Prior $R = 1$")
-            ax.axvline(Ln, color="0.55", lw=0.7, ls=":", zorder=1)
-            ax.set_title(nm)
-            ax.set_yscale("log")
-            ax.grid(True, axis="y", which="both")
-            ax.set_axisbelow(True)
-        for ax in axs.ravel()[n:]:
-            ax.set_visible(False)
-        for ax in axs[-1]:
-            ax.set_xlabel(
-                r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]"
-            )
-        # ONE label for the whole figure: the quantity is the same in every cell
-        fig.supylabel(ylab)
-        axs[0, 0].set_xlim(L[0] - 0.4, L[-1] + 0.4)
-        axs[0, 0].set_xticks(L[:: max(1, len(L) // 6)])
-        axs[0, 0].set_ylim(*ylim)  # axes are shared, so one call sets all
-        handles, labels = axs[0, 0].get_legend_handles_labels()
-        if any(np.any(flags(d_main, k, j)) for k in CASES for j in range(n)):
-            handles.append(
-                mpl.lines.Line2D(
-                    [], [], ls="none", marker="x", ms=6.3, color="0.15", mew=0.9
-                )
-            )
-            labels.append(rf"Cross: Prior-Dominated ($R \geq {thr:.2f}$)")
-        _centred_legend(fig, handles, labels, 3)
-        fig.savefig(os.path.join(outdir, fname), bbox_inches="tight")
 
     _mass_ratio = lambda d, k, j: d["mass_prior_ratio"][k][:, j]
     _mass_prior = lambda d, k, j: d["mass_prior"][k][:, j]

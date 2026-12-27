@@ -71,9 +71,10 @@ COLOR = G.COLOR
 ACCENT = G.ACCENT
 # Every panel is its own file here too (see pt1): same canvases, same saver.
 FS, _save = G.FS, G._save
-FS_BAR = (FIG.TXT_W, 4.3)  # bars: 7 groups x 4 models plus wrapped tick labels
-FS_COR = (FIG.COL_W, 2.99)  # correlation matrix + its own colour bar
-FS_COR3 = (FIG.TXT_W, 6.16)  # the same for 18 position coordinates
+# printed sizes (new-aiaa \textwidth times the include fraction; see G.PAGE_W)
+FS_BAR = (G.PAGE_W, 2.15)  # bars: 7 groups x 5 models, full width
+FS_COR = (0.32 * G.PAGE_W, 2.0)  # correlation matrix + its own colour bar
+FS_COR3 = (0.49 * G.PAGE_W, 3.2)  # the same for 18 position coordinates
 # ── the five models' colours, named once ────────────────────────────────────
 # Constrained from several directions: no orange and no pink (both read badly
 # against the vermillion), and no two blues — the sky blue that sat here was too
@@ -1445,64 +1446,19 @@ def make_plots(res, outdir="Images"):
     # ---- FIG 1: geometry ---------------------------------------------------
     # Geometry only, at pt1's fig-1 size.  The mass budget lived here as a
     # second panel; the truth beta_j and beta~ are in TABLE 0/1 instead.
-    fig = plt.figure(figsize=(FIG.TXT_W, 5.99))
-    ax = fig.add_subplot(1, 1, 1, projection="3d")
-    step = max(1, len(F) // 9000)
-    # Lit shell + lit balls, pt1's `shaded_body` / `glossy_sphere`: with six
-    # cylinders pointing six ways this panel is all depth, and flat markers
-    # inside a flat shell give the reader none of it.  Thinner shell than pt1's
-    # (alpha 0.10) because there are twice as many anomalies to see through it.
-    G.shaded_body(ax, V, F[::step], alpha=0.10)
-    ctag = []
-    for i_c, c in enumerate(net):
-        G.draw_cylinder(ax, c["cyl"])
-        t = c["surf"] + 0.42 * c["dir"]  # past the far end, never on the tube
-        ctag.append(
-            ax.text(
-                t[0],
-                t[1],
-                t[2],
-                f"C{i_c} ({_axis_label(c['site'])})",
-                fontsize=FIG.FS_NOTE,
-                color=ACCENT,
-                ha="center",
-                bbox=FIG.BOX,
-            )
-        )
-    # 0.85 of pt1's ball: six of them, and full size they start to hide the
-    # shape they are meant to sit inside.  A DRAWING size, not a physical one,
-    # and `mascon_radii` still caps it per anomaly so none can break the skin.
-    rb = G.mascon_radii(V, F, P, 0.85 * G.MASCON_BALL * np.ptp(V, axis=0).max())
-    # Six full names in one shell crowd each other, the balls and the C-tags if
-    # they all sit on the same side — `place_labels` (called last, once the axes
-    # are final) puts each one where it fits, the C-tags included via `avoid`.
-    # The white patch does the rest: a name crossing a tube or the shell stays
-    # readable without a halo of its own.
-    tx = []
-    for nm, q, b, r in zip(names, P, ft, rb):
-        G.glossy_sphere(ax, q, r, COLOR[0] if b > 0 else COLOR[2], zorder=4)
-        tx.append(
-            ax.text(
-                q[0],
-                q[1],
-                q[2],
-                nm,
-                fontsize=FIG.FS_NOTE,
-                va="center",
-                bbox=FIG.BOX,
-            )
-        )
-    ax.plot([], [], color=ACCENT, lw=1.4, label="CH Cylinders")
-    ax.scatter([], [], color=COLOR[0], s=34, label=r"Anomaly $\beta_j>0$")
-    ax.scatter([], [], color=COLOR[2], s=34, label=r"Anomaly $\beta_j<0$")
-    ax.set_xlabel("x [LU]", labelpad=G.LPAD3D)
-    ax.set_ylabel("y [LU]", labelpad=G.LPAD3D)
-    ax.set_zlabel("z [LU]", labelpad=G.LPAD3D)
-    G.set_axes_true_shape(ax, np.vstack([V] + [G.cylinder_hull(c["cyl"]) for c in net]))
-    ax.legend(loc="upper left")
-    G.place_labels(fig, ax, tx, P, rb, avoid=ctag)
-
-    G._save3d(fig, outdir, "global_pt2_fig1_geometry.pdf")
+    # pt1's scene (`G.geometry_scene`): stone shape model with the anomalies
+    # under its translucent skin, six cylinders, each tagged past its far end
+    # (never on the tube), the names placed where they fit.  Balls at 0.85 of
+    # pt1's size: six of them, and full size they hide the shape.
+    tags = [
+        (c["surf"] + 0.42 * c["dir"], f"C{i_c} ({_axis_label(c['site'])})")
+        for i_c, c in enumerate(net)
+    ]
+    G.geometry_scene(
+        V, F, P, ft, names, [c["cyl"] for c in net],
+        os.path.join(outdir, "global_pt2_fig1_geometry.pdf"),
+        tags=tags, ball=0.85, fs=FIG.FS_NOTE, ncol=3,
+    )
 
     # ---- FIG 1b: Bouguer map of the truth interior -------------------------
     # Same construction as pt1's, six anomalies instead of three and every
@@ -1554,18 +1510,19 @@ def make_plots(res, outdir="Images"):
         w = 1.05 / len(order)
         offs = (np.arange(len(order)) - (len(order) - 1) / 2) * w
         for k, off in zip(order, offs):
-            ax.bar(x + off, vals[k], w, color=colmap[k], edgecolor="k", label=k)
+            ax.bar(x + off, vals[k], w, color=colmap[k], edgecolor="w", lw=0.3,
+                   label=k, zorder=2)
             if pred is not None:
                 ax.plot(
-                    x + off, pred[k], "_", ms=6.3, mew=1.4, color="k", ls="none", zorder=6
+                    x + off, pred[k], "_", ms=4.2, mew=1.0, color="k", ls="none", zorder=6
                 )
         if pred is not None:
             ax.plot(
                 [],
                 [],
                 "_",
-                ms=6.3,
-                mew=1.4,
+                ms=4.2,
+                mew=1.0,
                 color="k",
                 ls="none",
                 label=r"Analytic 1$\sigma$",
@@ -1579,33 +1536,14 @@ def make_plots(res, outdir="Images"):
         ax.set_xticklabels(
             lab + ([r"BODY $\tilde\beta$"] if n > len(lab) else []),
         )
+        ax.tick_params(axis="x", labelsize=FIG.FS_NOTE, length=0)
+        ax.set_xlim(x[0] - 0.7, x[-1] + 0.7)
         ax.set_ylabel(ylabel)
-        ax.grid(True, axis="y", which="both")
+        ax.grid(True, axis="y")
         ax.set_axisbelow(True)
-        # LEGEND HEADROOM.  The key is pinned top-left and the log axis is raised
-        # just enough that its box clears every bar and tick beneath it.  With
-        # loc="best" the six-entry key (five models + the 1σ tick) landed on the
-        # first group's tallest bar of the position panel.  Each panel gets only
-        # the headroom its own key needs (the mass panel rises slightly).
-        leg = ax.legend(ncol=2, loc="upper left")
-        ax.figure.canvas.draw()
-        bb = leg.get_window_extent().transformed(ax.transAxes.inverted())
-        x0, x1 = ax.transData.inverted().transform(
-            ax.transAxes.transform([[bb.x0, 0.0], [bb.x1, 0.0]])
-        )[:, 0]
-        under = [
-            p.get_height()
-            for p in ax.patches
-            if p.get_x() < x1 and p.get_x() + p.get_width() > x0
-        ]
-        for ln in ax.lines:
-            xd, yd = np.asarray(ln.get_xdata(), float), np.asarray(ln.get_ydata(), float)
-            under += list(yd[(xd > x0) & (xd < x1)])
-        lo, hi = ax.get_ylim()
-        f = bb.y0 - 0.03  # axes fraction left below the key, small gap
-        need = 10 ** (np.log10(lo) + np.log10(max(under) / lo) / f)
-        if need > hi:
-            ax.set_ylim(lo, need)
+        # key above the axes, in the drawing order (= the ranking)
+        FIG.legend_above(ax, ncol=6, fontsize=FIG.FS_NOTE, handlelength=1.2,
+                         columnspacing=1.0)
 
     def _hist_panel(series, show, xlabel, fname):
         """
@@ -1653,44 +1591,32 @@ def make_plots(res, outdir="Images"):
         n_c = res["n_cyl"]
         _short = {cases[0]: "SH", cases[1]: f"{n_c}-CH", cases[-1]: f"SH+{n_c}-CH"}
         short = {k: _short.get(k, k) for k in show}
-        fig, axs = plt.subplots(2, 3, figsize=(FIG.TXT_W, 3.89), sharex=True, sharey=True)
+        fig, axs = plt.subplots(
+            2, 3, figsize=(G.PAGE_W, 3.15), sharex=True, sharey=True, layout="constrained"
+        )
         cmax = 0.0
+        handles = {}
         for i, (ax, nm) in enumerate(zip(axs.ravel(), names)):
-            for k in show:
-                c, _, _ = ax.hist(
-                    np.clip(arrs[k][:, i], lo, None),
-                    bins=bins,
-                    color=colmap[k],
-                    alpha=0.75,
-                    edgecolor="k",
-                    lw=0.3,
-                    label=k,
-                )
-                cmax = max(cmax, c.max())
-            # log-normal fitted to each cell separately, drawn AND quoted here in
-            # the same style pt1's histograms use.  `lognormal_overlay` writes a
-            # label carrying mu and sigma, which would put a different legend on
-            # every cell, so only the first cell contributes generic entries and
-            # the per-cell values go in the corner box instead.
             txt = []
-            for k in show:
+            for r_, k in enumerate(show):
+                c, _ = np.histogram(np.clip(arrs[k][:, i], lo, None), bins=bins)
+                cmax = max(cmax, c.max())
+                h = FIG.hist_step(ax, np.clip(arrs[k][:, i], lo, None), bins, colmap[k],
+                                  zorder=2 + r_)
+                # log-normal fitted to each cell separately; the per-cell
+                # values go in the corner box, the key carries the styles
                 med, fac = G.lognormal_overlay(
-                    ax, arrs[k][:, i], bins, "k", ls=ls_of[k]
+                    ax, arrs[k][:, i], bins, FIG.shade(colmap[k], 0.35), ls=ls_of[k]
                 )
-                ax.get_lines()[-1].set_label(
-                    f"Log-Normal Fit, {short[k]}" if i == 0 else "_nolegend_"
-                )
+                ln = ax.get_lines()[-1]
+                ln.set_label("_nolegend_")
+                handles.setdefault(k, (h, ln))
                 ex = int(np.floor(np.log10(abs(med))))
                 txt.append(
                     rf"{short[k]}: $\mu={med / 10 ** ex:.2f}\times10^{{{ex}}}$,"
                     rf" $\sigma=\times{fac:.2f}$"
                 )
-            # The NAME is a title, as in every other small multiple in this
-            # project; only the NUMBERS live in the corner box, which a title
-            # cannot carry.  The two used to be one in-axes block here and a
-            # title in the sweep grids, so the same anomaly was labelled two
-            # different ways in two figures.
-            ax.set_title(nm)
+            ax.set_title(nm, fontsize=FIG.FS_TEXT, loc="left")
             ax.text(
                 0.03,
                 0.96,
@@ -1698,38 +1624,28 @@ def make_plots(res, outdir="Images"):
                 transform=ax.transAxes,
                 ha="left",
                 va="top",
-                fontsize=FIG.FS_NOTE,
-                linespacing=1.32,
+                fontsize=FIG.FS_SMALL,
+                linespacing=1.3,
                 bbox=FIG.BOX,
+                zorder=10,
             )
             ax.set_xscale("log")
-            ax.grid(True, which="both")
+            ax.grid(True, axis="y")
             ax.set_axisbelow(True)
-        # headroom for the corner box: the tallest bars sit mid-panel and would
-        # otherwise run into it (the axes share y, so one call sets all six).
-        # Taller than it was, because the box now carries three fit lines.
+        # headroom for the corner box (the axes share y, so one call sets all)
         axs[0, 0].set_ylim(0, cmax * 1.95)
         for ax in axs[-1]:
             ax.set_xlabel(xlabel)
-        for ax in axs[:, 0]:
-            ax.set_ylabel(
-                f"Truth Interiors  (of {len(arrs[show[0]])})  [-]",
-            )
-        h, lab_ = axs[0, 0].get_legend_handles_labels()
+        fig.supylabel(f"Truth Interiors  (of {len(arrs[show[0]])})  [-]",
+                      fontsize=FIG.FS_LABEL)
         fig.legend(
-            h,
-            lab_,
-            loc="lower center",
-            # TWO columns, not one per model: the entries are three histograms
-            # followed by their three fits, and matplotlib fills column-wise, so
-            # ncol=3 interleaves them.  With ncol=2 each model sits on a row
-            # beside its own fitted curve.
-            ncol=2,
-            frameon=False,
-            bbox_to_anchor=(0.5, 0.005),
+            [handles[k] for k in show], [short[k] for k in show],
+            loc="outside upper center", ncol=len(show), frameon=False,
+            fontsize=FIG.FS_NOTE, handlelength=2.6,
+            title="Histogram and Log-Normal Fit", title_fontsize=FIG.FS_NOTE,
+            handler_map={tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.0)},
         )
-        fig.tight_layout(rect=[0, 0.10, 1, 1])
-        G._savefig(fig, os.path.join(outdir, fname), bbox_inches="tight")
+        G._savefig(fig, os.path.join(outdir, fname), fit=True, bbox_inches="tight")
 
     # FIG 2 — MASS FRACTIONS
     real, pred = {}, {}
@@ -1861,27 +1777,33 @@ def make_plots(res, outdir="Images"):
                 ax.text(
                     b,
                     a,
-                    f"{M[a, b]:+.2f}",
+                    f"{M[a, b]:+.2f}".replace("0.", "."),
                     ha="center",
                     va="center",
-                    fontsize=FIG.FS_NOTE,
+                    fontsize=FIG.FS_SMALL - 1,
                     color="w" if abs(M[a, b]) > 0.55 else "0.15",
                 )
         ax.set_xticks(range(len(names)))
         ax.set_yticks(range(len(names)))
-        ax.set_xticklabels(short, fontsize=FIG.FS_SMALL, rotation=45, ha="right")
-        ax.set_yticklabels(short, fontsize=FIG.FS_SMALL)
+        ax.set_xticklabels(names, fontsize=FIG.FS_SMALL - 0.5, rotation=45, ha="right",
+                           rotation_mode="anchor")
+        ax.set_yticklabels(short, fontsize=FIG.FS_SMALL - 0.5)
+        ax.tick_params(length=0, pad=1.5)
         ax.set_xticks(np.arange(len(names) + 1) - 0.5, minor=True)
         ax.set_yticks(np.arange(len(names) + 1) - 0.5, minor=True)
-        ax.grid(which="minor", color="w", lw=0.8)  # white cell separators
-        ax.tick_params(which="minor")
-        ax.set_xlabel(k)
-        fig.colorbar(
-            im, ax=ax, fraction=0.046, pad=0.04, label="Posterior Correlation  [-]"
-        )
+        ax.grid(which="minor", color="w", lw=0.6)  # white cell separators
+        ax.tick_params(which="minor", length=0)
+        for sp_ in ax.spines.values():
+            sp_.set_visible(False)
+        ax.set_xlabel(k, fontsize=FIG.FS_TEXT, labelpad=2)
+        cb = fig.colorbar(im, ax=ax, fraction=0.05, pad=0.03, aspect=25)
+        cb.set_label("Posterior Correlation  [-]", fontsize=FIG.FS_NOTE)
+        cb.ax.tick_params(labelsize=FIG.FS_SMALL - 0.5)
+        cb.outline.set_linewidth(0.4)
         G._savefig(
             fig,
             os.path.join(outdir, f"global_pt2_fig4_separability_{tag}.pdf"),
+            fit=True,
             bbox_inches="tight",
         )
 
@@ -1909,37 +1831,41 @@ def make_plots(res, outdir="Images"):
                     f"{M[a, b]:+.2f}".replace("0.", "."),
                     ha="center",
                     va="center",
-                    fontsize=FIG.FS_SMALL,
+                    fontsize=3.4,
                     color="w" if abs(M[a, b]) > 0.55 else "0.15",
                 )
         # two-level labels: the coordinate at every row, the anomaly once per
         # block, further out
         ax.set_xticks(range(n3))
         ax.set_yticks(range(n3))
-        ax.set_xticklabels(list("xyz") * len(names), fontsize=FIG.FS_SMALL)
-        ax.set_yticklabels(list("xyz") * len(names), fontsize=FIG.FS_SMALL)
-        ax.tick_params(pad=2)
+        ax.set_xticklabels(list("xyz") * len(names), fontsize=4.5)
+        ax.set_yticklabels(list("xyz") * len(names), fontsize=4.5)
+        ax.tick_params(pad=1.5, length=0)
         for loc, axis in ((ax.secondary_xaxis("bottom"), "x"),
                           (ax.secondary_yaxis("left"), "y")):
             (loc.set_xticks if axis == "x" else loc.set_yticks)(mid, short)
-            loc.tick_params(pad=14 if axis == "x" else 12,
-                            labelsize=FIG.FS_SMALL)
+            loc.tick_params(pad=8 if axis == "x" else 7, length=0,
+                            labelsize=FIG.FS_SMALL - 0.5)
             for sp in loc.spines.values():
                 sp.set_visible(False)
         ax.set_xticks(np.arange(n3 + 1) - 0.5, minor=True)
         ax.set_yticks(np.arange(n3 + 1) - 0.5, minor=True)
-        ax.grid(which="minor", color="w", lw=0.35)  # white cell separators
-        ax.tick_params(which="minor")
+        ax.grid(which="minor", color="w", lw=0.3)  # white cell separators
+        ax.tick_params(which="minor", length=0)
+        for sp_ in ax.spines.values():
+            sp_.set_visible(False)
         for e in 3 * np.arange(1, len(names)) - 0.5:  # anomaly boundaries
-            ax.axhline(e, color="0.2", lw=0.7)
-            ax.axvline(e, color="0.2", lw=0.7)
-        ax.set_xlabel(k, labelpad=30)
-        fig.colorbar(
-            im, ax=ax, fraction=0.046, pad=0.04, label="Posterior Correlation  [-]"
-        )
+            ax.axhline(e, color="0.2", lw=0.5)
+            ax.axvline(e, color="0.2", lw=0.5)
+        ax.set_xlabel(k, fontsize=FIG.FS_TEXT, labelpad=16)
+        cb = fig.colorbar(im, ax=ax, fraction=0.04, pad=0.03, aspect=30)
+        cb.set_label("Posterior Correlation  [-]", fontsize=FIG.FS_NOTE)
+        cb.ax.tick_params(labelsize=FIG.FS_SMALL - 0.5)
+        cb.outline.set_linewidth(0.4)
         G._savefig(
             fig,
             os.path.join(outdir, f"global_pt2_fig4b_separability_position_{tag}.pdf"),
+            fit=True,
             bbox_inches="tight",
         )
 
@@ -1992,67 +1918,15 @@ def make_plots(res, outdir="Images"):
     if sp.get("ch_kR") is not None:
         fig4_keys.append(("ch_kr", r"CH radial wavenumber $kR$  [-]"))
     for key, xlab in fig4_keys:
-        fig, ax = plt.subplots(figsize=FS)
         d = sp["ch" if key == "ch_kr" else key]
         pre, post = d["data"], d["data"] - d["model"]
         xs, gr = _groups(key)
         r = lambda v: np.array([np.sqrt(np.mean(v[g] ** 2)) for g in gr])
         y_pre, y_post, y_sig = r(np.abs(pre)), r(np.abs(post)), r(d["sigma"])
-        # NOISE as three nested 1σ/2σ/3σ bands, drawn exactly as pt1 draws
-        # them (`G.sigma_bands`, which also sets the x-limits)
-        G.sigma_bands(ax, xs, y_sig)
-        ax.plot(
-            xs,
-            y_pre,
-            "-o",
-            color=COLOR[2],
-            lw=1.25,
-            ms=6.3,
-            mec="k",
-            mew=0.5,
-            zorder=5,
-            label=r"PRE-Fit: Measured $-$ Homogeneous",
-        )
-        ax.plot(
-            xs,
-            y_post,
-            "-s",
-            color=COLOR[0],
-            lw=1.25,
-            ms=5.6,
-            mec="k",
-            mew=0.5,
-            zorder=6,
-            label=r"POST-Fit: Measured $-$ (Homog. $+$ A$\hat\beta$)",
-        )
-        ax.set_xticks(xs)
-        ax.set_xlabel(xlab)
-        # see the note in `G.make_plots`: this is an amplitude spectrum, and one
-        # of the three curves on it is a residual
-        ax.set_ylabel("RMS Coefficient Amplitude  [-]")
-        ax.set_yscale("log")
-        # the bands reach down to zero, which a log axis cannot show, so the
-        # floor still comes from the CURVES
-        ax.set_ylim(0.5 * min(y_post.min(), y_sig.min()), 2.5 * y_pre.max())
-        ax.grid(True, axis="y", which="both")
-        ax.set_axisbelow(True)
-
-        # legend in a reserved strip below the axes, one column: a single-panel
-        # canvas cannot fit these three labels side by side (as in pt1)
-        handles, labels = ax.get_legend_handles_labels()
-        fig.tight_layout(rect=[0, 0.13, 1, 1])
-        fig.legend(
-            handles,
-            labels,
-            loc="lower center",
-            ncol=1,
-            frameon=False,
-            bbox_to_anchor=(0.5, 0.012),
-        )
-        G._savefig(
-            fig,
+        # drawn exactly as pt1 draws it (`G.coefficient_panel`)
+        G.coefficient_panel(
+            xs, y_pre, y_post, y_sig, xlab,
             os.path.join(outdir, f"global_pt2_fig5_coefficients_{key}.pdf"),
-            bbox_inches="tight",
         )
 
     # ---- FIG 5b: power spectrum of the MEASURED field, and its uncertainty ----
@@ -2424,157 +2298,14 @@ def make_sweep_plots(sw, outdir="Images"):
     colmap = dict(zip(keys, CASE_COLORS))
     mk = dict(zip(keys, ("o", "D", "^", "v", "s")))
 
-    def _mark_nominal(ax, Ln):
-        ax.axvline(Ln, color="0.55", lw=0.7, ls=":", zorder=1)
-        ax.annotate(
-            "Main Run",
-            xy=(Ln, 0.98),
-            xycoords=("data", "axes fraction"),
-            xytext=(4, 0),
-            textcoords="offset points",
-            fontsize=FIG.FS_TEXT,
-            color="0.35",
-            ha="left",
-            va="top",
+    def _grid(getter, ylab, fname, gain=False, ylim=None, flags=None, prior_ratio=False):
+        """One cell per ANOMALY, every model drawn in each (`G.lsh_ratio_grid`)."""
+        G.lsh_ratio_grid(
+            L, Ln, names, keys, colmap, mk, keys[1],
+            lambda k, j: getter(d_main, k, j), lambda k, j: flags(d_main, k, j),
+            ylab, os.path.join(outdir, fname), ylim, sw["prior_ratio_threshold"],
+            ncol_legend=4,
         )
-
-    def _centred_legend(fig, handles, labels, ncol, fontsize=FIG.FS_TEXT):
-        """
-        A legend whose every row is CENTRED, in rows of at most `ncol`.
-
-        One `fig.legend(ncol=n)` fills column-wise and left-aligns whatever is
-        left over, so five entries in two columns come out as a ragged 3-then-2
-        block hanging off the left.  Drawing one legend PER ROW instead — each
-        its own centred figure legend — makes 3-over-2 sit symmetrically under
-        the axes, and a row that happens to be full looks no different.
-        `Figure.legends` is a list, so the calls stack rather than replace.
-        """
-        rows = [
-            list(range(i, min(i + ncol, len(handles))))
-            for i in range(0, len(handles), ncol)
-        ]
-        # Placed BELOW the canvas (negative y, anchored by its top) rather than
-        # inside a strip reserved with tight_layout's `rect`.  Reserving a strip
-        # means guessing its height, and guessing high leaves a band of dead
-        # space between the x label and the legend; `bbox_inches="tight"` at
-        # save time grows the crop to include whatever hangs below, so the gap
-        # is exactly the offset asked for.
-        fig.tight_layout()
-        for r, idx in enumerate(rows):
-            fig.legend(
-                [handles[i] for i in idx],
-                [labels[i] for i in idx],
-                loc="upper center",
-                ncol=len(idx),
-                fontsize=fontsize,
-                frameon=False,
-                bbox_to_anchor=(0.5, -0.015 - 0.058 * r),
-            )
-
-    def _grid(
-        getter, ylab, fname, gain=False, ylim=None, flags=None, prior_ratio=False
-    ):
-        """
-        One cell per ANOMALY, every model drawn in each.
-
-        This was two named panels, "covered" and "deep", which asked the reader
-        to accept that those two anomalies stood in for the other four.  A small
-        multiple per anomaly drops the question: the spread BETWEEN cells is the
-        result — patches help enormously where they look and barely at all in
-        the gaps — and no cell has to be given a role for the point to land.
-        """
-        n = len(names)
-        ncols = 3
-        nrows = int(np.ceil(n / ncols))
-        fig, axs = plt.subplots(
-            nrows, ncols, figsize=FIG.size(11.4, 3.2 * nrows), sharex=True, sharey=True
-        )
-        axs = np.atleast_2d(axs)
-        for j, (ax, nm) in enumerate(zip(axs.ravel(), names)):
-            # The CH-only network and the full joint fit COINCIDE on most of
-            # these cells — the patches carry the solution, so adding the global
-            # block back changes almost nothing — and one curve then hides the
-            # other outright.  Same fix as pt1's position panel: CH-only draws
-            # as a large HOLLOW ring and the joint fit as a smaller filled
-            # marker, so a filled marker inside a ring is visibly two series at
-            # one value rather than a single series.
-            for rank, k in enumerate(keys):
-                y = getter(d_main, k, j)
-                if gain:
-                    y = getter(d_main, keys[0], j) / y
-                hollow = k == keys[1]
-                ax.plot(
-                    L,
-                    y,
-                    "-",
-                    color=colmap[k],
-                    marker=mk[k],
-                    ms=(10 if hollow else 6),
-                    mfc=("none" if hollow else colmap[k]),
-                    mec=(colmap[k] if hollow else "k"),
-                    mew=(1.5 if hollow else 0.6),
-                    label=k,
-                    zorder=3 + rank,
-                )
-                if flags is not None:
-                    # Keep the model marker and overlay a cross for little
-                    # reduction from the prior.  Hollow markers identify CH-only.
-                    fl = np.asarray(flags(d_main, k, j), bool)
-                    ax.plot(
-                        L[fl],
-                        np.asarray(y)[fl],
-                        ls="none",
-                        marker="x",
-                        ms=6.3,
-                        color="0.15",
-                        mew=0.9,
-                        zorder=10 + rank,
-                    )
-            if gain:
-                # break-even: below it the extra data has stopped paying
-                ax.axhline(1.0, color="0.35", lw=0.7, zorder=1)
-            if prior_ratio:
-                ax.axhline(1.0, color="0.35", lw=0.7, zorder=1, label=r"Prior $R = 1$")
-            ax.axvline(Ln, color="0.55", lw=0.7, ls=":", zorder=1)
-            ax.set_title(nm)
-            ax.set_yscale("log")
-            ax.grid(True, axis="y", which="both")
-            ax.set_axisbelow(True)
-        for ax in axs.ravel()[n:]:
-            ax.set_visible(False)
-        for ax in axs[-1]:
-            ax.set_xlabel(
-                r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]"
-            )
-        # ONE label for the whole figure, not one per row.  Per-row labels of
-        # this length ran into each other and into the offset text between the
-        # rows; the quantity is the same in every cell, so it only needs saying
-        # once.
-        fig.supylabel(ylab)
-        axs[0, 0].set_xlim(L[0] - 0.4, L[-1] + 0.4)
-        axs[0, 0].set_xticks(L[:: max(1, len(L) // 6)])
-        if ylim is not None:
-            axs[0, 0].set_ylim(*ylim)  # axes are shared, so one call sets all
-        handles, labels = axs[0, 0].get_legend_handles_labels()
-        if flags is not None and any(
-            np.any(flags(d_main, k, j)) for k in keys for j in range(n)
-        ):
-            handles.append(
-                mpl.lines.Line2D(
-                    [],
-                    [],
-                    ls="none",
-                    marker="x",
-                    ms=6.3,
-                    color="0.15",
-                    mew=0.9,
-                )
-            )
-            labels.append(
-                rf"Cross: Prior-Dominated ($R \geq {sw['prior_ratio_threshold']:.2f}$)"
-            )
-        _centred_legend(fig, handles, labels, 3)
-        G._savefig(fig, os.path.join(outdir, fname), bbox_inches="tight")
 
     # EVERY degree is drawn, the prior-bound ones included, and tagged
     _mass_prior_g = lambda d, k, j: d["mass_prior"][k][:, j]

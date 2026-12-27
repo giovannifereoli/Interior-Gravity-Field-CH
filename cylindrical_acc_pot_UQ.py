@@ -6,7 +6,7 @@ import matplotlib.pyplot as plt
 from scipy.linalg import cholesky, qr
 import matplotlib as mpl
 from datetime import datetime
-import corner
+# (corner plot drawn in plot_uq_corner; the corner package is no longer needed)
 import matplotlib.patches as patches
 from matplotlib.lines import Line2D
 import numpy as np
@@ -365,6 +365,174 @@ def _dynamics_full(t, y, n_state, fitted_params, n_n, n_m, j_mn_cache):
     return np.hstack((state_dot, stm_dot))
 
 
+# ============================================================
+# FIGURES (MCMC repository style, drawn at the printed size of the chapter:
+# sn-jnl \textwidth = 372 TeX pt)
+# ============================================================
+TEXTWIDTH = 372 / 72.27  # [in]
+HPD_MASSES = np.array([0.393, 0.865, 0.989])  # 2-D 1, 2, 3 sigma
+HPD_FILLS = [FIG.tint(FIG.BLUE, a) for a in (0.16, 0.38, 0.68)]
+
+
+def _ellipse_2d(mean2, cov2, radius, n=181):
+    """Boundary {x : (x - m)^T C^{-1} (x - m) = radius^2}, shape (2, n)."""
+    t = np.linspace(0.0, 2.0 * np.pi, n)
+    vals, vecs = np.linalg.eigh(cov2)
+    circ = np.vstack([np.cos(t), np.sin(t)])
+    return mean2[:, None] + radius * (vecs @ (np.sqrt(np.clip(vals, 0.0, None))[:, None] * circ))
+
+
+def _whitened_density(P2, bins=40, smooth=1.3):
+    """Smoothed 2-D density of P2 (N, 2) on a grid, histogrammed in pair-whitened
+    coordinates so near-degenerate pairs stay smooth; with its HPD_MASSES levels."""
+    from scipy.ndimage import gaussian_filter
+
+    m2 = P2.mean(0)
+    Lc = np.linalg.cholesky(np.cov(P2, rowvar=False))
+    U = np.linalg.solve(Lc, (P2 - m2).T).T
+    r = 1.15 * max(4.0, float(np.percentile(np.abs(U), 99.95)))
+    H, ex, ey = np.histogram2d(U[:, 0], U[:, 1], bins=bins, range=[[-r, r], [-r, r]])
+    H = gaussian_filter(H, smooth)
+    cu, cv = 0.5 * (ex[1:] + ex[:-1]), 0.5 * (ey[1:] + ey[:-1])
+    GU, GV = np.meshgrid(cu, cv, indexing="ij")
+    GX = m2[0] + Lc[0, 0] * GU
+    GY = m2[1] + Lc[1, 0] * GU + Lc[1, 1] * GV
+    h = np.sort(H.ravel())[::-1]
+    c = np.cumsum(h) / h.sum()
+    lev = np.sort([h[min(np.searchsorted(c, m), h.size - 1)] for m in HPD_MASSES])
+    return GX, GY, H, lev
+
+
+def _pow10(sigmas):
+    """Power of ten of a group of axes: the one of its largest 1-sigma."""
+    return int(np.floor(np.log10(np.max(sigmas))))
+
+
+def plot_uq_corner(mc_samples, mc_mean, srif_mean, srif_cov):
+    """
+    Final-state Monte Carlo (polyhedral) vs SRIF covariance (CH), as the MCMC repository's
+    corner plots: highest-density regions of the samples (1, 2, 3 sigma) and the SRIF
+    1, 2, 3 sigma ellipses, in deviations from the SRIF mean.
+    """
+    nd = mc_samples.shape[1]
+    sd = np.sqrt(np.diag(srif_cov))
+    kp, kv = _pow10(sd[:3]), _pow10(sd[3:])
+    scale = 10.0 ** -np.array([kp] * 3 + [kv] * 3)
+    X = (mc_samples - srif_mean) * scale
+    mcm = (mc_mean - srif_mean) * scale
+    C = srif_cov * np.outer(scale, scale)
+    s = np.sqrt(np.diag(C))
+    syms = [r"\delta x", r"\delta y", r"\delta z", r"\delta v_x", r"\delta v_y", r"\delta v_z"]
+    lo = np.minimum(np.percentile(X, 0.05, axis=0), -3.6 * s)
+    hi = np.maximum(np.percentile(X, 99.95, axis=0), 3.6 * s)
+
+    W = 0.95 * TEXTWIDTH
+    fig, axes = plt.subplots(nd, nd, figsize=(W, W))
+    fig.subplots_adjust(left=0.1, right=0.985, bottom=0.085, top=0.955, wspace=0.07, hspace=0.07)
+    for i in range(nd):
+        for j in range(nd):
+            ax = axes[i, j]
+            if j > i:
+                ax.set_axis_off()
+                continue
+            ax.set_xlim(lo[j], hi[j])
+            ax.xaxis.set_major_locator(mpl.ticker.MaxNLocator(3, symmetric=True))
+            ax.tick_params(labelsize=FIG.FS_SMALL, length=2.0, pad=1.5)
+            if i == j:  # ---- marginal
+                ax.hist(X[:, i], bins=40, range=(lo[i], hi[i]), density=True,
+                        histtype="stepfilled", color=HPD_FILLS[0], lw=0)
+                ax.hist(X[:, i], bins=40, range=(lo[i], hi[i]), density=True,
+                        histtype="step", color=FIG.BLUE, lw=0.7)
+                xx = np.linspace(lo[i], hi[i], 300)
+                ax.plot(xx, np.exp(-0.5 * (xx / s[i]) ** 2) / (np.sqrt(2 * np.pi) * s[i]),
+                        color=FIG.VERMILLION, lw=0.9)
+                ax.axvline(0.0, color=FIG.VERMILLION, lw=0.8)
+                ax.axvline(mcm[i], color=FIG.BLUE, lw=0.8, ls="--")
+                ax.set_ylim(bottom=0.0)
+                ax.set_yticks([])
+                ax.spines["left"].set_visible(False)
+                q16, q50, q84 = np.percentile(X[:, i], [16, 50, 84])
+                ax.set_title(rf"${syms[i]} = {q50:.2f} \pm {0.5 * (q84 - q16):.2f}$",
+                             loc="left", fontsize=FIG.FS_SMALL, pad=2)
+            else:  # ---- joint (x: j, y: i)
+                ax.set_ylim(lo[i], hi[i])
+                ax.yaxis.set_major_locator(mpl.ticker.MaxNLocator(3, symmetric=True))
+                GX, GY, H, lev = _whitened_density(X[:, [j, i]])
+                lev = np.r_[lev, H.max() * 1.0001]
+                ax.contourf(GX, GY, H, levels=lev, colors=HPD_FILLS, zorder=1)
+                ax.contour(GX, GY, H, levels=lev[:-1], colors=FIG.BLUE, linewidths=0.4, zorder=2)
+                C2 = C[np.ix_([j, i], [j, i])]
+                for rad in (1.0, 2.0, 3.0):
+                    e = _ellipse_2d(np.zeros(2), C2, rad)
+                    ax.plot(e[0], e[1], color=FIG.VERMILLION, lw=0.6, zorder=3)
+                ax.plot(0.0, 0.0, ls="none", marker="s", ms=2.6, mfc=FIG.VERMILLION,
+                        mec="w", mew=0.3, zorder=4)
+                ax.plot(mcm[j], mcm[i], ls="none", marker="D", ms=2.8, mfc="w",
+                        mec=FIG.BLUE, mew=0.7, zorder=5)
+            if i < nd - 1:
+                ax.set_xticklabels([])
+            else:
+                ax.set_xlabel(rf"${syms[j]}$", fontsize=FIG.FS_TEXT, labelpad=1)
+            if j > 0 and i != j:
+                ax.set_yticklabels([])
+            elif j == 0 and i > 0:
+                ax.set_ylabel(rf"${syms[i]}$", fontsize=FIG.FS_TEXT, labelpad=1)
+    fig.align_ylabels(axes[:, 0])
+    fig.align_xlabels(axes[-1, :])
+
+    handles = [
+        patches.Patch(fc=HPD_FILLS[1], ec=FIG.BLUE, lw=0.5,
+                      label=r"Polyhedral MC (1$\sigma$, 2$\sigma$, 3$\sigma$)"),
+        Line2D([], [], ls="--", color=FIG.BLUE, lw=0.8, marker="D", ms=3, mfc="w",
+               mec=FIG.BLUE, mew=0.7, label="Polyhedral MC Mean"),
+        Line2D([], [], color=FIG.VERMILLION, lw=0.8,
+               label=r"Cylindrical Harmonics SRIF (1$\sigma$, 2$\sigma$, 3$\sigma$)"),
+        Line2D([], [], color=FIG.VERMILLION, lw=0.8, marker="s", ms=3, mec="w", mew=0.3,
+               label="Cylindrical Harmonics SRIF Mean"),
+    ]
+    top_right = axes[0, -1].get_position()
+    fig.legend(handles=handles, loc="upper right",
+               bbox_to_anchor=(top_right.x1, top_right.y1), fontsize=FIG.FS_NOTE)
+    fig.text(
+        top_right.x1, axes[2, -1].get_position().y1,
+        "Axis units (from the SRIF mean):\n"
+        rf"$\delta x$, $\delta y$, $\delta z$ [$10^{{{kp}}}$ LU]" + "\n"
+        rf"$\delta v_x$, $\delta v_y$, $\delta v_z$ [$10^{{{kv}}}$ LU/s]",
+        ha="right", va="top", fontsize=FIG.FS_NOTE, linespacing=1.5,
+    )
+    fig.savefig(f"Images/fig_corner_MC_vs_LinCov_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf")
+
+
+def plot_nees_histogram(nees_values, chi2_lower, chi2_upper, alpha=0.05):
+    """NEES of the Monte Carlo final states against the SRIF covariance, with the
+    chi-square interval (printed at 0.8 \textwidth)."""
+    fig, ax = plt.subplots(figsize=(0.8 * TEXTWIDTH, 2.3), layout="constrained")
+    ax.axvspan(chi2_lower, chi2_upper, color=FIG.SPAN, lw=0, zorder=0,
+               label=rf"{(1 - alpha) * 100:.0f}$\%$ $\chi^2$ Interval "
+                     rf"[{chi2_lower:.3f}, {chi2_upper:.3f}]")
+    for b in (chi2_lower, chi2_upper):
+        ax.axvline(b, color="0.45", lw=0.6, ls=":", zorder=0.5)
+    _, bins, _ = ax.hist(nees_values, bins=50, density=True, histtype="stepfilled",
+                         color=FIG.tint(FIG.BLUE, 0.35), lw=0, label="NEES Samples", zorder=1)
+    ax.hist(nees_values, bins=bins, density=True, histtype="step", color=FIG.BLUE, lw=0.7,
+            zorder=1.5)
+    mean_nees, median_nees = np.mean(nees_values), np.median(nees_values)
+    ax.axvline(mean_nees, color=FIG.VERMILLION, lw=1.1, zorder=2,
+               label=f"Mean NEES = {mean_nees:.2f}")
+    ax.axvline(median_nees, color=FIG.GREEN, lw=1.1, ls="--", zorder=2,
+               label=f"Median NEES = {median_nees:.2f}")
+    ax.set_xlim(0.0, bins[-1])
+    ax.set_ylim(0.0, None)
+    ax.set_xlabel("NEES [-]")
+    ax.set_ylabel("Probability Density [-]")
+    ax.grid(True, axis="y")
+    h, l = ax.get_legend_handles_labels()
+    order = [1, 0, 2, 3]  # samples first
+    ax.legend([h[k] for k in order], [l[k] for k in order], loc="lower center",
+              bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=FIG.FS_NOTE, columnspacing=1.2)
+    fig.savefig(f"Images/NEES_histogram_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf")
+
+
 if __name__ == "__main__":
     # Load fitted parameters
     fitted_params = np.load("fitted_params_both.npy")
@@ -638,74 +806,9 @@ if __name__ == "__main__":
     srif_mean_plot = final_mean_srif[compare_idx]
     srif_cov_plot = final_cov_srif[np.ix_(compare_idx, compare_idx)]
 
-    # Plot the Monte Carlo samples
-    fig = corner.corner(
-        final_mc_samples,
-        labels=labels,
-        show_titles=False,
-        color=COLOR_PALETTE[0],
-        title_fmt=".4e",
-        label_kwargs={"fontsize": 12, "labelpad": 50},
-        fig=plt.figure(figsize=(FIG.TXT_W, 7.16)),
-        bins=30,
-        hist_kwargs={"linewidth": 1.5},
-        data_kwargs={"alpha": 0.6},
-        plot_contours=True,
-        fill_contours=True,
-        max_n_ticks=5,
-        space=0.15,
-    )
-
-    # Add MC mean and ellipse (black)
+    # Plot the Monte Carlo samples against the SRIF covariance
     mc_mean_plot = final_mean_mc[compare_idx]
-    mc_cov_plot = final_cov_mc[np.ix_(compare_idx, compare_idx)]
-    corner.overplot_lines(fig, mc_mean_plot, color="k", lw=1.05)
-    plot_cov_ellipses(fig, mc_mean_plot, mc_cov_plot, "k")
-
-    # Add SRIF mean and ellipse (colored)
-    corner.overplot_lines(fig, srif_mean_plot, color=COLOR_PALETTE[2], lw=1.05)
-    plot_cov_ellipses(fig, srif_mean_plot, srif_cov_plot, COLOR_PALETTE[2])
-
-    # Add title and legend
-    legend_elements = [
-        Line2D(
-            [0],
-            [0],
-            color=COLOR_PALETTE[0],
-            lw=1.4,
-            label="Polyhedral (Const. Density) MC Samples",
-        ),
-        Line2D([0], [0], color="k", lw=1.4, label="Polyhedral MC Mean"),
-        Line2D(
-            [0], [0], color="k", lw=1.4, linestyle="--", label=r"Polyhedral MC $2\sigma$"
-        ),
-        Line2D(
-            [0], [0], color=COLOR_PALETTE[2], lw=1.4, label="Cylindrical Harmonics Mean"
-        ),
-        Line2D(
-            [0],
-            [0],
-            color=COLOR_PALETTE[2],
-            lw=1.4,
-            linestyle="--",
-            label=r"Cylindrical Harmonics $2\sigma$",
-        ),
-    ]
-    fig.legend(
-        handles=legend_elements,
-        loc="lower center",
-        # bbox_to_anchor=(0.5, 1),
-        ncol=3,
-        frameon=True,
-    )
-    plt.tight_layout(rect=[0, 0, 1, 0.96])
-    plt.subplots_adjust(
-        left=0.12, bottom=0.12, right=0.95, top=0.93, hspace=0.15, wspace=0.15
-    )
-    fig.savefig(
-        f"Images/fig_corner_MC_vs_LinCov_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        bbox_inches="tight",
-    )
+    plot_uq_corner(final_mc_samples, mc_mean_plot, srif_mean_plot, srif_cov_plot)
     plt.show()
 
     # Extract 6D state (position + velocity) at final time
@@ -746,70 +849,6 @@ if __name__ == "__main__":
             f"NEES test FAILED: mean NEES = {mean_nees:.3f} outside 95% chi2 bounds ({chi2_lower:.3f}, {chi2_upper:.3f})"
         )
 
-    # Plot NEES histogram in the improved style
-    plt.figure(figsize=(FIG.TXT_W, 4.77))
-
-    # Histogram
-    n, bins, patches = plt.hist(
-        nees_values,
-        bins=50,
-        color=COLOR_PALETTE[2],
-        alpha=0.7,
-        edgecolor="black",
-        density=True,
-        label="NEES Samples",
-    )
-
-    # 95% chi-square bounds
-    plt.axvline(
-        chi2_lower,
-        color="k",
-        linestyle="-.",
-        linewidth=1.4,
-        label=rf"Lower {alpha/2*100:.1f}$\%$ $\chi^2$ = {chi2_lower:.3f}",
-    )
-    plt.axvline(
-        chi2_upper,
-        color="k",
-        linestyle="--",
-        linewidth=1.4,
-        label=rf"Upper {(1-alpha/2)*100:.1f}$\%$ $\chi^2$ = {chi2_upper:.3f}",
-    )
-
-    # Plot mean NEES
-    mean_nees = np.mean(nees_values)
-    plt.axvline(
-        mean_nees,
-        color=COLOR_PALETTE[0],
-        linestyle="-",
-        linewidth=1.4,
-        label=f"Mean NEES={mean_nees:.2f}",
-    )
-
-    # Plot median NEES
-    median_nees = np.median(nees_values)
-    plt.axvline(
-        median_nees,
-        color=COLOR_PALETTE[-1],
-        linestyle="-",
-        linewidth=1.4,
-        label=f"Median NEES={median_nees:.2f}",
-    )
-
-    # Labels and title
-    plt.xlabel("NEES [-]", labelpad=10)
-    plt.ylabel("Probability Density [-]", labelpad=10)
-    plt.legend(
-        loc="upper right",
-        frameon=True,
-    )
-    plt.grid(True, which="both")
-    plt.minorticks_on()
-    plt.grid(which="minor")
-
-    # Save figure
-    plt.savefig(
-        f"Images/NEES_histogram_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        bbox_inches="tight",
-    )
+    # Plot NEES histogram
+    plot_nees_histogram(nees_values, chi2_lower, chi2_upper, alpha)
     plt.show()

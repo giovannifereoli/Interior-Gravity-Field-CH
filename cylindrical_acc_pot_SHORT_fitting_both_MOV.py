@@ -38,6 +38,103 @@ from scipy.stats import lognorm
 
 COLOR_PALETTE = [FIG.VERMILLION, FIG.ORANGE, FIG.BLUE, FIG.PURPLE]
 
+# ============================================================
+# FIGURE LAYOUT (printed size: every figure is drawn at the width the chapter prints it,
+# sn-jnl \textwidth = 372 TeX pt, so its 6-8 pt text prints at 6-8 pt)
+# ============================================================
+from matplotlib.colors import LightSource
+from matplotlib.ticker import MaxNLocator
+from matplotlib.transforms import Bbox
+
+TEXTWIDTH = 372 / 72.27  # [in]
+SUB_W = 0.49 * TEXTWIDTH  # one of two side-by-side subfigures
+VIEW = (30.0, -60.0)  # (elev, azim): matplotlib's default view, as in the earlier figures
+MESH_BASE = (0.74, 0.71, 0.67)  # stone grey of the MCMC repository's shape-model scenes
+
+
+def _view_dir(elev, azim):
+    """Unit vector from the scene toward the camera for ax.view_init(elev, azim)."""
+    e, a = np.deg2rad(elev), np.deg2rad(azim)
+    return np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+
+
+def asteroid_mesh(view=VIEW, ambient=0.30):
+    """
+    Lambert-shaded asteroid for an orthographic 3-D axes with ax.view_init(*view): only
+    the front-facing triangles, lit from above-left of the camera, rasterised (as in the
+    MCMC repository's scenes).
+    """
+    tri = vertices[faces]
+    nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    if np.einsum("ij,ij->", tri[:, 0], nrm) < 0.0:  # negative volume: inward normals
+        nrm = -nrm
+    nrm /= np.linalg.norm(nrm, axis=1)[:, None]
+    front = nrm @ _view_dir(*view) > 0.0  # closed surface: back faces are never visible
+    light = _view_dir(view[0] + 30.0, view[1] + 35.0)
+    shade = ambient + (1.0 - ambient) * np.clip(nrm[front] @ light, 0.0, None)
+    fc = np.clip(np.outer(shade, MESH_BASE), 0.0, 1.0)
+    mesh = Poly3DCollection(
+        tri[front], facecolors=fc, edgecolors=fc, linewidths=0.15, antialiased=False,
+        zorder=1,
+    )
+    mesh.set_rasterized(True)
+    return mesh
+
+
+def new_axes_3d(fig, rect):
+    """Orthographic 3-D axes at the shared view, drawn in call order (zorder decides)."""
+    ax = fig.add_axes(rect, projection="3d", computed_zorder=False)
+    ax.set_proj_type("ortho")
+    ax.view_init(*VIEW)
+    return ax
+
+
+def style_axes_3d(ax, nticks=5):
+    """Transparent panes, faint grid, small ticks (the MCMC repository's 3-D look).
+    Call after set_aspect: short axes of the equal-aspect box get fewer ticks."""
+    spans = np.ptp(np.array([ax.get_xlim(), ax.get_ylim(), ax.get_zlim()]), axis=1)
+    for axis, span, lab in zip((ax.xaxis, ax.yaxis, ax.zaxis), spans, "XYZ"):
+        axis.set_major_locator(MaxNLocator(int(np.clip(round(nticks * span / spans.max()), 2, nticks))))
+        axis.set_pane_color((1.0, 1.0, 1.0, 0.0))
+        axis.line.set_color("0.4")
+        axis.line.set_linewidth(0.5)
+        axis._axinfo["grid"].update(color="0.88", linewidth=0.4)
+        axis._axinfo["tick"].update(inward_factor=0.0, outward_factor=0.25)
+        axis.set_tick_params(pad=-1.5, labelsize=FIG.FS_SMALL)
+        axis.set_label_text(f"${lab}$ [LU]", fontsize=FIG.FS_TEXT)
+        axis.labelpad = 0.0
+
+
+def fit_3d(fig, ax, width, attach=None, decorations=(), n_iter=6, pad=0.02):
+    """
+    Crop of a 3-D figure printed `width` inches wide. bbox_inches="tight" keeps the whole
+    3-D axes rectangle (mostly empty margin) and can drop axis labels, so the crop is
+    built here from what is drawn: panes, axis lines, tick labels, axis labels and the
+    `decorations` (colour-bar axes, legends). `attach(bb)` places those decorations next
+    to the drawn box bb (figure inches) before each measure; the canvas is rescaled until
+    the crop has the requested width. Pass the result to savefig as bbox_inches.
+    """
+    inv = fig.dpi_scale_trans.inverted()
+
+    def measure():
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        parts = []
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            parts += [axis.get_tightbbox(r), axis.pane.get_window_extent(r)]
+            parts.append(axis.label.get_window_extent(r))
+        bb = Bbox.union(parts).transformed(inv)
+        if attach is not None:
+            attach(bb)
+            fig.canvas.draw()
+        return Bbox.union([bb] + [d.get_tightbbox(r).transformed(inv) for d in decorations])
+
+    for _ in range(n_iter):
+        scale = width / (measure().width + 2 * pad)
+        if abs(scale - 1.0) < 0.002:
+            break
+        fig.set_size_inches(fig.get_size_inches() * scale)
+    return measure().padded(pad)
 
 # Meshes from https://github.com/darioizzo/geodesyNets/tree/master/3dmeshes
 vertices, faces = mesh_utility.read_pk_file("3dmeshes/eros.pk")
@@ -710,53 +807,45 @@ def plot_power_spectrum_with_empirical_cov(
             np.sum(sigma_A_empirical[m, :] ** 2 + sigma_B_empirical[m, :] ** 2) / K_m
         )
 
-    # Plotting
-    fig, ax1 = plt.subplots(figsize=(FIG.TXT_W, 4.77))
-
+    # Plotting (printed at 0.75 \linewidth)
+    fig, ax1 = plt.subplots(figsize=(0.75 * TEXTWIDTH, 2.35), layout="constrained")
+    m_axis = np.arange(n_m)
     (l1,) = ax1.semilogy(
-        range(n_m), rms_coeffs, marker="o", linestyle="-", color=COLOR_PALETTE[0]
+        m_axis, rms_coeffs, marker="o", ms=3.2, mec="w", mew=0.4, lw=1.0, color=FIG.BLUE
     )
     (l2,) = ax1.semilogy(
-        range(n_m), rms_empirical, marker="s", linestyle="--", color=COLOR_PALETTE[2]
+        m_axis, rms_empirical, marker="s", ms=2.9, mec="w", mew=0.4, lw=1.0, ls="--",
+        color=FIG.VERMILLION,
     )
-    ax1.set_xlabel("Order $m$ [-]", labelpad=10)
-    ax1.set_ylabel("RMS Amplitude [-]", labelpad=10)
-    ax1.grid(True, which="both")
-    ax1.minorticks_on()
-    ax1.grid(which="minor")
+    ax1.set_xlabel("Order $m$ [-]")
+    ax1.set_ylabel("RMS Amplitude [-]")
+    ax1.set_xlim(-0.8, n_m - 0.2)
+    ax1.xaxis.set_major_locator(MaxNLocator(integer=True, nbins=6))
+    ax1.grid(True, which="major", axis="both")
 
     if plot_snr:
         # Compute SNR (linear ratio)
         snr = rms_coeffs / rms_empirical
         ax2 = ax1.twinx()
+        ax2.spines["right"].set_visible(True)
         (l3,) = ax2.plot(
-            range(n_m), snr, marker="d", linestyle="-.", color=COLOR_PALETTE[1]
+            m_axis, snr, marker="d", ms=3, lw=1.0, ls="-.", color=FIG.GREEN
         )
         ax2.set_yscale("log")
-        ax2.set_ylabel("SNR (-, log Scale)", labelpad=10)
-
+        ax2.set_ylabel("SNR [-]")
         ax1.legend(
             [l1, l2, l3],
             ["RMS Coefficients", "RMS Empirical Uncertainty", "SNR"],
-            loc="lower right",
-            frameon=True,
+            loc="lower left",
         )
-
-        plt.savefig(
-            "Images/power_spectrum_empirical_snr_logscale.pdf",
-            bbox_inches="tight",
-        )
+        fig.savefig("Images/power_spectrum_empirical_snr_logscale.pdf")
     else:
         ax1.legend(
             [l1, l2],
             ["RMS Coefficients", "RMS Empirical Uncertainty"],
-            loc="upper right",
-            frameon=True,
+            loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2,
         )
-        plt.savefig(
-            "Images/power_spectrum_empirical_nosnr.pdf",
-            bbox_inches="tight",
-        )
+        fig.savefig("Images/power_spectrum_empirical_nosnr.pdf")
 
 
 # Call the functions
@@ -772,18 +861,15 @@ plot_power_spectrum_by_order(A, B, n_n, n_m)
 
 
 def plot_histogram_with_lognormal(percentage_error, title="Percentage Error"):
-    plt.figure(figsize=(FIG.TXT_W, 4.77))
+    """Error histogram with its lognormal fit (one of two subfigures)."""
+    fig, ax = plt.subplots(figsize=(SUB_W, 1.95), layout="constrained")
 
-    # Plot histogram
-    n, bins, patches = plt.hist(
-        percentage_error,
-        bins=50,
-        color=COLOR_PALETTE[-1],
-        alpha=0.7,
-        edgecolor="black",
-        density=True,
-        label="Histogram (PDF Estimate)",
+    # Histogram: light fill with a darker outline
+    _, bins, _ = ax.hist(
+        percentage_error, bins=50, density=True, histtype="stepfilled",
+        color=FIG.tint(FIG.BLUE, 0.35), lw=0, label="Histogram (PDF Estimate)",
     )
+    ax.hist(percentage_error, bins=bins, density=True, histtype="step", color=FIG.BLUE, lw=0.7)
 
     # Fit and plot log-normal curve
     shape, loc, scale = lognorm.fit(percentage_error)
@@ -793,71 +879,73 @@ def plot_histogram_with_lognormal(percentage_error, title="Percentage Error"):
     # Compute mean and std in linear space
     mu = lognorm.mean(shape, loc, scale)
     std = lognorm.std(shape, loc, scale)
+    ax.plot(x, p, color=FIG.VERMILLION, lw=1.1, label="Lognormal Fit")
 
-    plt.plot(
-        x,
-        p,
-        color=COLOR_PALETTE[0],
-        linestyle="--",
-        linewidth=1.4,
-        label=rf"Lognormal Fit: $\mu={mu:.6f},\ \sigma={std:.6f}$",
+    k = int(np.floor(np.log10(np.max(percentage_error))))
+    if k <= -2:  # small errors: the power of ten goes in the label, not in an offset text
+        ax.xaxis.set_major_formatter(mpl.ticker.FuncFormatter(lambda v, _: f"{v / 10.0**k:g}"))
+        ax.set_xlabel(rf"Relative Error [$10^{{{k}}}\,\%$]")
+    else:
+        ax.set_xlabel(r"Relative Error [$\%$]")
+    ax.set_ylabel("Probability Density [-]")
+    ax.set_xlim(0.0, bins[-1])
+    ax.set_ylim(0.0, None)
+    ax.xaxis.set_major_locator(MaxNLocator(5))
+    ax.grid(True, axis="y")
+    ax.legend(
+        loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=2, fontsize=FIG.FS_NOTE,
+        handlelength=1.4, columnspacing=1.0,
     )
-
-    # Add labels and title
-    plt.xlabel(r"Relative Error [$\%$]", labelpad=10)
-    plt.ylabel("Probability Density [-]", labelpad=10)
-    # plt.title(title, pad=15)
-    plt.legend(
-        loc="best",
-        frameon=True,
+    # Lognormal mean and standard deviation of the fit
+    ax.text(
+        0.97, 0.95, rf"$\mu = {mu:.6f}$" + "\n" + rf"$\sigma = {std:.6f}$",
+        transform=ax.transAxes, ha="right", va="top", fontsize=FIG.FS_NOTE, bbox=FIG.BOX,
     )
-    plt.grid(True, which="both")
-    plt.minorticks_on()  # Enable minor ticks
-    plt.grid(which="minor")
-    plt.savefig(
-        f"Images/histo_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        bbox_inches="tight",
-    )
+    fig.savefig(f"Images/histo_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf")
 
 
 ## Plot percentage error on the cylinder
 def plot_error_on_cylinder(cylinder_points, percentage_error, title="Percentage Error"):
-    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
-    ax = fig.add_subplot(111, projection="3d")
-
-    # Plot asteroid mesh
-    mesh = Poly3DCollection(
-        vertices[faces],
-        alpha=0.8,
-        edgecolor="k",
-        linewidths=0.3,
-        facecolor=COLOR_PALETTE[-1],
-    )
-    ax.add_collection3d(mesh)
-
-    # Scatter plot of the percentage error
+    """Relative error at the samples in the cylinder, over the asteroid (one of two subfigures)."""
+    fig = plt.figure(figsize=(3.2, 2.4))
+    ax = new_axes_3d(fig, [0.0, 0.0, 0.8, 1.0])
+    ax.add_collection3d(asteroid_mesh())  # asteroid below, samples on top
     scatter = ax.scatter(
-        cylinder_points[:, 0],
-        cylinder_points[:, 1],
-        cylinder_points[:, 2],
-        c=percentage_error,
-        cmap="viridis",
-        s=2.4,
-        label="Percentage Error",
+        cylinder_points[:, 0], cylinder_points[:, 1], cylinder_points[:, 2],
+        c=percentage_error, cmap=FIG.CMAP_SEQ, s=2.4, linewidths=0,
+        depthshade=False, zorder=2,
     )
-
-    # Add color bar
-    cbar = plt.colorbar(scatter, ax=ax, shrink=0.5, aspect=10, pad=0.11)
-    cbar.set_label(r"Relative Error [$\%$]")
-
-    # Set labels and title
-    ax.set_xlabel("$X$ [LU]", labelpad=10)
-    ax.set_ylabel("$Y$ [LU]", labelpad=10)
-    ax.set_zlabel("$Z$ [LU]", labelpad=10)
     ax.set_aspect("equal")
-    plt.savefig(
+    style_axes_3d(ax)
+
+    # Colour bar beside the drawn box, clear of the axis labels whatever the cylinder
+    cax = fig.add_axes([0.85, 0.2, 0.03, 0.6])
+    cbar = fig.colorbar(scatter, cax=cax)
+    cbar.ax.tick_params(labelsize=FIG.FS_SMALL, length=2, width=0.5)
+    cbar.outline.set_linewidth(0.5)
+    cbar.ax.yaxis.set_major_locator(MaxNLocator(5))
+    # Small errors: the power of ten goes in the label, not in an offset text
+    k = int(np.floor(np.log10(np.max(percentage_error))))
+    if k <= -2:
+        cbar.ax.yaxis.set_major_formatter(
+            mpl.ticker.FuncFormatter(lambda v, _: f"{v / 10.0**k:g}")
+        )
+        unit = rf"[$10^{{{k}}}\,\%$]"
+    else:
+        unit = r"[$\%$]"
+    cbar.set_label("Relative Error " + unit, fontsize=FIG.FS_TEXT, labelpad=3)
+
+    def attach(bb):
+        W, H = fig.get_size_inches()
+        h = 0.62 * bb.height
+        cax.set_position(
+            [(bb.x1 + 0.05) / W, (bb.y0 + 0.5 * (bb.height - h)) / H, 0.07 / W, h / H]
+        )
+
+    crop = fit_3d(fig, ax, SUB_W, attach, decorations=[cax])
+    fig.savefig(
         f"Images/cylerror_plot_{datetime.now().strftime('%Y%m%d_%H%M%S')}.pdf",
-        bbox_inches="tight",
+        bbox_inches=crop,
     )
 
 
@@ -1206,33 +1294,14 @@ def fit_and_propagate_model(n_n, n_m, initial_position, initial_velocity, t_span
 
 
 def plot_trajectories_multiple(t_poly, y_poly, traj_dict):
-    fig = plt.figure(figsize=(FIG.TXT_W, 4.77))
-    ax = fig.add_subplot(111, projection="3d")
+    """Polyhedral and CH trajectories over the asteroid (printed at 0.6 \textwidth)."""
+    fig = plt.figure(figsize=(4.0, 3.2))
+    ax = new_axes_3d(fig, [0.0, 0.0, 1.0, 0.85])
+    ax.add_collection3d(asteroid_mesh())  # asteroid, cylinder, then the trajectories
 
-    ax.plot(
-        y_poly[0],
-        y_poly[1],
-        y_poly[2],
-        label="Constant Density Polyhedron",
-        linewidth=1.4,
-        color="black",
-    )
-
-    for label, traj in traj_dict.items():
-        ax.plot(traj[0], traj[1], traj[2], label=label, linewidth=1.4)
-
-    mesh = Poly3DCollection(
-        vertices[faces],
-        alpha=0.8,
-        edgecolor="k",
-        linewidths=0.3,
-        facecolor=COLOR_PALETTE[-1],
-    )
-    ax.add_collection3d(mesh)
-
-    # Cylinder surface (reused from previous plot_trajectories function)
-    theta = np.linspace(0, 2 * np.pi, 50)
-    z = np.linspace(0, CYLINDER_HEIGHT, 50)
+    # Cylinder surface
+    theta = np.linspace(0, 2 * np.pi, 60)
+    z = np.linspace(0, CYLINDER_HEIGHT, 2)
     theta, z = np.meshgrid(theta, z)
     x = CYLINDER_RADIUS * np.cos(theta)
     y = CYLINDER_RADIUS * np.sin(theta)
@@ -1242,62 +1311,74 @@ def plot_trajectories_multiple(t_poly, y_poly, traj_dict):
     y_cyl = transformed_cylinder[:, 1].reshape(y.shape)
     z_cyl = transformed_cylinder[:, 2].reshape(z.shape)
     ax.plot_surface(
-        x_cyl, y_cyl, z_cyl, color="white", alpha=0.3, edgecolor="none"
+        x_cyl, y_cyl, z_cyl, color=FIG.SKY, alpha=0.25, edgecolor="none", shade=False,
+        zorder=2,
     )
+    for k in (0, 1):  # rims
+        ax.plot(x_cyl[k], y_cyl[k], z_cyl[k], color=FIG.BLUE, lw=0.4, alpha=0.6, zorder=2)
 
-    ax.set_xlabel("$X$ [LU]", labelpad=10)
-    ax.set_ylabel("$Y$ [LU]", labelpad=10)
-    ax.set_zlabel("$Z$ [LU]", labelpad=10)
+    # Trajectories nested by width, so all three stay visible where they overlap
+    ax.plot(
+        y_poly[0], y_poly[1], y_poly[2], label="Constant Density Polyhedron",
+        lw=2.4, color="k", solid_capstyle="round", zorder=3,
+    )
+    styles = [dict(color=FIG.BLUE, lw=1.3), dict(color=FIG.VERMILLION, lw=0.8, ls=(0, (3, 1.5)))]
+    for k, (label, traj) in enumerate(traj_dict.items()):
+        ax.plot(traj[0], traj[1], traj[2], label=label.replace("x", r"$\times$"),
+                zorder=4 + k, **styles[k % 2])
+
     ax.set_aspect("equal")
-    plt.legend(frameon=True)
-    plt.savefig("Images/trajectory_comparison.pdf", bbox_inches="tight")
+    style_axes_3d(ax)
+    leg = fig.legend(loc="lower center", fontsize=FIG.FS_NOTE, handlelength=2.2, borderaxespad=0)
+
+    def attach(bb):
+        W, H = fig.get_size_inches()
+        # in transFigure, which savefig(bbox_inches=...) shifts along with the crop
+        leg.set_bbox_to_anchor(
+            ((bb.x0 + 0.5 * bb.width) / W, (bb.y1 + 0.02) / H), transform=fig.transFigure
+        )
+
+    crop = fit_3d(fig, ax, 0.6 * TEXTWIDTH, attach, decorations=[leg])
+    fig.savefig("Images/trajectory_comparison.pdf", bbox_inches=crop)
     plt.show()
 
 
 def plot_trajectory_differences(t, y_poly, traj_dict):
-    fig, axs = plt.subplots(2, 3, figsize=(FIG.TXT_W, 4.09), sharex=True)
+    """|CH - polyhedron| per state component (printed at \textwidth)."""
+    fig, axs = plt.subplots(
+        2, 3, figsize=(TEXTWIDTH, 3.0), sharex=True, layout="constrained"
+    )
     axs = axs.ravel()
 
     labels = [
-        "$|\\delta x|$ (LU)",
-        "$|\\delta y|$ (LU)",
-        "$|\\delta z|$ (LU)",
-        "$|\\delta v_x|$ (LU/s)",
-        "$|\\delta v_y|$ (LU/s)",
-        "$|\\delta v_z|$ (LU/s)",
+        r"$|\delta x|$ [LU]",
+        r"$|\delta y|$ [LU]",
+        r"$|\delta z|$ [LU]",
+        r"$|\delta v_x|$ [LU/s]",
+        r"$|\delta v_y|$ [LU/s]",
+        r"$|\delta v_z|$ [LU/s]",
     ]
-
-    markers = ["o", "<", "^", "D", "v", "s"]
-    line_styles = ["-", "--"]
+    colors = [FIG.BLUE, FIG.VERMILLION]
     t_hours = t / 3600.0
 
     for j, (label, y_fit) in enumerate(traj_dict.items()):
         diff = np.abs(y_poly - y_fit)
         for i in range(6):
             axs[i].semilogy(
-                t_hours[1:],
-                diff[i, 1:],
-                color="black",
-                marker=markers[j % len(markers)],
-                linestyle=line_styles[j % len(line_styles)],
-                markersize=2.8,
-                label=label if i == 0 else None,
+                t_hours[1:], diff[i, 1:], color=colors[j % 2], lw=1.0,
+                label=label.replace("x", r"$\times$"),
             )
-            axs[i].set_ylabel(labels[i])
-            axs[i].grid(True, which="both")
-            axs[i].minorticks_on()  # Enable minor ticks
-            axs[i].grid(which="minor")
 
-    for ax in axs:
-        ax.set_xlabel("Time [h]")
-        ax.legend(loc="best")
-
-    plt.tight_layout()
-    plt.savefig(
-        "Images/trajectory_differences_semilogy.pdf", bbox_inches="tight"
-    )
+    for i, ax in enumerate(axs):
+        ax.set_ylabel(labels[i])
+        ax.grid(True, which="major")
+        ax.set_xlim(0.0, t_hours[-1])
+        if i >= 3:
+            ax.set_xlabel("Time [h]")
+    handles, names = axs[0].get_legend_handles_labels()
+    fig.legend(handles, names, loc="outside upper center", ncol=len(names))
+    fig.savefig("Images/trajectory_differences_semilogy.pdf")
     plt.show()
-
 
 # === RUN BOTH MODELS ===
 print("Propagating trajectories...")

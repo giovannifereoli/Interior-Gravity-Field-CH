@@ -367,3 +367,252 @@ def save(fig, path, **kw):
 def palette(n):
     """n colours from the property cycle (repeating after len(CYCLE))."""
     return [CYCLE[i % len(CYCLE)] for i in range(n)]
+
+
+# ============================================================
+# MCMC-REPOSITORY IDIOMS (MCMCPlots): shared drawing helpers
+# ============================================================
+# Text widths of the documents these figures go into: draw every figure at the width
+# it is printed (the include fraction times the text width), so 6-8 pt stays 6-8 pt.
+AIAA_TW = 469.75502 / 72.27  # new-aiaa journal \textwidth [in] (6.50)
+SNJNL_TW = 372.0 / 72.27  # sn-jnl \textwidth [in] (5.15)
+
+HPD_MASSES = np.array([0.393, 0.865, 0.989])  # 2-D 1, 2, 3 sigma probability masses
+HPD_ALPHAS = (0.16, 0.38, 0.68)  # tint of the 3, 2, 1 sigma regions
+MESH_BASE = (0.74, 0.71, 0.67)  # stone grey of the shape-model scenes
+VIEW = (30.0, -60.0)  # (elev, azim) of the 3-D scenes
+
+
+def hpd_fills(color):
+    """Fill colours of the 3, 2 and 1 sigma regions of a density in `color` (light first)."""
+    return [tint(color, a) for a in HPD_ALPHAS]
+
+
+def hpd_density(P2, bins=40, smooth=1.3):
+    """
+    Smoothed 2-D density of samples P2 (N, 2) and its 1-2-3 sigma highest-density levels.
+
+    Histogrammed in pair-whitened coordinates, so a near-degenerate (sliver) cloud is as
+    smooth as a round one. Returns (GX, GY, H, levels) for ax.contourf(GX, GY, H, ...).
+    """
+    from scipy.ndimage import gaussian_filter
+
+    P2 = np.asarray(P2, float)
+    m2 = P2.mean(0)
+    C = np.cov(P2, rowvar=False)
+    Lc = np.linalg.cholesky(C + 1e-30 * np.trace(C) * np.eye(2))
+    U = np.linalg.solve(Lc, (P2 - m2).T).T
+    r = 1.15 * max(4.0, float(np.percentile(np.abs(U), 99.95)))
+    H, ex, ey = np.histogram2d(U[:, 0], U[:, 1], bins=bins, range=[[-r, r], [-r, r]])
+    # zero margin before smoothing, so a tail that reaches the grid edge closes in a
+    # round contour instead of being cut flat by the edge
+    npad = int(np.ceil(3.0 * smooth)) + 1
+    H = gaussian_filter(np.pad(H, npad), smooth)
+    db = ex[1] - ex[0]
+    cu = 0.5 * (ex[1:] + ex[:-1])
+    cu = np.r_[cu[0] - db * np.arange(npad, 0, -1), cu, cu[-1] + db * np.arange(1, npad + 1)]
+    cv = cu
+    GU, GV = np.meshgrid(cu, cv, indexing="ij")
+    GX = m2[0] + Lc[0, 0] * GU
+    GY = m2[1] + Lc[1, 0] * GU + Lc[1, 1] * GV
+    h = np.sort(H.ravel())[::-1]
+    c = np.cumsum(h) / h.sum()
+    lev = np.sort([h[min(np.searchsorted(c, m), h.size - 1)] for m in HPD_MASSES])
+    return GX, GY, H, np.r_[lev, H.max() * 1.001]
+
+
+def hpd_regions(ax, P2, color, zorder=2, lines=True, lw=0.5, **kw):
+    """Filled 1-2-3 sigma regions of the sample cloud P2 in tints of `color` (corner style)."""
+    GX, GY, H, lev = hpd_density(P2, **kw)
+    ax.contourf(GX, GY, H, levels=lev, colors=hpd_fills(color), zorder=zorder)
+    if lines:
+        ax.contour(GX, GY, H, levels=lev[:-1], colors=[color], linewidths=lw, zorder=zorder)
+
+
+def hpd_handle(color):
+    """Legend handle of hpd_regions: the three tints side by side."""
+    from matplotlib.patches import Patch
+
+    return tuple(Patch(fc=f, ec=color, lw=0.4) for f in hpd_fills(color))
+
+
+def shade(color, f):
+    """`color` darkened toward black by the fraction f (fit curves over their own fill)."""
+    return tuple((1.0 - f) * np.asarray(mcolors.to_rgb(color)))
+
+
+def hist_step(ax, x, bins, color, label=None, a=0.28, lw=0.7, zorder=2, **kw):
+    """
+    Histogram in the MCMC look: a light fill of `color` outlined in `color`. The fill is
+    translucent (alpha a), so overlapping histograms stay visible through each other.
+    Returns a legend handle.
+    """
+    from matplotlib.patches import Patch
+
+    fc = mcolors.to_rgba(color, a)
+    ax.hist(x, bins=bins, histtype="stepfilled", fc=fc, lw=0, zorder=zorder, **kw)
+    ax.hist(x, bins=bins, histtype="step", color=color, lw=lw, zorder=zorder + 0.1, **kw)
+    return Patch(fc=fc, ec=color, lw=lw, label=label)
+
+
+def marker(color, mec="w", mew=0.4, **kw):
+    """Keyword set of a filled, white-edged marker (the MCMC scatter look)."""
+    return dict(color=color, mfc=color, mec=mec, mew=mew, **kw)
+
+
+def legend_above(ax, handles=None, labels=None, ncol=1, y=1.0, **kw):
+    """Frameless legend centred just above `ax` (the MCMC figures keep keys off the data)."""
+    if handles is None:
+        handles, labels = ax.get_legend_handles_labels()
+    from matplotlib.legend_handler import HandlerTuple
+
+    opts = dict(
+        loc="lower center", bbox_to_anchor=(0.5, y), ncol=ncol, frameon=False,
+        borderaxespad=0.2, handlelength=1.6, handletextpad=0.5, columnspacing=1.1,
+        handler_map={tuple: HandlerTuple(ndivide=None, pad=0.0)},
+    )
+    opts.update(kw)
+    return ax.legend(handles, labels, **opts)
+
+
+# ---- 3-D scenes -------------------------------------------------------------------
+def view_dir(elev, azim):
+    """Unit vector from the scene toward the camera of ax.view_init(elev, azim)."""
+    e, a = np.deg2rad(elev), np.deg2rad(azim)
+    return np.array([np.cos(e) * np.cos(a), np.cos(e) * np.sin(a), np.sin(e)])
+
+
+def stone_mesh(V, F, view=VIEW, ambient=0.30, alpha=1.0, base=MESH_BASE, zorder=1):
+    """
+    Lambert-shaded shape model for an orthographic 3-D axes with view_init(*view): only
+    the faces turned toward the camera, lit from above-left of it, rasterised.
+    """
+    from mpl_toolkits.mplot3d.art3d import Poly3DCollection
+
+    tri = np.asarray(V, float)[np.asarray(F, int)]
+    nrm = np.cross(tri[:, 1] - tri[:, 0], tri[:, 2] - tri[:, 0])
+    if np.einsum("ij,ij->", tri[:, 0] - tri[:, 0].mean(0), nrm) < 0.0:  # inward winding
+        nrm = -nrm
+    nrm /= np.maximum(np.linalg.norm(nrm, axis=1), 1e-30)[:, None]
+    front = nrm @ view_dir(*view) > 0.0
+    light = view_dir(view[0] + 30.0, view[1] + 35.0)
+    shade = ambient + (1.0 - ambient) * np.clip(nrm[front] @ light, 0.0, None)
+    fc = np.clip(np.outer(shade, base), 0.0, 1.0)
+    fc = np.column_stack([fc, np.full(len(fc), alpha)])
+    mesh = Poly3DCollection(
+        tri[front], facecolors=fc, edgecolors=fc if alpha >= 1.0 else "none",
+        linewidths=0.15, antialiased=False, zorder=zorder,
+    )
+    mesh.set_rasterized(True)
+    return mesh
+
+
+def new_3d(fig, rect=(0.0, 0.0, 1.0, 1.0), view=VIEW):
+    """Orthographic 3-D axes at `view`, drawn in call order (zorder decides, not depth)."""
+    ax = fig.add_axes(rect, projection="3d", computed_zorder=False)
+    ax.set_proj_type("ortho")
+    ax.view_init(*view)
+    return ax
+
+
+def style_3d(ax, labels=("$x$ [LU]", "$y$ [LU]", "$z$ [LU]"), nticks=5):
+    """Transparent panes, faint grid, small ticks (the MCMC 3-D look); after set_aspect."""
+    from matplotlib.ticker import MaxNLocator
+
+    spans = np.ptp(np.array([ax.get_xlim(), ax.get_ylim(), ax.get_zlim()]), axis=1)
+    for axis, span, lab in zip((ax.xaxis, ax.yaxis, ax.zaxis), spans, labels):
+        n = int(np.clip(round(nticks * span / spans.max()), 2, nticks))
+        axis.set_major_locator(MaxNLocator(n))
+        axis.set_pane_color((1.0, 1.0, 1.0, 0.0))
+        axis.line.set_color("0.4")
+        axis.line.set_linewidth(0.5)
+        axis._axinfo["grid"].update(color="0.88", linewidth=0.4)
+        axis._axinfo["tick"].update(inward_factor=0.0, outward_factor=0.25)
+        axis.set_tick_params(pad=-1.5, labelsize=FS_SMALL)
+        axis.set_label_text(lab, fontsize=FS_TEXT)
+        axis.labelpad = 0.0
+
+
+def _text3d_extent(ax, t, renderer):
+    """Display extent of a 3-D text: it is projected only while drawn, so project it here."""
+    from matplotlib import cbook
+    from mpl_toolkits.mplot3d import proj3d
+
+    x, y, z = t.get_position_3d()
+    xs, ys, _ = proj3d.proj_transform(x, y, z, ax.get_proj())
+    with cbook._setattr_cm(t, _x=xs, _y=ys):
+        return t.get_window_extent(renderer)
+
+
+def fit_width(fig, width=None, pad=None, tight=False, n_iter=10):
+    """
+    Rescale `fig` so its tight crop is exactly `width` inches (default: the canvas width
+    it was made with), the width it prints at. Text keeps its point size; axes, gaps and
+    equal-aspect panels scale. `tight` re-runs tight_layout at each size. Call before
+    savefig(bbox_inches="tight").
+    """
+    if width is None:
+        width = fig.get_size_inches()[0]
+    if pad is None:
+        pad = mpl.rcParams["savefig.pad_inches"]
+    def pdf_width():  # the crop the PDF backend itself computes (text metrics differ from Agg)
+        import re
+
+        buf = io.BytesIO()
+        fig.savefig(buf, format="pdf", bbox_inches="tight", pad_inches=pad)
+        m = re.search(rb"/MediaBox \[\s*([-\d.]+) ([-\d.]+) ([-\d.]+)", buf.getvalue())
+        return (float(m.group(3)) - float(m.group(1))) / 72.0
+
+    def agg_width():
+        fig.canvas.draw()
+        return fig.get_tightbbox(fig.canvas.get_renderer()).width + 2 * pad
+
+    for measure, n in ((agg_width, n_iter), (pdf_width, 3)):
+        for _ in range(n):
+            if tight and fig.get_layout_engine() is None:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore", UserWarning)
+                    fig.tight_layout()
+            scale = width / measure()
+            if abs(scale - 1.0) < 0.002:
+                break
+            fig.set_size_inches(fig.get_size_inches() * scale)
+    return fig
+
+
+def fit_3d(fig, ax, width, attach=None, decorations=(), n_iter=6, pad=0.02):
+    """
+    Crop of a 3-D figure printed `width` inches wide, for savefig(bbox_inches=...).
+
+    bbox_inches="tight" keeps the whole 3-D axes rectangle (mostly empty) and can drop
+    axis labels, so the crop is built from what is drawn: panes, axis lines, tick and
+    axis labels, plus `decorations` (colour-bar axes, legends, texts). `attach(bb)`
+    places decorations next to the drawn box bb (figure inches) before each measure;
+    the canvas is rescaled until the crop is `width` wide. Anchor legends with
+    transform=fig.transFigure: a custom crop replaces fig.bbox when saving.
+    """
+    from matplotlib.transforms import Bbox
+
+    inv = fig.dpi_scale_trans.inverted()
+
+    def measure():
+        fig.canvas.draw()
+        r = fig.canvas.get_renderer()
+        parts = []
+        for axis in (ax.xaxis, ax.yaxis, ax.zaxis):
+            parts += [axis.get_tightbbox(r), axis.pane.get_window_extent(r)]
+            parts.append(axis.label.get_window_extent(r))
+        bb = Bbox.union(parts).transformed(inv)
+        if attach is not None:
+            attach(bb)
+            fig.canvas.draw()
+        ext = [_text3d_extent(ax, d, r) if hasattr(d, "get_position_3d") else d.get_tightbbox(r)
+               for d in decorations]
+        return Bbox.union([bb] + [e.transformed(inv) for e in ext])
+
+    for _ in range(n_iter):
+        scale = width / (measure().width + 2 * pad)
+        if abs(scale - 1.0) < 0.002:
+            break
+        fig.set_size_inches(fig.get_size_inches() * scale)
+    return measure().padded(pad)
