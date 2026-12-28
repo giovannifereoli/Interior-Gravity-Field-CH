@@ -116,6 +116,7 @@ from scipy.spatial import cKDTree
 from polyhedral_gravity import GravityEvaluable, Polyhedron, PolyhedronIntegrity
 
 import cylinder_mass_estimation_GLOBAL as G  # also applies the shared plot style
+from scipy.special import jv as BesselJ, jvp as BesselJp, jn_zeros
 
 # NOTE: For J1, perform pure covariance propagation using Monte Carlo.
 # It is going to be a paper on dynamics.  Perhaps CMDA.  Then you will
@@ -153,7 +154,12 @@ W_OMEGA = np.array([[0.0, -OMEGA, 0.0], [OMEGA, 0.0, 0.0], [0.0, 0.0, 0.0]])  # 
 CYL_RADIUS, CYL_HEIGHT, CYL_GAP = 0.12, 0.40, 0.005  # LU, as run_experiment
 N_CYL_PTS = 200  # GLOBAL main(): run_experiment(n_cyl_pts=200)
 CH_MASTER = (12, 12)  # degrees m < 12, orders n ≤ 12: the density scripts' "new" modes
-PRESETS = G.CH_PRESETS  # "old" (8,8)/1e-4 and "new" (12,12)/1e-6
+# the RAW Bessel–Fourier CH bases this study filters (the density scripts now
+# use ch_normalized; these presets are the ones they used before)
+PRESETS = {
+    "old": dict(ch_modes=(8, 8), rcond=1e-4),
+    "new": dict(ch_modes=(12, 12), rcond=1e-6),
+}
 TRUTH_RCOND = PRESETS["new"]["rcond"]  # c = Φ⁺f of the truth and of the prior draws
 BASIS_CASES = [  # (modes, truth rcond): the nominal filter re-run on other bases
     ((6, 6), 1e-6),  # degrees the OD informs, fewer orders
@@ -163,7 +169,6 @@ BASIS_CASES = [  # (modes, truth rcond): the nominal filter re-run on other base
     ((12, 4), 1e-6),
     ((12, 3), 1e-6),
 ]
-EPS_RULE = 1e-3  # the od_sigma eps of GLOBAL main(), for comparison
 # CH prior: Monte Carlo of shape models × bulk densities, each refit as c = Φ⁺f
 PRIOR_DRAWS = 300
 PRIOR_SHAPE_SIGMA = 0.030  # km: radial shape error, the ±1% volume of Thomas et al. (2002) over R̄ ≈ 8.4 km
@@ -372,12 +377,58 @@ def cyl_local(cyl, x):
     return np.hypot(tp[..., 0], tp[..., 1]), np.arctan2(tp[..., 1], tp[..., 0]), tp[..., 2]
 
 
+def cyl_basis(cyl, obs, n_m, n_n):
+    """
+    Bessel–Fourier basis Φ evaluated at obs points, stacked as [U; a_rho; a_phi; a_z]
+    then rotated to the SAME [U; ax; ay; az] layout as `point_mass_field`, so that
+    Φ and the mascon field live in one common measurement space.
+    """
+    Rrot = cyl.rot()
+    tp = (obs - cyl.center) @ Rrot
+    rho = np.sqrt(tp[:, 0] ** 2 + tp[:, 1] ** 2)
+    phi = np.arctan2(tp[:, 1], tp[:, 0])
+    z = tp[:, 2]
+    Ra = cyl.alpha * cyl.radius
+    cphi, sphi = np.cos(phi), np.sin(phi)
+    cols = []
+    for m in range(n_m):
+        cmp, smp = np.cos(m * phi), np.sin(m * phi)
+        for n in range(1, n_n + 1):
+            kmn = jn_zeros(m, n)[-1] / Ra
+            ez = np.exp(-kmn * z)
+            Jm = BesselJ(m, kmn * rho)
+            dJm = BesselJp(m, kmn * rho)
+            # potential and cylindrical gradient of each (cos, sin) mode
+            for trig_c, trig_s in ((cmp, smp), (smp, -cmp)):  # A_mn then B_mn
+                U = Jm * ez * trig_c
+                a_rho = kmn * dJm * ez * trig_c
+                a_phi = -(m / (rho + 1e-14)) * Jm * ez * trig_s
+                a_z = -kmn * Jm * ez * trig_c
+                # cyl accel -> local cartesian -> global cartesian
+                ax = a_rho * cphi - a_phi * sphi
+                ay = a_rho * sphi + a_phi * cphi
+                az = a_z
+                axyz = np.column_stack([ax, ay, az]) @ Rrot.T
+                cols.append(np.concatenate([U, axyz[:, 0], axyz[:, 1], axyz[:, 2]]))
+    return np.column_stack(cols)
+
+
+def ch_pinv(Phi, rcond):
+    """Truncated-SVD pseudo-inverse of the raw CH basis."""
+    return np.linalg.pinv(Phi, rcond=rcond)
+
+
+def ch_pinv_for(cyl, obs, ch_modes, rcond):
+    """The truncated-SVD inverse of the raw CH basis for this cylinder."""
+    return ch_pinv(cyl_basis(cyl, obs, *ch_modes), rcond)
+
+
 def ch_grad(cyl, x, ch_modes=CH_MASTER, chunk=3000):
     """∇Φ at x (LU): (n, 3, n_cols) normalized acceleration of every CH mode."""
     out = []
     for i in range(0, len(x), chunk):
         xi = x[i : i + chunk]
-        Phi = G.cyl_basis(cyl, xi, *ch_modes)
+        Phi = cyl_basis(cyl, xi, *ch_modes)
         n = len(xi)
         out.append(Phi[n:].reshape(3, n, -1).transpose(1, 0, 2))
     return np.concatenate(out) if out else np.zeros((0, 3, 2 * np.prod(ch_modes)))
@@ -392,7 +443,7 @@ def ch_basis(cyl, obs, ch_modes=CH_MASTER):
     the cyl_basis order (m, n, trig).
     """
     nm, nn = ch_modes
-    Phi = G.cyl_basis(cyl, obs, nm, nn)
+    Phi = cyl_basis(cyl, obs, nm, nn)
     j = np.arange(Phi.shape[1])
     m, n, trig = j // (2 * nn), (j // 2) % nn + 1, j % 2
     cols = np.flatnonzero((m > 0) | (trig == 0))
@@ -444,7 +495,7 @@ def ch_truth_and_prior(M, B, rcond=TRUTH_RCOND):
     σ_prior = √diag P, f, Q (K × r) with Q Qᵀ = P / σσᵀ (the filter carries
     the scaled coefficients as Q z, z ~ N(0, I_r)) and κ.
     """
-    Pinv = G.ch_pinv(B["Phi"], rcond)[B["cols"]]
+    Pinv = ch_pinv(B["Phi"], rcond)[B["cols"]]
     f = G.A_field_contrast(M.P, M.bulk, M.obs) @ M.beta
     Cd = Pinv @ shape_density_fields(M)
     c = Pinv @ f
@@ -1712,7 +1763,7 @@ def main():
         print(f"  (* nominal)  [{time.time() - t0:.0f} s]")
 
     # ── Σ_c for the density-script presets ───────────────────────────────
-    print("\n  CH coefficients (density-script presets) — OD (formal + consider) vs od_sigma(eps=1e-3)")
+    print("\n  CH coefficients (raw-basis presets) — OD (formal + consider)")
     export = {}
     for name, pr in PRESETS.items():
         modes, rc = pr["ch_modes"], pr["rcond"]
@@ -1720,24 +1771,21 @@ def main():
             print(f"   [{name}] modes {modes}: outside the {CH_MASTER} basis, not exported")
             continue
         Sp, Sp_f, c_od = preset_covariance(info["RG"], Bs, c_true, sig_c, modes, Qp)
-        Pinv = G.ch_pinv_for(M.cyl, M.obs, modes, rc)
+        Pinv = ch_pinv_for(M.cyl, M.obs, modes, rc)
         c_tot = G.ch_coefficients_total(M.beta, M.P, M.bulk, M.obs, Pinv)
-        s_rule = G.od_sigma(c_tot, EPS_RULE, kind="ch", n_max=modes[1])
         s_od = np.sqrt(np.clip(np.diag(Sp), 0, None))
         b_c = np.where(np.diag(Sp) > 0, c_od - c_tot, 0.0)  # OD estimate vs the preset's Φ⁺f
         d = dict(
             c=rms_by_m(c_tot, modes[1]),
             od=rms_by_m(s_od, modes[1]),
-            rule=rms_by_m(s_rule, modes[1]),
             modes=modes,
             rcond=rc,
         )
         export["Sigma_c_" + name] = Sp
         export["Sigma_c_" + name + "_formal"] = Sp_f
         export["bias_c_" + name] = b_c
-        eps_eff = EPS_RULE * d["od"] / d["rule"]
-        print(f"   [{name}] modes {modes}, rcond {rc:.0e}: effective eps per m")
-        print("     " + "  ".join(f"m{m}:{e:.1e}" for m, e in enumerate(eps_eff)))
+        print(f"   [{name}] modes {modes}, rcond {rc:.0e}: OD σ / RMS|c| per m")
+        print("     " + "  ".join(f"m{m}:{e:.1e}" for m, e in enumerate(d["od"] / d["c"])))
 
         A_ch = Pinv @ G.A_field_contrast(M.P, M.bulk, M.obs)
         W = od_whitener(Sp)
@@ -1745,12 +1793,8 @@ def main():
         Ci = np.linalg.inv(np.eye(len(M.beta)) + Aw.T @ Aw)
         s_beta_od = np.sqrt(np.diag(Ci))
         b_beta = Ci @ Aw.T @ (W @ b_c)
-        s_beta_rule = np.sqrt(
-            np.diag(np.linalg.inv(G.fisher_mass_fractions([(A_ch, s_rule)], 1.0)))
-        )
         print("     CH-only σ_β     " + "  ".join(f"{n[:12]:>12s}" for n in M.names))
         print("       SRIF f + c    " + "  ".join(f"{s:12.2e}" for s in s_beta_od))
-        print("       od_sigma      " + "  ".join(f"{s:12.2e}" for s in s_beta_rule))
         print("       OD bias       " + "  ".join(f"{b:+12.2e}" for b in b_beta))
         print("       truth β       " + "  ".join(f"{b:+12.3f}" for b in M.beta))
 
