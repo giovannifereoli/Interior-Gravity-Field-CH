@@ -5,8 +5,23 @@ Estimates the mass moved by the OSIRIS-REx TAG event from the *difference* of
 cylindrical-harmonic coefficients fitted before and after TAG, and validates it
 against the geometric ground truth (the DTM height change itself).  Units are
 selected by the module-level `MODE` switch: "SI" (m, kg, s) or "NORM" (L_REF,
-RHO_REF, G = 1).  The raw unweighted potential/acceleration fit depends on the
-unit system: the basis and cutoff calibrated in SI need rechecking in NORM.
+RHO_REF, G = 1).  The fit (acceleration rows only, plain least squares) is the
+same in either system.
+
+Scope: a REQUIREMENT study
+--------------------------
+OSIRIS-REx could not have measured this.  Its Doppler on the two TAG passes
+gives √Σ_ΔM ≈ 1e4 × |ΔM| (`tag_doppler_budget`, printed for comparison), and
+it never hovered.  The question asked here is what a FUTURE gravimetric survey
+of a sampling site would need: a gravimeter-carrying spacecraft hovering at
+GRAV_N_STATIONS stations ~1 m above the terrain, before and after the event,
+σ_st per component per station.  `station_requirement` turns the result into
+the (σ_st, N_st) a 3σ / 5σ detection needs, and `hover_requirement` into the
+navigation precision and survey time that σ_st implies.  The DTMs before and
+after the event are INPUTS, as they were for OSIRIS-REx: they place the
+cylinder and the sheet plane, and with them gravity measures the DENSITY of
+the moved material, ρ = ΔM/ΔV_DTM (the bulk density is only the synthetic
+truth).
 
 Input data
 ----------
@@ -37,90 +52,87 @@ Pipeline
     exp(−k zp) stays bounded there because k_max·|zp| is small.
 5.  Evaluate polyhedral gravity (U, g) at identical field points for both
     states (polyhedral_gravity: U > 0, g = +∇U, verified).
-6.  Unweighted LS fit of the CH coefficients per state, identical design matrix
-    and SVD cutoff -> ΔA = A_post − A_pre.  LS being linear, this equals fitting
-    the difference field directly: every static source cancels exactly in Δc.
-    That is WHY only the local patch needs meshing even though the field inside
-    the cylinder is dominated by the whole ~490 m asteroid — TAG changed only
-    the local site, so the unchanged bulk contributes IDENTICALLY to U_pre and
-    U_post.  Potential and acceleration rows are stacked without weighting
-    or rescaling, as in cylindrical_acc_pot_SHORT_fitting_both_MOV.py.
-    Regularised by truncated SVD (`cond`).  Caveat: the cancellation assumes
-    the local Δh map captures ALL
-    the mass that moved — ejecta beyond the meshed patch, or mass moved to
-    ρ > R*, is not counted.
-
-    The cutoff can be chosen WITHOUT the true ΔM by `basis_calibration` (the
-    rule below, with the basis as extra axes): over a
-    log grid of cutoffs, several field draws and two clearances, reject
-    cutoffs whose held-out misfit (fit on one draw, predict the others)
-    exceeds kappa x the best, then take the admissible cutoff where ΔM is
-    most stable against draw, clearance and a small change of cutoff.  The
-    true ΔM is only reported next to it, as validation, in the terminal.  These
-    are sampling checks on the same terrain, not validation on new physical
-    data.
-    Uniform volume sampling does not imply an unbiased inverse.
-    `basis_calibration` applies the same rule with the basis (alpha, m_max,
-    n_max) as extra axes and, among the equally good pairs, takes the basis
-    with the fewest coefficients.  CH_MODE="calibrated" (default) runs it for
-    the current setup (cached, recomputed when any setting changes); "fixed"
-    uses CH_ALPHA, CH_M_MAX, CH_N_MAX, CH_COND, which were NOT chosen truth-free
-    (see the note at CH_COND).  The basis ablation keeps the chosen cutoff.
-7.  Wahr-like inversion of ΔA -> ΔM and Δσ(ρ,φ), from the ONE fit on the
+6.  Plain least-squares fit of the normalized CH coefficients per state —
+    the basis of the GLOBAL scripts, UNCHANGED (ch_normalized: α = 100,
+    unit-RMS columns, one radial mode per kR* ∈ {¼, ½, 1, …, 8}, orders
+    m < 6: 110 coefficients) — identical design matrix -> ΔC = C_post − C_pre.
+    No cutoff and no prior: every direction is kept (`ls_operator`).  The
+    fitted field is the TOTAL field a gravimeter reads: the meshed patch plus
+    Bennu's bulk (`bennu_bulk_field`, a point mass GM = 4.892 m³/s² at the
+    mean radius below the site; the centrifugal term is known from the spin
+    state, is not harmonic, and is removed before the fit).  LS being linear,
+    ΔC equals the fit of the difference field: every static source — the
+    bulk, the slab's artificial walls and floor — cancels EXACTLY in ΔC, which
+    is why only the local patch needs meshing.  The fit uses the ACCELERATION
+    rows only (gρ, gφ, gz); the potential is never observed.  Step 1
+    (`step1_check`, fig8) checks each epoch's fit at held-out points against
+    two criteria: GLOBAL's (max |g_CH − g|/|g| < 1 %) and a noise criterion
+    (held-out RMS model error per component < σ_st, so no cross-validation
+    against real stations could see it).  GLOBAL's m < 6 passes both at every
+    station draw tested (table at CH_M_MAX), so nothing in the basis is tuned
+    on this case.  Caveat: the cancellation assumes the Δh map captures ALL
+    the mass that moved — ejecta beyond the meshed patch is not counted
+    (`unmodelled_terms` bounds its leakage).
+7.  Wahr-like inversion of ΔC -> ΔM and Δσ(ρ,φ), from the ONE fit on the
     N_field points of step 5 — not an average of fits on smaller draws
-    (measured equivalence and the N_field choice: note in Section 5b).
+    (note in Section 5b).
 8.  Geometric ground truth: ΔM_true = ρ_bulk ∫∫ Δh dA over the footprint,
     Δσ_true = ρ_bulk Δh — a direct validation of the inversion.
-9.  Uncertainty, two routes (noise_route).  "field" (default): white noise on
-    each epoch's field SAMPLES (σ_g = 1 µGal per acceleration component,
-    σ_U = σ_g·R*), carried exactly through the same truncated fit,
-    Σ_ΔCS = 2·M Σ_b Mᵀ (field_sample_covariance).  Nothing is assumed about
-    how the epochs' coefficient errors correlate, and a static background
-    cannot change it.  "od": assumed OD uncertainty via GLOBAL.od_sigma (CH
-    mode: the growth factor rides the azimuthal order m), booked on EACH
-    epoch's full CS and kept separate: Σ_ΔCS = diag(σ_pre² + σ_post² −
-    2k·σ_pre·σ_post), default k = 1 (fully correlated epochs, the most
-    optimistic end; k = 0 is independent epochs).  That √Σ_ΔM rests on k —
-    0.09 % at k = 1, 39 % at k = 0 — so the od route is printed beside the
-    field one as a comparison, with its k sweep.  od_sigma is relative and anchored per block,
-    so this σ responds to any field common to both epochs even though ΔM does
-    not; covariance_report prints the sweep in k and a point-mass background
-    check that measures the size of that response rather than assuming it.  Σ_ΔCS is propagated
-    exactly to ΔM and Δσ.
+9.  Uncertainty: white noise on each epoch's stations.  The field points ARE
+    the stations (N_field = GRAV_N_STATIONS per epoch, the same stations
+    re-flown after the event), each carrying σ_st per component from the
+    HYPOTHETICAL hovering gravimeter (tag_gravimeter_budget), carried
+    exactly through the same LS fit, Σ_ΔCS = 2 σ_st² (AᵀA)⁻¹
+    (field_sample_covariance).  Nothing is assumed about how the epochs'
+    coefficient errors correlate, and a static background cannot change it.
+    Σ_ΔCS is propagated exactly to ΔM and Δσ.
 10. Monte Carlo draws ΔCS from N(CS_post-CS_pre, Σ_ΔCS), with fixed geometry,
     and inverts those coefficient realizations.  It checks the propagated
     noise dispersion, not the terrain, truncation or thin-sheet model bias.
-11. Basis ablation: sweep alpha, m_max and n_max with the selected cutoff and
-    all other settings fixed.  Reuse the same field draws across every basis.
-    fig7_basis_mass_ratio shows the signed relative mass error
-    100*(estimated - true)/true, with included wavelength ranges in each
-    panel.  Full values, field-sampling scatter and settings stay in memory;
-    truth is not a basis-selection rule.
+
+11. Systematics and robustness (Section 4c): the ΔM error split into basis,
+    sheet-height and slab-thickness terms (`systematic_budget`); ΔM against
+    the sheet plane (`plane_sensitivity`); the whole pipeline re-run over
+    station draws, site-centre offsets, clearance, R* and H
+    (`robustness_study`); the terms the synthetic leaves out
+    (`unmodelled_terms`).
+
+Invariance
+----------
+The normalization and α change the coefficient VALUES only.  Plain LS is
+invariant to column scaling and k = kR*/R* fixes the functions, so ΔM, the
+map, Σ_ΔM and step 1 are the same for any α and any column normalization;
+only coefficient plots (fig2c) change.  The sheet plane z0 is different:
+moving it by δ rescales the coefficients exactly, c → c e^{−kδ}, and leaves
+the FIELD unchanged, but the thin-sheet inversion puts the mass at z0, so ΔM
+does depend on it (`plane_sensitivity`).
 
 Formulae
 --------
-Basis (solves Laplace for sources below the sheet plane z = z0):
-    U(ρ,φ,z) = Σ_{m,n} J_m(k_mn ρ) exp(−k_mn (z−z0)) [A_mn cos mφ + B_mn sin mφ]
-    k_mn = j_{m,n} / (α R*),   α > 1  (Dirichlet zeros pushed out to α R*)
+Basis (solves Laplace for sources below the sheet plane z = z0; normalized
+as in ch_normalized):
+    U(ρ,φ,z) = Σ c_mn φ̃_mn,  φ̃_mn = J_m(k_mn ρ) e^{−k_mn(z−z0)} {cos mφ, sin mφ} / N_mn
+    k_mn = j_{m,n} / (α R*),  α = 100,  N_mn = |J_{m+1}(j_mn)| / √(2 − δ_m0)
+    per order m < 6, the zeros j_mn nearest α·kR* for kR* ∈ {¼, ½, 1, …, 8}
 
-Gradients (g = +∇U, attraction convention, matches polyhedral_gravity):
-    g_ρ = ∂U/∂ρ      = Σ k_mn J'_m(k_mn ρ) e^{−k_mn(z−z0)} [A cos + B sin]
-    g_φ = (1/ρ)∂U/∂φ = Σ (m/ρ) J_m       e^{−k_mn(z−z0)} [−A sin + B cos]
-    g_z = ∂U/∂z      = Σ (−k_mn) J_m     e^{−k_mn(z−z0)} [A cos + B sin]
+Gradients (g = +∇U, attraction convention, matches polyhedral_gravity), per
+cos column (sin column: cos → sin, −sin → +cos):
+    g_ρ = ∂U/∂ρ      =  k J'_m(kρ) e^{−k(z−z0)} cos mφ / N
+    g_φ = (1/ρ)∂U/∂φ = −(m/ρ) J_m(kρ) e^{−k(z−z0)} sin mφ / N
+    g_z = ∂U/∂z      = −k J_m(kρ) e^{−k(z−z0)} cos mφ / N
 
 Thin-sheet (Wahr-like) inversion — a surface-density mode σ_mn J_m(kρ) e^{imφ}
 on z = z0 generates, for z > z0, U = (2πG σ_mn/k) J_m(kρ) e^{imφ} e^{−k(z−z0)},
-hence σ_mn = k_mn A_mn / (2πG) and
-    Δσ(ρ,φ) = 1/(2πG α R*) Σ_{m,n} j_{mn} J_m(k_mn ρ)[ΔA cos mφ + ΔB sin mφ]
-    ΔM(ρ<R*) = ∫Δσ dA = (R*/G) Σ_n J_1(j_{0n}/α) ΔA_{0n}
+hence σ_mn = k_mn c_mn / (2πG N_mn) and
+    Δσ(ρ,φ) = Σ k/(2πG N) J_m(kρ) [ΔC cos mφ | ΔC sin mφ]
+    ΔM(ρ<R*) = ∫Δσ dA = (R*/G) Σ_{m=0} J_1(k R*)/N · ΔC
 (using ∫_0^{R*} J_0(kρ) ρ dρ = (R*/k) J_1(k R*); only m = 0 survives ∫dφ).
 Both are dimensionally consistent in either unit system.
 """
 
 import numpy as np
 import trimesh
-from scipy.special import jv as BesselJ, jn_zeros
-from scipy.linalg import lstsq, qr
+from scipy.special import jv as BesselJ, jvp
 from scipy.interpolate import (
     LinearNDInterpolator,
     NearestNDInterpolator,
@@ -129,14 +141,19 @@ from scipy.interpolate import (
 import matplotlib.pyplot as plt
 import matplotlib as mpl
 import figstyle as FIG  # shared figure style (MCMC journal look)
+import ch_normalized as CHN  # the normalized CH basis of the GLOBAL scripts
 from polyhedral_gravity import Polyhedron, PolyhedronIntegrity, GravityEvaluable
 import time, os, io, warnings
-from concurrent.futures import ThreadPoolExecutor
 
-# Reuse the GLOBAL experiment's assumed per-coefficient OD uncertainty rule.
+# Reuse the GLOBAL experiment's step-1 check and its Doppler rule.
 # Import before this module's rcParams setup so its plotting defaults win here.
-from cylinder_mass_estimation_GLOBAL import od_sigma
-from cylinder_mass_estimation_GLOBAL import OD_RISE_DEC as G_OD_RISE_DEC
+from cylinder_mass_estimation_GLOBAL import (
+    step1_check_plot,
+    STEP1_TOL,
+    doppler_accel_sigma,
+    OD_SIGMA_V,
+    OD_DT_COUNT,
+)
 
 # ── physical constants (SI) ────────────────────────────────────────────────
 # ═══════════════════════════════════════════════════════════════════════════
@@ -152,15 +169,87 @@ from cylinder_mass_estimation_GLOBAL import OD_RISE_DEC as G_OD_RISE_DEC
 #                U~ = U/(G rho L^2),  g~ = g/(G rho L),  and Poisson's equation
 #          becomes lap U~ = -4 pi rho~.  That single substitution is what strips
 #          G out of the inversion, the surface-density functional and the mass
-#          functional.  The physical formulae transform consistently, but raw
-#          unweighted LS changes the relative influence of U and g when length
-#          units change.  The SI-calibrated basis/cutoff need rechecking in NORM.
+#          functional.  The physical formulae transform consistently, and so
+#          does the fit (acceleration rows only, plain LS).
 MODE = "SI"  # "SI" or "NORM"
 
 G_SI = 6.67430e-11  # [m³/kg/s²]  the physical constant, always
 RHO_BULK_SI = 1190.0  # [kg/m³]  Bennu bulk density (Lauretta et al. 2019)
 R_STAR_SI = 8.0  # [m]  the cylinder radius, and NORM's length unit
 UGAL = 1.0e-8  # 1 µGal = 1e-8 m/s²  (SI only; see ACC_SCALE below)
+
+# ── TAG Doppler budget (Section 4b, tag_doppler_budget) ────────────────────
+# GLOBAL's rule, unchanged (doppler_accel_sigma): one acceleration estimate
+# per free-fall track segment of length h flown at speed v, τ = h/v,
+#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ the 1e-9 m/s² unmodelled floor),
+# with σ_v = 0.1 mm/s per 60 s count — the OSIRIS-REx X-band value (1σ,
+# "slightly conservative" against the 0.0733 mm/s radio-science requirement;
+# Lauretta et al. 2017, Space Sci. Rev. 212, 925).  The only passes through
+# the R* × H cylinder are those of the TAG sequence itself (Lauretta et al.
+# 2022, Science 377, 285):
+#   pre  — the last leg of the descent after Matchpoint (~54 m), vertical at
+#          10 cm/s (10.05 cm/s at contact);
+#   post — the departure at 40 cm/s after the back-away burn.  The thrusters
+#          fired from 6 s to ~30 s after contact, so free fall starts a few
+#          metres up: booking the whole H at 40 cm/s is generous.
+# The two rehearsals turned back at ~75 m and ~40 m, and no later pass came
+# below kilometres, so one pass per epoch is the whole data set.  Each pass
+# is ONE segment, h = H (the longest segment the cylinder allows; σ_a falls
+# as τ^-1.5, so splitting it only loses).
+TAG_V_PASS = (0.10, 0.40)  # m/s: pre (descent), post (back-away)
+TAG_N_PASS = (1, 1)  # passes through the cylinder: pre, post
+
+# ── Gravimeter budget (Section 4b, tag_gravimeter_budget) ──────────────────
+# With the Doppler budget above ΔM is ~10⁴× below the noise, so the analysis
+# assumes a HYPOTHETICAL onboard gravimeter.  An accelerometer measures the
+# specific force only: in free fall it reads ZERO gravity.  It senses g while
+# the spacecraft HOVERS — the thrust nulling gravity, the station held by
+# LIDAR / optical navigation — as g = a_nav − f_acc, the navigated kinematic
+# acceleration minus the measured specific force (thrust, SRP, outgassing all
+# sit in f_acc, so they do not bias g).  GRAV_SIGMA_UGAL per component per
+# station covers both terms; 1 µGal ≈ 1 nano-g, the sensitivity class of the
+# Hera/Juventas surface gravimeter GRASS (ESA).  The FIELD POINTS ARE THE
+# STATIONS: GRAV_N_STATIONS per epoch, the same ones re-flown after the event,
+# each with σ_st on every component — no spreading of a few stations' worth
+# of information over a denser fit grid (that rule assumed a uniform cover a
+# finite survey does not have, and was optimistic by ~20 % in √Σ_ΔM at m < 6).
+# √Σ_ΔM ∝ GRAV_SIGMA_UGAL exactly; `station_requirement` gives it against
+# N_st, and `hover_requirement` what σ_st asks of the navigation:
+#     a_nav from a quadratic fit to n = T·f position fixes over a hover of T,
+#     σ_a = σ_x √(720/n) / T²   ⇒   σ_x = σ_st T² √(n/720),
+# 1.9 cm per fix at 1 Hz over 20 min for 1 µGal, i.e. 56 days of hovering 1 m
+# above the boulders for 2000 stations × 2 epochs.  The accelerometer's bias
+# must also be stable to σ_st over a station, and the thruster plumes must
+# not move the regolith being measured: requirements, not modelled here.
+# Station count (m < 6, 1 m clearance, 8 station draws each, 1 µGal):
+#     stations per epoch      1000          2000          4000
+#     √Σ_ΔM / |ΔM_true|       32 %          22 %          14 %
+#     ΔM / true − 1      −3.4 ± 5.4 %  −0.8 ± 4.0 %   0.0 ± 3.2 %   (mean ± draw scatter)
+#     map RMSE              14.1 %        13.3 %        12.9 %
+#     survey (2 epochs)       28 d          56 d         111 d
+# At 1000 the detection is not robust (4 of 8 draws at 2.7–2.8σ); 2000 puts
+# it at ~4.5–5σ for twice the hovering.  The truth-error gains are small: the
+# ~9 % flat-sheet systematic (`systematic_budget`) does not fall with N_st.
+GRAV_SIGMA_UGAL = 1.0  # µGal per component per hover station
+GRAV_N_STATIONS = 2000  # hover stations per epoch = field points of the fit
+HOVER_T_MIN = 20.0  # [min] hover per station (hover_requirement)
+HOVER_FIX_HZ = 1.0  # [Hz] position fixes during a hover (hover_requirement)
+
+# ── Bennu's bulk field and spin (step 1, `unmodelled_terms`) ───────────────
+# The gravimeter reads the TOTAL field, which the bulk asteroid dominates
+# (~8000 µGal against ~100 µGal from the meshed patch).  It is static, so it
+# cancels exactly in ΔC; it matters only for step 1, which must test the
+# field a gravimeter would actually see (GLOBAL tests its whole field too).
+# A point mass at the centre of mass is enough at 16 m from the surface.
+# GM: Scheeres et al. (2019, Nature Astronomy 3, 352); mean radius 245 m
+# (Barnouin et al. 2019, Nature Geoscience 12, 247).  The spin period and
+# the site latitude (Nightingale, 56° N) size the centrifugal term — known
+# from the spin state, removed before any fit (it is NOT harmonic:
+# ∇·g_c = 2ω², so no CH set can carry it), and static, so it cancels too.
+BENNU_GM_SI = 4.892  # [m³/s²]
+BENNU_R_SITE_SI = 245.0  # [m] centre of mass to the site
+BENNU_SPIN_H = 4.296  # [h] sidereal rotation period
+SITE_LAT_DEG = 56.0  # [deg] Nightingale
 
 if MODE == "NORM":
     L_REF, RHO_REF, G_W = R_STAR_SI, RHO_BULK_SI, 1.0
@@ -231,69 +320,73 @@ ACCENT = FIG.WINE  # structural elements (the analysis cylinder), as in GLOBAL
 CH_VIOLET = FIG.VIOLET  # the CH case colour of the GLOBAL scripts
 
 
-# Raw unweighted SI fit at R*=8 m, H=16 m, N_field=2000.  cond is relative to
-# the largest singular value.  ΔM is a STAIRCASE in cond (one step per
-# retained singular value) and depends on the basis, so basis and cutoff are
-# chosen together WITHOUT the true ΔM by `basis_calibration` (Section 5b):
-# among (basis, cutoff) pairs whose held-out misfit is within kappa of the
-# best, keep those where ΔM is nearly as stable (field draws, clearance, the
-# cutoff itself) as the most stable pair, and take the fewest coefficients.
-# Only bases meeting the Δσ-map bandlimit k_max·R* ≥ KR_TARGET_DEFAULT (which
-# run_bennu_tag enforces) can be chosen.
-#
-# CH_MODE="calibrated" runs it for the CURRENT setup via `calibrated_basis`
-# (cached per configuration, recomputed whenever any setting changes) and
-# IGNORES the four CH_* values below.  CH_MODE="fixed" uses them as written.
-# CH_COND is only meaningful for the configuration it was calibrated on.
-CH_ALPHA = 4.0
-CH_M_MAX = 8
-CH_N_MAX = 13
-CH_COND = 10.0 ** (-2.25)
-CH_MODE = "calibrated"  # "calibrated" (truth-free basis + cutoff) or "fixed" (CH_*)
+# ── CH BASIS (Section 3) ────────────────────────────────────────────────────
+# The normalized basis of the GLOBAL scripts (ch_normalized), UNCHANGED:
+# α = 100, unit-RMS columns, per order the Bessel zero nearest α·kR for every
+# kR in CHN.KR_SET (¼, ½, 1 … 8), orders m = 0 … CH_M_MAX − 1 with
+# CH_M_MAX = 6.  Fitted by plain least squares, like pt1/pt2: no cutoff, no
+# prior, every direction kept.  Step 1 (`step1_check`) must pass on the TOTAL
+# field (patch + Bennu's bulk, the field a gravimeter reads) with two
+# criteria: GLOBAL's max |g_CH − g|/|g| < 1 %, and a held-out RMS model error
+# per component below σ_st = GRAV_SIGMA_UGAL, so a cross-validation against
+# real stations could not see it.  Measured on the __main__ setup (1 m
+# clearance, 1000 stations, 8 station draws, 3000 held-out points; map RMSE
+# in % of max|Δσ_true|; σ_ΔM at 1 µGal per station; at 2000 stations m < 6
+# gives a model error of 0.61 µGal on the worst draw):
+#     orders m <          2      3      4      5      6      8     10     14
+#     coefficients       30     50     70     90    110    150    190    270
+#     max |Δg|/|g|    0.53%  0.41%  0.38%  0.25%  0.18%  0.29%  0.23%  0.32%  (worst draw)
+#     model err [µGal] 3.19   2.48   1.49   0.99   0.70   0.74   0.69   0.82  (RMS, worst draw)
+#     ΔM / true − 1    +12%    +3%    −1%    +1%    −3%    −2%    −1%    −3%  (mean of 8)
+#       scatter (1σ)    12%     9%    12%     8%     5%     6%     4%     3%  (station draws)
+#     √Σ_ΔM / |ΔM|      21%    26%    29%    31%    32%    35%    37%    45%
+#     map RMSE           14%    14%    14%    14%    14%    17%    17%    24%
+# GLOBAL's 1 % criterion passes for every m; the noise criterion first passes
+# at m < 5, by 1 % on the worst draw; GLOBAL's m < 6 passes with a 30 %
+# margin and is the set used.  More orders do not lower the model error (it
+# plateaus at ~0.6–0.8 µGal, set by the radial kR set) but do raise √Σ_ΔM and
+# spoil the map: the high orders live at the rim, where the terrain stands up
+# to 2.9 m above the sheet plane and the flat-sheet inversion amplifies them.
+# (The earlier choice, m < 14, came from step 1 on the PATCH field alone — a
+# local slab with artificial walls and floor that no gravimeter would see.)
+# The set is sized for THIS cylinder: at R* = 6 m or H = 20 m the m < 6 model
+# error exceeds σ_st (2.0 / 1.4 µGal) and the orders would have to be re-chosen
+# (robustness study).
+# Extending kR past 8 (to 12, 16, 24) ruins ΔM (ΔM/true 0.0–0.6): those modes
+# carry the terrain near field, not the sheet.
+CH_ALPHA = CHN.ALPHA
+CH_M_MAX = 6
+CH_KR_SET = CHN.KR_SET
 
 # ── TERRAIN REFINEMENT (Section 4a) ─────────────────────────────────────────
 # `wahr_invert` assumes the moved mass is a sheet ON the plane z = z_sheet.
 # It is not: the slab centroid z_c = (h_pre+h_post)/2 wanders ±1.25 m (1σ)
 # about the plane, and each mode is amplified by e^{+k(z_c−z_sheet)}.  That
 # height SPREAD — not a mean offset, the signed centroid already sits at
-# z_sheet by construction — costs ~9 points of map error (measured: sources
-# forced onto the plane invert to 6.4 %, the real 3-D slab to 16.5 %), and no
-# choice of plane removes it (sweeping z_sheet only makes it worse).
+# z_sheet by construction — costs ~5 points of map error and −5 % of ΔM
+# (`systematic_budget`, m < 6: the true map as a sheet on the plane inverts
+# to 8.6 % RMSE, draped on the slab mid-surface to 13.5 %, the real slab to
+# 14.2 %), and no choice of plane removes it (`plane_sensitivity`).
 # MAP_REFINE_ITERS > 0 runs damped Richardson passes that use `wahr_invert`
 # itself as the preconditioner and the KNOWN pre-TAG DTM as the sheet graph.
 # ΔM is NOT touched: it stays the plain `wahr_invert` value of Section 6.
 # `terrain_refine_map` records the per-pass map error and data residual of the
-# run itself; fig6 plots them (see `plot_refinement`).  On the calibrated basis
-# (α=5, m=9, n=16, N_field=10000) both settle by pass ~7 and sit at their
-# plateau minimum at 8; further passes only trade decimals.  The map's own
-# ΔM is NOT the stopping criterion: it swings between −3 % and +8 % from
-# pass to pass, as does the residual
-# (0.03–0.08).  The damped iteration cycles about the solution rather than
-# converging to it — one more reason the REPORTED ΔM stays the linear
-# flat-sheet functional of Section 6 and is never taken from this map.
+# run itself; fig6 plots them (see `plot_refinement`) — but only when a pass
+# is kept.  The iteration is not a contraction for every basis: if a pass
+# raises the data residual it stops and keeps the map before it (truth-free).
+# On the normalized basis that happens at the FIRST pass, at m < 6
+# (‖d − TΔσ‖/‖d‖ 0.33 → 0.44) as at m < 14 (0.29 → 2.7), so the run keeps the
+# flat-sheet map and fig6 is not drawn.  Smaller damping (w = 0.1, 0.25) and a
+# sheet extended to 1.5–2 R* diverge as well.  Solving the terrain-draped
+# sheet directly — the same 110 sheet modes on the pre-TAG graph, plain LS
+# instead of the iteration — is singular (condition 1e16, map RMSE 112 %):
+# 1 m above the terrain the rim modes on the real surface are not separable
+# without a prior, which this setup does not use.  The REPORTED map and ΔM
+# are therefore the linear flat-sheet inverse of Section 6, and its error
+# budget is measured instead (`systematic_budget`).
 MAP_REFINE_ITERS = 8  # 0 disables the refinement (plain flat-sheet map)
-MAP_REFINE_DAMPING = 0.5  # w = 1 oscillates; 0.5 converges monotonically
+MAP_REFINE_DAMPING = 0.5  # w = 1 oscillated on the old raw basis; 0.5 converged
 
-# Candidate grid of the calibration (basis_calibration).
-# Keep n_max up to 24: the pick is only grid-independent from n_max ≥ 18
-# (smaller grids cannot resolve alpha ≥ 5 at the bandlimit; basis_calibration
-# refuses them).  This grid: (5,9,16) c=1.47e-3, validation −3.1 %.
-CAL_ALPHAS = (3.0, 4.0, 5.0, 6.0, 7.0)
-CAL_M_MAX = tuple(range(1, 13))
-CAL_N_MAX = tuple(range(2, 25))
-
-# Basis ablation grid.  The cutoff is calibrated ONCE on the main basis, then
-# frozen along with geometry, clearance, N_field and the field-draw seeds.
-# alpha=1 places the Dirichlet boundary at the footprint edge for this ablation.
-BASIS_SWEEP_ALPHAS = tuple(range(1, 51))
-BASIS_SWEEP_M_MAX = tuple(range(1, 21))
-BASIS_SWEEP_N_MAX = tuple(range(1, 25))
-
-# Three common field draws expose sampling sensitivity while avoiding the
-# five-draw cost of the nominal result.  Alpha blocks are independent; use the
-# available CPU workers without changing the fit or cutoff mathematics.
-BASIS_SWEEP_N_DRAWS = 3
-BASIS_SWEEP_WORKERS = min(12, os.cpu_count() or 1)
 
 # Figure style (fonts, printed sizes, colours, grids) comes from figstyle, shared
 # with the GLOBAL scripts and the MCMC repository.
@@ -398,7 +491,7 @@ def _sigma_shade(w):
     return tuple(lo + (hi - lo) * float(np.clip(w, 0.0, 1.0)))
 
 
-def sigma_bands(ax, xs, y_sig, pad=0.4):
+def sigma_bands(ax, xs, y_sig, pad=0.4, labels=True):
     """Shade the 1σ, 2σ and 3σ noise levels under a coefficient spectrum and
     set the x-limits to match (GLOBAL `sigma_bands`, same figure grammar).
 
@@ -417,6 +510,8 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
         ax.fill_between(xe, 0.0, k * ye, facecolor=g, edgecolor="none", zorder=1)
     for k in (3, 2, 1):
         ax.plot(xe, k * ye, color="0.7", lw=0.4, zorder=1)
+        if not labels:  # placed later by `sigma_labels`, once the limits are final
+            continue
         # outside the frame: inside, the label would sit on its own hairline
         ax.annotate(
             rf"{k}$\sigma$",
@@ -431,6 +526,35 @@ def sigma_bands(ax, xs, y_sig, pad=0.4):
             annotation_clip=False,
         )
     ax.set_xlim(xe[0], xe[-1])
+
+
+def sigma_labels(ax, y_edge, gap_pt=7.5):
+    """
+    Name the 1σ, 2σ, 3σ hairlines of `sigma_bands` just outside the right
+    spine, pushed apart so they never overlap: on a log axis spanning many
+    decades 2σ and 3σ are 0.18 decades apart, closer than a line of text.
+    Call after the axis limits and the figure layout are final.
+    """
+    fig = ax.get_figure()
+    fig.draw_without_rendering()  # settle the layout: positions are in pixels
+    pt = fig.dpi / 72.0
+    ys = [ax.transData.transform((0.0, k * y_edge))[1] for k in (1, 2, 3)]
+    placed = []
+    for y in ys:
+        placed.append(max(y, placed[-1] + gap_pt * pt) if placed else y)
+    for k, y, yp in zip((1, 2, 3), ys, placed):
+        ax.annotate(
+            rf"{k}$\sigma$",
+            xy=(1.0, k * y_edge),
+            xycoords=("axes fraction", "data"),
+            xytext=(4, (yp - y) / pt),
+            textcoords="offset points",
+            fontsize=FIG.FS_NOTE,
+            color="0.45",
+            ha="left",
+            va="center",
+            annotation_clip=False,
+        )
 
 
 def hist_legend(ax, ncol=2):
@@ -756,134 +880,234 @@ def cart_to_cyl_g(gx, gy, phi_pts):
     return gr, gphi
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# SECTION 3 — DESIGN MATRIX & UNWEIGHTED LEAST SQUARES
-# ═══════════════════════════════════════════════════════════════════════════
-
-# At fixed n_max, k_max ∝ 1/α: pushing the Dirichlet boundary αR*
-# outward coarsens the basis.  To keep the bandlimit, grow n_max ∝ α, which
-# `required_n_max` (n_max="auto") does.
-# Basis wavenumbers and characteristic radial wavelengths:
-#   k_mn = j_{m,n} / (α R*)            [1 / working length unit]
-#   λ_mn = 2π / k_mn                   [working length unit]
-# Included indices: m = 0..m_max-1, n = 1..n_max.  Hence:
-#   k_max = j_{m_max-1,n_max} / (α R*)
-#   λ_min = 2π / k_max = 2π α R* / j_{m_max-1,n_max}
-#   k_min = j_{0,1} / (α R*)
-#   λ_max = 2π / k_min = 2π α R* / j_{0,1}
-# With α=100 and the same R*, m_max and n_max, λ_min becomes 158.009 m.
-# Increasing α stretches the radial modes; increasing n_max approximately
-# proportionally preserves k_max at large n.  α R* is the artificial boundary
-# where the radial basis functions vanish.
-# These are characteristic scales of the INCLUDED basis, before SVD filtering;
-# they do not establish the spatial resolution supported by the observations.
-# The heuristic target below requires k_max*R* >= 12, equivalently
-# λ_min <= 2π R*/12 (4.189 m for R*=8 m); it does not guarantee mass accuracy.
-# propagate_covariance() already computes this wavelength as `lam_min`.
-KR_TARGET_DEFAULT = 12.0
-
-
-def basis_spectral_scales(R_star, alpha, m_max, n_max, zeros_dict=None):
-    """Characteristic scales of the INCLUDED basis, in working length units.
-
-    lambda_min = 2π/k_max; lambda_max = 2π/k_min. Only m=0 contributes
-    to the circular-footprint mass, so its shortest wavelength is also given.
-    An individual mode decays by exp(-1) over a height 1/k. These scales
-    precede SVD filtering; retained singular vectors mix Bessel modes and
-    cannot be assigned a resolved wavelength from their rank alone.
+def bennu_bulk_field(rp, zp):
     """
-    if zeros_dict is None:
-        zeros_dict = {m: jn_zeros(m, n_max) for m in range(m_max)}
-    k = np.concatenate([zeros_dict[m][:n_max] for m in range(m_max)]) / (alpha * R_star)
+    Bennu's bulk attraction at the field points, (N, 3) as [gρ, gφ, gz] in the
+    cylinder frame: a point mass BENNU_GM_SI at BENNU_R_SITE_SI below the sheet
+    plane, on the cylinder axis.  The gravimeter reads it on top of the
+    patch's field; it is static, so it cancels exactly in ΔC and matters only
+    for step 1, which tests the field a gravimeter would see.
+    """
+    GM = BENNU_GM_SI / (TO_SI["acceleration"] * TO_SI["length"] ** 2)
+    dz = zp + BENNU_R_SITE_SI / TO_SI["length"]
+    r3 = np.hypot(rp, dz) ** 3
+    return np.column_stack([-GM * rp / r3, np.zeros_like(rp), -GM * dz / r3])
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# SECTION 3 — NORMALIZED CH BASIS & PLAIN LEAST SQUARES
+# ═══════════════════════════════════════════════════════════════════════════
+# The basis of ch_normalized (GLOBAL pt1/pt2), in the cylinder's own frame:
+#   φ̃_mn = J_m(k_mn ρ) e^{−k_mn z} {cos mφ, sin mφ} / N_mn,   k_mn = j_mn/(α R*),
+#   N_mn = |J_{m+1}(j_mn)| / √(2 − δ_m0)   (unit RMS over the αR* disk),
+# z measured from the sheet plane.  Per order, one radial mode per kR in
+# CH_KR_SET; the included wavelengths run from 2π/k_max = 2πR*/8 (6.3 m at
+# R* = 8 m) to 2πR*/0.25.
+
+
+def ch_basis(R_star, alpha=CH_ALPHA, m_max=CH_M_MAX, kr_set=CH_KR_SET):
+    """
+    The normalized CH set, one entry per COLUMN, in ch_normalized's order (per
+    order m: the cos block, then the sin block; m = 0 has no sin column):
+      m, j, k = j/(αR*), N   order, Bessel zero, wavenumber, normalization
+      cos                    True for the cos mφ column, False for sin mφ
+      pair                   index of the column with the same (m, k) and the
+                             other trigonometric factor (itself for m = 0)
+    """
+    m_l, j_l, c_l = [], [], []
+    for m, j in enumerate(CHN.mode_set(alpha, m_max, kr_set)):
+        for is_cos in (True,) if m == 0 else (True, False):
+            m_l += [m] * len(j)
+            j_l += list(j)
+            c_l += [is_cos] * len(j)
+    m_a, j_a, cos_a = np.array(m_l), np.array(j_l), np.array(c_l)
+    idx = {(m, j, c): i for i, (m, j, c) in enumerate(zip(m_a, j_a, cos_a))}
+    pair = np.array([idx.get((m, j, not c), i) for i, (m, j, c) in enumerate(zip(m_a, j_a, cos_a))])
+    return dict(
+        alpha=float(alpha),
+        R_star=float(R_star),
+        m_max=int(m_max),
+        kr_set=tuple(kr_set),
+        m=m_a,
+        j=j_a,
+        k=j_a / (alpha * R_star),
+        N=np.array([CHN.normalization(m, j) for m, j in zip(m_a, j_a)]),
+        cos=cos_a,
+        pair=pair,
+        n_coef=len(m_a),
+    )
+
+
+def basis_spectral_scales(basis):
+    """Characteristic scales of the included basis, in working length units:
+    λ = 2π/k over all modes and over the m = 0 modes (the only ones the
+    footprint mass sees); 1/k is the e-folding height of a mode."""
+    k = basis["k"]
     k_min, k_max = float(k.min()), float(k.max())
     return dict(
         k_min=k_min,
         k_max=k_max,
-        k_max_R=k_max * R_star,
+        k_max_R=k_max * basis["R_star"],
         lambda_min=2 * np.pi / k_max,
         lambda_max=2 * np.pi / k_min,
-        lambda_min_zonal=2 * np.pi * alpha * R_star / zeros_dict[0][n_max - 1],
+        lambda_min_zonal=2 * np.pi / float(k[basis["m"] == 0].max()),
         efold_height_min=1 / k_max,
         efold_height_max=1 / k_min,
     )
 
 
-def required_n_max(alpha, R_star, m_max, k_target_R=KR_TARGET_DEFAULT, margin=2):
+def build_design_matrix(rho_pts, phi_pts, z_pts, basis):
     """
-    Estimate n_max with a margin, then verify k_max*R* >= k_target_R.
-    The asymptotic zero j_mn ≈ π(n + m/2 - 1/4) gives the initial count.
-    The margin and upward search can return more than the smallest count.
-    R_star cancels from this dimensionless criterion.  This preserves a basis
-    bandlimit when alpha grows; it does not optimize mass recovery or cutoff.
+    (3N × n_c) design matrix of the acceleration gρ, gφ, gz at each field
+    point (the potential is not observed, so it has no rows); row order per
+    point i: 3i → gρ, 3i+1 → gφ, 3i+2 → gz.  z_pts are heights above the
+    sheet plane.  g = ∇U of U = Σ c_mn φ̃_mn — ch_normalized's basis_block in
+    cylindrical components.
     """
-    m = m_max - 1
-    target_j = k_target_R * alpha
-    n = max(1, int(np.ceil(target_j / np.pi - m / 2 + 0.25)) + margin)
-    while jn_zeros(m, n)[-1] < target_j:
-        n += max(5, n // 10)
-    return n
+    m, k, N = basis["m"], basis["k"], basis["N"]
+    x = np.outer(rho_pts, k)
+    ez = np.exp(-np.outer(z_pts, k))
+    J = BesselJ(m, x) * ez / N
+    dJ = jvp(m, x) * ez / N
+    mp = np.outer(phi_pts, m)
+    tc = np.where(basis["cos"], np.cos(mp), np.sin(mp))
+    ts = np.where(basis["cos"], np.sin(mp), -np.cos(mp))  # (1/m) ∂tc/∂φ = −ts
+    rs = np.maximum(rho_pts, 1e-9)[:, None]  # guard ρ = 0 in the gφ row
+    A = np.empty((3 * len(rho_pts), len(k)))
+    A[0::3] = k * dJ * tc  # gρ
+    A[1::3] = -(m / rs) * J * ts  # gφ
+    A[2::3] = -k * J * tc  # gz
+    return A
 
 
-def build_design_matrix(rho_pts, phi_pts, z_pts, R_alpha, m_max, n_max):
-    """
-    (4N × 2·m_max·n_max) design matrix for the simultaneous fit of
-    U, gρ, gφ, gz at each field point.  z_pts are heights above the
-    sheet plane.  Column order: col 2*(m*n_max + n−1) → A_mn,  +1 → B_mn.
-    Row order per point i: 4i → U, 4i+1 → gρ, 4i+2 → gφ, 4i+3 → gz.
-
-    Note: for m = 0 the B (sine) columns are identically zero; `lstsq`
-    (SVD, minimum-norm) returns B_0n = 0 for them.
-    """
-    zeros_dict = {m: jn_zeros(m, n_max) for m in range(m_max)}
-    N = len(rho_pts)
-    A = np.zeros((4 * N, 2 * m_max * n_max))
-    rs = np.maximum(rho_pts, 1e-9)  # guard ρ = 0 in the gφ row
-
-    for m in range(m_max):
-        cp, sp = np.cos(m * phi_pts), np.sin(m * phi_pts)
-        for n in range(1, n_max + 1):
-            kmn = zeros_dict[m][n - 1] / R_alpha
-            x = kmn * rho_pts
-            Ez = np.exp(-kmn * z_pts)
-            Jm = BesselJ(m, x)
-            dJm = 0.5 * (BesselJ(m - 1, x) - BesselJ(m + 1, x))
-            col = 2 * (m * n_max + (n - 1))
-
-            A[0::4, col] = Jm * Ez * cp  # U
-            A[0::4, col + 1] = Jm * Ez * sp
-            A[1::4, col] = kmn * dJm * Ez * cp  # gρ
-            A[1::4, col + 1] = kmn * dJm * Ez * sp
-            A[2::4, col] = -m / rs * Jm * Ez * sp  # gφ
-            A[2::4, col + 1] = m / rs * Jm * Ez * cp
-            A[3::4, col] = -kmn * Jm * Ez * cp  # gz
-            A[3::4, col + 1] = -kmn * Jm * Ez * sp
-
-    return A, zeros_dict
-
-
-def assemble_obs_vector(U, gr, gphi, gz):
-    """Interleave [U, gρ, gφ, gz] per point into a (4N,) vector."""
-    b = np.zeros(4 * len(U))
-    b[0::4], b[1::4], b[2::4], b[3::4] = U, gr, gphi, gz
+def assemble_obs_vector(gr, gphi, gz):
+    """Interleave [gρ, gφ, gz] per point into a (3N,) vector."""
+    b = np.zeros(3 * len(gr))
+    b[0::3], b[1::3], b[2::3] = gr, gphi, gz
     return b
 
 
-def fit_coefficients(A_des, U, gr, gphi, gz, cond=CH_COND):
+COND_MAX = 1e12  # an identifiable set stays far below this (measured ~1e7)
+
+
+def ls_operator(A_des):
     """
-    Unweighted, truncated-SVD LS: A_des @ coeffs ≈ b, as in the MOV fit.
-    No row scaling or RMS weights are applied to potential or acceleration.
-    This objective depends on the working units selected by MODE; basis and
-    cutoff calibration in SI does not automatically transfer to NORM.
-    Singular values below cond*s_max are discarded (None uses SciPy's default).
-    Returns coeffs, raw stacked RMS, raw stacked relative RMS.  These mixed-unit
-    residual diagnostics do not supply the assumed coefficient uncertainties.
+    Plain least squares, ĉ = (AᵀA)⁻¹Aᵀ b — ch_normalized's CHSolution, no
+    cutoff — computed through the column-equilibrated matrix A D⁻¹,
+    D = diag ‖a_j‖.  In exact arithmetic the same solution; numerically the
+    safe route: the unit-RMS normalization is over the αR* = 800 m disk, so
+    inside the cylinder the high-m columns are many decades smaller than the
+    m = 0 ones (raw condition 1e22–1e39), while the equilibrated condition is
+    ~1e7.  With A D⁻¹ = U S Vᵀ:
+        ĉ = W Uᵀ b,   Σ_c = σ² W Wᵀ,   W = D⁻¹ V S⁻¹.
+    Raises if the set is not identifiable from the samples.
     """
-    b = assemble_obs_vector(U, gr, gphi, gz)
-    coeffs, _, _, _ = lstsq(A_des, b, cond=cond)
+    nrm = np.linalg.norm(A_des, axis=0)
+    U, s, Vt = np.linalg.svd(A_des / nrm, full_matrices=False)
+    cond = float(s[0] / s[-1])
+    if cond > COND_MAX:
+        raise ValueError(
+            f"CH set not identifiable from these samples (equilibrated condition "
+            f"{cond:.1e} > {COND_MAX:.0e}): lower CH_M_MAX or raise the clearance"
+        )
+    return dict(W=(Vt.T / s) / nrm[:, None], Ut=U.T, cond=cond)
+
+
+def fit_coefficients(A_des, gr, gphi, gz, op=None):
+    """
+    Plain LS of the acceleration, A_des @ coeffs ≈ b (`ls_operator`; pass a
+    precomputed `op` to reuse its factorization).  One unit, the three
+    components alike, so no weighting.  Returns coeffs, RMS and relative RMS
+    of the residual.
+    """
+    op = ls_operator(A_des) if op is None else op
+    b = assemble_obs_vector(gr, gphi, gz)
+    coeffs = op["W"] @ (op["Ut"] @ b)
     resid = A_des @ coeffs - b
     rms = np.sqrt(np.mean(resid**2))
     rel = rms / (np.sqrt(np.mean(b**2)) + 1e-30)
     return coeffs, rms, rel
+
+
+def step1_check(c_pre, c_post, ev_pre, ev_post, centre, z_sheet, R_star, H, h_itp,
+                basis, clearance, op=None, sigma_g=None, n_test=3000, seed=7919):
+    """
+    Is the CH fit valid for the field it is handed?  The fitted coefficients
+    of each epoch predict the acceleration at n_test HELD-OUT points in the
+    cylinder (a fresh draw, same rule as the stations), compared with the
+    truth there — the TOTAL field, patch plus Bennu's bulk, as the fit saw it.
+    Two criteria, both per epoch:
+      GLOBAL's   e = |g_CH − g| / |g| per point, max < STEP1_TOL;
+      noise      the RMS model error per component < sigma_g (σ_st): below
+                 the noise of one station, so cross-validation against real
+                 held-out stations could not detect it.
+    The TAG change Δg is checked too: its model error (a bias) against its
+    own peak |Δg| and against the noise of the predicted Δg, √2 σ_st through
+    the fit (needs `op`, the `ls_operator` of the fit).
+    """
+    rp, pp, zp, pts = make_cylinder_field_points(
+        centre, z_sheet, R_star, H, h_itp, clearance=clearance, N=n_test, seed=seed
+    )
+    A_t = build_design_matrix(rp, pp, zp, basis)
+    g_bulk = bennu_bulk_field(rp, zp)
+    g, g_fit, U = {}, {}, {}
+    out = {}
+    for lab, ev, c in (("pre-TAG", ev_pre, c_pre), ("post-TAG", ev_post, c_post)):
+        U[lab], gx_, gy_, gz_ = eval_gravity(ev, pts)
+        gr_, gphi_ = cart_to_cyl_g(gx_, gy_, pp)
+        g[lab] = np.column_stack([gr_, gphi_, gz_]) + g_bulk
+        g_fit[lab] = (A_t @ c).reshape(-1, 3)
+        dv = g_fit[lab] - g[lab]
+        e = np.linalg.norm(dv, axis=1) / np.linalg.norm(g[lab], axis=1)
+        rms_abs = float(np.sqrt(np.mean(dv**2)))
+        out[lab] = dict(err=e, z=zp / R_star, max=float(e.max()),
+                        p99=float(np.percentile(e, 99)), rms=float(np.sqrt(np.mean(e**2))),
+                        n_test=len(e), ok=bool(e.max() < STEP1_TOL), rms_abs=rms_abs,
+                        ok_noise=None if sigma_g is None else bool(rms_abs < sigma_g))
+    dg = g["post-TAG"] - g["pre-TAG"]
+    dv = (g_fit["post-TAG"] - g_fit["pre-TAG"]) - dg
+    de = np.linalg.norm(dv, axis=1)
+    pk = float(np.linalg.norm(dg, axis=1).max())
+    out["delta"] = dict(max=float(de.max() / pk), p99=float(np.percentile(de, 99) / pk),
+                        rms=float(np.sqrt(np.mean(de**2)) / pk), peak=pk,
+                        bias_rms=float(np.sqrt(np.mean(dv**2))))
+    if op is not None and sigma_g is not None:
+        Wt = A_t @ op["W"]  # predicted field per unit data, row by row
+        out["delta"]["noise_rms"] = float(
+            np.sqrt(2.0) * sigma_g * np.sqrt(np.mean(np.sum(Wt**2, axis=1)))
+        )
+    out["sigma_g"] = sigma_g
+    # the held-out truth of the TAG change, kept for fig2 (a denser picture of
+    # the same field the stations sample)
+    out["held"] = dict(rp=rp, zp=zp, dU=U["post-TAG"] - U["pre-TAG"],
+                       dg=np.linalg.norm(dg, axis=1))
+    out["ok"] = all(out[l]["ok"] and out[l]["ok_noise"] is not False
+                    for l in ("pre-TAG", "post-TAG"))
+    return out
+
+
+def step1_report(st):
+    """Print `step1_check`'s numbers."""
+    u, a = _U["acc"], ACC_SCALE
+    sg = st.get("sigma_g")
+    print(
+        f"    step-1 check (CH fit vs the TOTAL field — patch + Bennu bulk — at "
+        f"{st['pre-TAG']['n_test']} held-out points):"
+    )
+    for lab in ("pre-TAG", "post-TAG"):
+        d = st[lab]
+        noise = (f";  model error RMS {d['rms_abs'] / a:.2f} {u} per component vs "
+                 f"σ_st {sg / a:.3g} {u}" if sg is not None else "")
+        print(
+            f"      {lab:8s}: max |Δg|/|g| = {d['max']:.3%} (tolerance {STEP1_TOL:.0%})"
+            + noise + "  → " + ("valid" if d["ok"] and d["ok_noise"] is not False else "FAILS")
+        )
+    d = st["delta"]
+    print(
+        f"      TAG change Δg: model error max {d['max']:.2%} of max|Δg| "
+        f"({d['peak'] / a:.1f} {u}), RMS {d['bias_rms'] / a:.3f} {u} per component"
+        + (f" vs its noise {d['noise_rms'] / a:.3f} {u}" if "noise_rms" in d else "")
+    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -894,51 +1118,31 @@ def fit_coefficients(A_des, U, gr, gphi, gz, cond=CH_COND):
 # concentrated/low-information modes.
 
 
-def wahr_invert(
-    delta_coeffs, R_star, alpha, m_max, n_max, zeros_dict, n_rho=80, n_phi=120
-):
+def polar_grid(R_star, n_rho=80, n_phi=120):
+    """The (ρ, φ) grid every map is drawn on (ρ from 0.02 R* to 0.98 R*)."""
+    rho_1d = np.linspace(0.02 * R_star, 0.98 * R_star, n_rho)
+    phi_1d = np.linspace(0, 2 * np.pi, n_phi, endpoint=False)
+    return np.meshgrid(rho_1d, phi_1d, indexing="ij")
+
+
+def wahr_invert(delta_coeffs, basis, n_rho=80, n_phi=120):
     """
-    Invert ΔA = A_post − A_pre for the mass change and the surface-density
+    Invert ΔC = C_post − C_pre for the mass change and the surface-density
     change map, assuming the mass change is a thin sheet on the expansion
     plane z = z_sheet (see module docstring for the derivation):
 
-        Δσ(ρ,φ)  = 1/(2πG αR*) Σ_{m,n} j_mn J_m(k_mn ρ)[ΔA cos mφ + ΔB sin mφ]
-        ΔM(ρ<R*) = (R*/G) Σ_n J_1(j_0n/α) ΔA_0n
+        Δσ(ρ,φ)  = Σ k/(2πG N) J_m(kρ) [ΔC cos mφ | ΔC sin mφ]   (all columns)
+        ΔM(ρ<R*) = (R*/G) Σ_{m=0} J_1(k R*)/N · ΔC
 
+    i.e. Δσ = F_Δσ ΔC and ΔM = f_ΔMᵀ ΔC (`sigma_functional`, `mass_functional`).
     ΔM integrates Δσ over the cylinder FOOTPRINT (ρ < R*); mass change in the
-    buffer annulus R* < ρ < αR* is representable by the basis but not counted.
+    annulus R* < ρ < αR* is representable by the basis but not counted.
 
     Returns delta_M [kg], sigma_map [kg/m²] (n_rho, n_phi), RHO, PHI [m, rad].
     """
-    R_alpha = alpha * R_star
-
-    delta_M = 0.0
-    for n in range(1, n_max + 1):
-        j0n = zeros_dict[0][n - 1]
-        col = 2 * (0 * n_max + (n - 1))
-        delta_M += (R_star / G_W) * BesselJ(1, j0n / alpha) * delta_coeffs[col]
-
-    rho_1d = np.linspace(0.02 * R_star, 0.98 * R_star, n_rho)
-    phi_1d = np.linspace(0, 2 * np.pi, n_phi, endpoint=False)
-    RHO, PHI = np.meshgrid(rho_1d, phi_1d, indexing="ij")
-    sigma_map = np.zeros_like(RHO)
-    pref = 1.0 / (2.0 * np.pi * G_W * R_alpha)
-
-    for m in range(m_max):
-        for n in range(1, n_max + 1):
-            jmn = zeros_dict[m][n - 1]
-            kmn = jmn / R_alpha
-            col = 2 * (m * n_max + (n - 1))
-            sigma_map += (
-                pref
-                * jmn
-                * BesselJ(m, kmn * RHO)
-                * (
-                    delta_coeffs[col] * np.cos(m * PHI)
-                    + delta_coeffs[col + 1] * np.sin(m * PHI)
-                )
-            )
-
+    RHO, PHI = polar_grid(basis["R_star"], n_rho, n_phi)
+    delta_M = float(mass_functional(basis) @ delta_coeffs)
+    sigma_map = (sigma_functional(RHO, PHI, basis) @ delta_coeffs).reshape(RHO.shape)
     return delta_M, sigma_map, RHO, PHI
 
 
@@ -966,12 +1170,12 @@ def wahr_invert(
 # analysis stays exactly the Wahr thin-sheet inverse; the terrain enters only
 # through the FORWARD synthesis T, which needs h_pre (known before the event)
 # plus the current Δσ estimate for the Δh/2 half-thickness.  Undamped (w = 1)
-# the iteration oscillates; w = 0.5 converges monotonically in ~5 passes.
+# the iteration oscillated on the old raw basis; w = 0.5 converged there in ~5 passes.
 def sheet_forward(sigma, zeta, RHO, PHI, centre, z_sheet, rp, pp, zp, chunk=64):
     """
     Gravity of a thin sheet of surface density `sigma` lying on the graph
     z = z_sheet + zeta(ρ,φ), evaluated at the cylinder field points
-    (rp, pp, zp) and packed in the same interleaved [U, gρ, gφ, gz] order as
+    (rp, pp, zp) and packed in the same interleaved [gρ, gφ, gz] order as
     `assemble_obs_vector`.  Direct point-mass summation over the polar cells,
     dm = Δσ · ρ Δρ Δφ, so it is the operator T described above with no
     band limit of its own.
@@ -988,7 +1192,7 @@ def sheet_forward(sigma, zeta, RHO, PHI, centre, z_sheet, rp, pp, zp, chunk=64):
         ]
     )
     P = np.column_stack([cx + rp * np.cos(pp), cy + rp * np.sin(pp), z_sheet + zp])
-    out = np.zeros(4 * len(P))
+    out = np.zeros(3 * len(P))
     for i in range(0, len(P), chunk):
         sl = slice(i, i + chunk)
         d = P[sl, None, :] - src[None]
@@ -998,10 +1202,9 @@ def sheet_forward(sigma, zeta, RHO, PHI, centre, z_sheet, rp, pp, zp, chunk=64):
         gy_c = -(ir3 * d[..., 1]) @ dm
         gz_c = -(ir3 * d[..., 2]) @ dm
         cos_p, sin_p = np.cos(pp[sl]), np.sin(pp[sl])
-        out[4 * i + 0 : 4 * (i + len(r)) : 4] = (G_W / r) @ dm
-        out[4 * i + 1 : 4 * (i + len(r)) : 4] = gx_c * cos_p + gy_c * sin_p
-        out[4 * i + 2 : 4 * (i + len(r)) : 4] = -gx_c * sin_p + gy_c * cos_p
-        out[4 * i + 3 : 4 * (i + len(r)) : 4] = gz_c
+        out[3 * i + 0 : 3 * (i + len(r)) : 3] = gx_c * cos_p + gy_c * sin_p
+        out[3 * i + 1 : 3 * (i + len(r)) : 3] = -gx_c * sin_p + gy_c * cos_p
+        out[3 * i + 2 : 3 * (i + len(r)) : 3] = gz_c
     return out
 
 
@@ -1014,12 +1217,7 @@ def terrain_refine_map(
     z_sheet,
     h_pre_itp,
     density,
-    R_star,
-    alpha,
-    m_max,
-    n_max,
-    zeros_dict,
-    cond=CH_COND,
+    basis,
     n_iter=MAP_REFINE_ITERS,
     damping=MAP_REFINE_DAMPING,
     sigma_true=None,  # VALIDATION ONLY: per-pass map error for the fig6 curve
@@ -1047,7 +1245,6 @@ def terrain_refine_map(
     if n_iter <= 0:
         return sigma_map, [], 0.0, {}
 
-    R_alpha = alpha * R_star
     XY = np.column_stack(
         [
             (centre[0] + RHO * np.cos(PHI)).ravel(),
@@ -1055,10 +1252,8 @@ def terrain_refine_map(
         ]
     )
     zeta_pre = h_pre_itp(XY).reshape(RHO.shape) - z_sheet  # known pre-TAG graph
-    designs = [
-        build_design_matrix(rp, pp, zp, R_alpha, m_max, n_max)[0]
-        for rp, pp, zp, _ in field_draws
-    ]
+    designs = [build_design_matrix(rp, pp, zp, basis) for rp, pp, zp, _ in field_draws]
+    ops = [ls_operator(A_i) for A_i in designs]
     norm0 = float(np.mean([np.linalg.norm(db) for *_, db in field_draws]))
 
     sigma = np.array(sigma_map, float)
@@ -1077,22 +1272,20 @@ def terrain_refine_map(
 
     history, dM_corr = [], 0.0
     med, p90, rmse, dM_track = [], [], [], []
+    n_done, states = n_iter, []
     for it in range(1, n_iter + 1):
+        states.append((sigma, dM_corr))  # the map entering this pass
         for lst, v in zip((med, p90, rmse), _err(sigma)):
             lst.append(v)
         dM_track.append(dM_corr)
         # mid-slab graph: pre-TAG surface plus half the current thickness
         zeta = zeta_pre + 0.5 * sigma / density
         corr, res_norm, dM_step = [], [], []
-        for A_i, (rp, pp, zp, db) in zip(designs, field_draws):
+        for A_i, op_i, (rp, pp, zp, db) in zip(designs, ops, field_draws):
             res = db - sheet_forward(sigma, zeta, RHO, PHI, centre, z_sheet, rp, pp, zp)
             res_norm.append(np.linalg.norm(res))
-            c_res = fit_coefficients(
-                A_i, res[0::4], res[1::4], res[2::4], res[3::4], cond=cond
-            )[0]
-            dM_i, sig_i, _, _ = wahr_invert(
-                c_res, R_star, alpha, m_max, n_max, zeros_dict, *RHO.shape
-            )
+            c_res = fit_coefficients(A_i, res[0::3], res[1::3], res[2::3], op=op_i)[0]
+            dM_i, sig_i, _, _ = wahr_invert(c_res, basis, *RHO.shape)
             corr.append(sig_i)
             dM_step.append(dM_i)
         sigma = sigma + damping * np.mean(corr, axis=0)
@@ -1100,7 +1293,17 @@ def terrain_refine_map(
         history.append(float(np.mean(res_norm) / (norm0 + 1e-30)))
         if verbose:
             print(f"      pass {it}: entering ‖d − T Δσ‖/‖d‖ = {history[-1]:.3f}")
-
+        if it > 1 and history[-1] > history[-2]:
+            # Truth-free stop: the last pass made the data fit WORSE (the damped
+            # iteration is not a contraction for every basis).  Keep
+            # the map before it; its record is re-closed below.
+            n_done = it - 2
+            sigma, dM_corr = states[n_done]
+            for lst in (med, p90, rmse, dM_track, history):
+                del lst[n_done:]
+            if verbose:
+                print(f"      residual rose: stopping, keeping pass {n_done}")
+            break
     # Close the record on the map the run actually keeps: one more forward
     # model, no fit — otherwise every curve would stop one pass short.
     for lst, v in zip((med, p90, rmse), _err(sigma)):
@@ -1124,9 +1327,9 @@ def terrain_refine_map(
         )
     )
     if verbose:
-        print(f"      after {n_iter} passes: ‖d − T Δσ‖/‖d‖ = {history[-1]:.3f}")
+        print(f"      after {n_done} passes: ‖d − T Δσ‖/‖d‖ = {history[-1]:.3f}")
     diag = {
-        "pass": list(range(n_iter + 1)),
+        "pass": list(range(n_done + 1)),
         "residual": list(history),
         "median": med,
         "p90": p90,
@@ -1159,7 +1362,7 @@ def terrain_refine_map(
 # SECTION 4b — UNCERTAINTY PROPAGATION   Σ_ΔCS  →  Σ_Δσ(ρ,φ),  Σ_ΔM
 # ═══════════════════════════════════════════════════════════════════════════
 # Both products of the inversion are LINEAR functionals of the differenced
-# coefficients ΔCS ∈ R^{N_k},  N_k = 2·m_max·n_max:
+# coefficients ΔCS ∈ R^{n_c} (n_c columns of `ch_basis`):
 #
 #     q = f_qᵀ ΔCS          ⇒        Σ_q = f_qᵀ Σ_ΔCS f_q ,
 #
@@ -1172,304 +1375,187 @@ def terrain_refine_map(
 # The analysis thus reduces to writing down f_Δσ and f_ΔM, as done below.
 
 
-def coefficient_difference_covariance(
-    c_pre,
-    c_post,
-    n_max,
-    eps=0.02,
-    floor_frac=0.1,
-    od_alpha=None,
-    k_epoch=1.0,
-):
+def tag_doppler_budget(H, n_pts):
     """
-    Assumed diagonal OD covariance of ΔCS = CS_post - CS_pre.
-
-    The two epochs keep their OWN uncertainty.  od_sigma is booked on each
-    epoch's full coefficients,
-
-        sigma_pre  = od_sigma(c_pre,  eps, floor_frac, alpha=od_alpha)
-        sigma_post = od_sigma(c_post, eps, floor_frac, alpha=od_alpha)
-
-    and the difference of two correlated quantities gives
-
-        var(ΔCS_i) = sigma_pre_i² + sigma_post_i² - 2·k·sigma_pre_i·sigma_post_i
-
-    with k the pre/post error correlation, default k = 1: the two OD solutions
-    share their error, a common-mode term that cancels in the difference
-    exactly as a static background does, leaving var(ΔCS_i) = (sigma_post_i −
-    sigma_pre_i)².  k = 0 is the opposite extreme (independent epochs, the two
-    solutions share nothing), conservative but dominated by the absolute field
-    because od_sigma is relative.
-
-    Because od_sigma is RELATIVE, this σ depends on the static background (the
-    rest of Bennu, any field common to both epochs) even though ΔM does not.
-    That is the price of not assuming the differenced solution is delivered to
-    eps.  Since od_sigma anchors a whole block on its m=0 power rather than on
-    each coefficient, what k=1 books here is the difference of the two epochs'
-    anchors, and a strong common field pushes those anchors together — so the
-    background REDUCES this σ rather than inflating it.  The direction is not
-    worth asserting from theory: covariance_report() prints the k sweep and
-    _selftest_covariance() measures the background factor outright, while
-    checking that ΔM itself stays background-free.
-
-    Different coefficients are independent in this assumed model.  A supplied
-    OD covariance can instead go straight into propagate_covariance(), including
-    off-diagonal coefficient correlations.
-
-    GLOBAL's od_sigma is called in CH mode (kind="ch", n_max), so the index that
-    drives the growth factor is the AZIMUTHAL ORDER m of each coefficient —
-    the index that sets how fast a mode decays away from the cylinder — and not
-    a spherical-harmonic degree read off SH-style packing.  σ is flat in the
-    radial index n within one order.  od_alpha=None selects od_sigma's shaped
-    rule (σ climbs GLOBAL.OD_RISE_DEC decades from m=0 to m_max along a curve
-    whose slope steepens and is jittered, rather than a straight line in log
-    σ), which is what the study runs on; a float means a pure exponential
-    exp(od_alpha·m), and od_alpha=0 makes σ flat in m.
-    Either way it is distinct from the cylinder's Bessel extension alpha.
+    Per-sample white noise for each epoch from the Doppler rule (see the TAG
+    Doppler budget note at the top).  One segment per pass, h = H; its one
+    acceleration estimate is spread over the 3·n_pts acceleration components
+    the fit uses, σ_g = σ_a √(3 n_pts / N_pass) — GLOBAL's od_accel_budget
+    with its 2R/h segments per pass set to one.  The information is
+    n_pts-invariant.  Returns one dict per epoch, SI and µGal.
     """
-    c_pre, c_post = np.asarray(c_pre, float), np.asarray(c_post, float)
-    if c_pre.ndim != 1 or c_pre.size == 0 or c_post.shape != c_pre.shape:
-        raise ValueError(
-            "c_pre and c_post must be nonempty matching coefficient vectors"
+    h = H * L_REF
+    out = []
+    for name, v, n_pass in zip(("pre", "post"), TAG_V_PASS, TAG_N_PASS):
+        s_a, tau, s_dop = doppler_accel_sigma(h, v)
+        s_g = s_a * np.sqrt(3.0 * n_pts / n_pass)
+        out.append(
+            dict(epoch=name, h=h, v=v, tau=tau, n_pass=n_pass,
+                 sigma_dop_ugal=s_dop / UGAL, sigma_a_ugal=s_a / UGAL,
+                 sigma_g_ugal=s_g / UGAL, n_pts=int(n_pts))
         )
-    if not (np.isfinite(c_pre).all() and np.isfinite(c_post).all()):
-        raise ValueError("coefficient vectors must be finite")
-    if not np.isfinite([eps, floor_frac, k_epoch]).all():
-        raise ValueError("OD uncertainty settings must be finite")
-    if eps < 0 or floor_frac < 0 or not -1 <= k_epoch <= 1:
-        raise ValueError("eps and floor_frac must be nonnegative; |k_epoch| <= 1")
-    # od_alpha stays None all the way into od_sigma: None is not shorthand for
-    # some equivalent rate that could be resolved here, it selects od_sigma's
-    # SHAPED rule, whose slope varies across the block.  Collapsing it to one
-    # exponential rate first — which an earlier version did, so that the number
-    # could be reported like any other — silently swapped the shaped spectrum
-    # for a straight line.  A float still means a pure exponential in m.
-    if od_alpha is not None:
-        if not np.isfinite(od_alpha) or od_alpha < 0:
-            raise ValueError("od_alpha must be a nonnegative float, or None")
-    kw = dict(floor_frac=floor_frac, alpha=od_alpha, kind="ch", n_max=n_max)
-    sig_pre = od_sigma(c_pre, eps, **kw)
-    sig_post = od_sigma(c_post, eps, **kw)
-    # Written as (post - pre)² + 2(1-k)·pre·post: same value as the plain
-    # subtraction, but with no cancellation when k is close to 1.
-    var_delta = (sig_post - sig_pre) ** 2 + 2 * (1 - k_epoch) * sig_pre * sig_post
-    return dict(
-        Sigma_cs=np.diag(var_delta),
-        sigma_pre=sig_pre,
-        sigma_post=sig_post,
-        sigma_delta=np.sqrt(var_delta),
-        coeff_rel=eps,
-        coeff_floor_frac=floor_frac,
-        od_alpha=od_alpha,
-        k_epoch=k_epoch,
-    )
+    return out
 
 
-def field_sample_covariance(A_des, cond, sigma_g, sigma_U, n_epochs=2):
+def tag_gravimeter_budget(n_pts):
+    """
+    Per-station white noise for each epoch from the hovering-gravimeter
+    assumption (see the gravimeter note at the top).  The n_pts field points
+    ARE the stations, flown in both epochs, so every sample carries σ_st on
+    each component — nothing is spread.  One dict per epoch.
+    """
+    return [
+        dict(epoch=e, n_st=int(n_pts), sigma_st_ugal=GRAV_SIGMA_UGAL,
+             sigma_g_ugal=GRAV_SIGMA_UGAL, n_pts=int(n_pts))
+        for e in ("pre", "post")
+    ]
+
+
+def field_sample_covariance(op, n_samples, sigma_g):
     """
     Σ_ΔCS from white noise on the FIELD SAMPLES, carried through the fit itself.
 
-    The od_sigma route above has to postulate how the two epochs' coefficient
-    errors correlate (k), and the answer moves 400-fold between k = 1 and k = 0.
-    Here nothing is postulated about coefficients: each epoch's samples carry
-    independent white noise — σ_U on every potential sample, σ_g on every
-    acceleration component — and the coefficients are what the SAME truncated
-    unweighted LS makes of it.  With c = M b, M = V_k S_k⁻¹ U_kᵀ (SciPy's lstsq
-    rule, s > cond·s_max) and both epochs flown on the same points,
+    Nothing is postulated about coefficients: epoch e's samples carry
+    independent white noise σ_g,e on every acceleration component (sigma_g:
+    one value per epoch), and the coefficients are what the SAME plain LS
+    (`ls_operator`, c = W Uᵀ b) makes of it.  Both epochs flown on the same
+    points, so
 
-        Σ_ΔCS = n_epochs · M Σ_b Mᵀ
-              = n_epochs · W (σ_U² U_Uᵀ U_U + σ_g² (I − U_Uᵀ U_U)) Wᵀ,
+        Σ_ΔCS = Σ_e σ_g,e² W Wᵀ = (Σ_e σ_g,e²) (AᵀA)⁻¹ = L Lᵀ,   L = σ W.
 
-    W = V_k S_k⁻¹, U_U the potential rows of U_k (U_k has orthonormal columns,
-    so the acceleration rows' Gram is I − U_Uᵀ U_U).  Exact for this estimator;
-    it does not depend on the coefficients, so a static background common to
-    both epochs changes nothing.  Correlated sample noise (attitude, orbit
-    error along a track) would need a full Σ_b; white noise on 10⁴ samples is
-    the optimistic end.  Returns Σ_ΔCS and its potential / acceleration parts.
+    Returned as the FACTOR L, never as the product: the normalized columns
+    span ~30 decades inside the cylinder, so Σ_ΔCS spans ~60 and any
+    operation on the explicit matrix (eigendecomposition, f Σ fᵀ) drowns the
+    zonal block in round-off.  Through L every functional stays well scaled
+    (fᵀL, F L).  Exact for this estimator; it does not depend on the
+    coefficients, so a static background common to both epochs changes
+    nothing.  Correlated sample noise (attitude, orbit error along a track)
+    would need a full Σ_b; white noise is the optimistic end.
     """
-    Uu, sv, Vt = np.linalg.svd(np.asarray(A_des, float), full_matrices=False)
-    tol = (np.finfo(float).eps * max(A_des.shape) if cond is None else cond) * sv[0]
-    keep = sv > tol
-    Uk, W = Uu[:, keep], Vt[keep].T / sv[keep]
-    G_U = Uk[0::4].T @ Uk[0::4]
-    S_U = n_epochs * sigma_U**2 * (W @ G_U @ W.T)
-    S_g = n_epochs * sigma_g**2 * (W @ (np.eye(G_U.shape[0]) - G_U) @ W.T)
-    S = S_U + S_g
     return dict(
-        Sigma_cs=(S + S.T) / 2,
-        Sigma_cs_U=S_U,
-        Sigma_cs_g=S_g,
-        field_sigma_g=sigma_g,
-        field_sigma_U=sigma_U,
-        field_n_kept=int(keep.sum()),
-        field_n_samples=A_des.shape[0] // 4,
+        L_cs=float(np.sqrt(np.sum(np.square(sigma_g)))) * op["W"],
+        field_sigma_g=tuple(sigma_g),
+        field_n_coef=op["W"].shape[0],
+        field_n_samples=int(n_samples),
     )
 
 
-def _coefficient_covariance_factor(Sigma_cs, n_coeff):
-    """Validate a coefficient covariance and factor it, allowing zero modes."""
-    S = np.asarray(Sigma_cs, float)
-    if S.shape != (n_coeff, n_coeff) or not np.isfinite(S).all():
-        raise ValueError(f"Sigma_cs must be a finite ({n_coeff}, {n_coeff}) matrix")
-    tol = 100 * np.finfo(float).eps * n_coeff * np.max(np.abs(S))
-    if np.max(np.abs(S - S.T)) > tol:
-        raise ValueError("Sigma_cs must be symmetric")
-    S = (S + S.T) / 2
-    eig, Q = np.linalg.eigh(S)
-    if eig[0] < -tol:
-        raise ValueError("Sigma_cs must be positive semidefinite")
-    factor = Q * np.sqrt(np.maximum(eig, 0.0))
-    # Clip only negative eigenvalues within roundoff of zero.
-    if eig[0] < 0:
-        S = factor @ factor.T
-    return S, factor
-
-
-def sigma_functional(RHO, PHI, R_alpha, m_max, n_max, zeros_dict):
+def sigma_functional(RHO, PHI, basis):
     """
-    F_Δσ ∈ R^{N_g × N_k}: row g is f_Δσ(ρ_g, φ_g)ᵀ with entries
+    F_Δσ ∈ R^{N_g × n_c}: row g is f_Δσ(ρ_g, φ_g)ᵀ, column by column
 
-        f^c_mn = k_mn/(2πG) J_m(k_mn ρ) cos mφ ,   f^s_mn = … sin mφ ,
+        f = k/(2πG N) J_m(kρ) cos mφ   (cos column),   … sin mφ (sin column),
 
-    in the column order of the coefficient vector.  Δσ = F_Δσ ΔCS reproduces
-    `wahr_invert` exactly (asserted in `_selftest_covariance`).
+    the thin-sheet surface density of a unit normalized coefficient
+    (σ_mn = k·A_mn/(2πG) for the raw amplitude A_mn = c_mn/N_mn).
     """
-    g = RHO.size
-    F = np.zeros((g, 2 * m_max * n_max))
     r, ph = RHO.ravel(), PHI.ravel()
-    for m in range(m_max):
-        cm, sm = np.cos(m * ph), np.sin(m * ph)
-        for n in range(1, n_max + 1):
-            kmn = zeros_dict[m][n - 1] / R_alpha
-            base = kmn / (2.0 * np.pi * G_W) * BesselJ(m, kmn * r)
-            col = 2 * (m * n_max + (n - 1))
-            F[:, col] = base * cm
-            F[:, col + 1] = base * sm
-    return F
+    m, k = basis["m"], basis["k"]
+    mp = np.outer(ph, m)
+    trig = np.where(basis["cos"], np.cos(mp), np.sin(mp))
+    return k / (2.0 * np.pi * G_W * basis["N"]) * BesselJ(m, np.outer(r, k)) * trig
 
 
-def mass_functional(R_star, alpha, m_max, n_max, zeros_dict):
+def mass_functional(basis):
     """
-    f_ΔM ∈ R^{N_k}:  f_0n = (R*/G) J₁(j_{0,n}/α)  on the ZONAL COSINE entries,
-    zero everywhere else.
+    f_ΔM ∈ R^{n_c}:  f = (R*/G) J₁(k R*)/N  on the ZONAL (m = 0) columns, zero
+    everywhere else.
 
     Two properties explain why ΔM survives what destroys the pointwise map.
     (i) Azimuthal integration annihilates every m ≥ 1 mode exactly, so the
-    N_k − N_c coefficients carrying the localized structure — the ones amplified
-    hardest in Σ_Δσ — never enter Σ_ΔM.  (ii) The entries carry NO factor k_0n,
-    where those of f_Δσ carry one apiece: the k from the differentiation is
-    cancelled term by term by the 1/k from the radial integration.  The weights
-    are therefore bounded by 0.5819·R*/G (max of J₁) and decay only as n^{-1/2},
-    so coefficient errors enter the mass essentially unamplified.
+    columns carrying the localized structure — the ones amplified hardest in
+    Σ_Δσ — never enter Σ_ΔM.  (ii) The entries carry NO factor k, where those
+    of f_Δσ carry one apiece: the k from the differentiation is cancelled term
+    by term by the 1/k from the radial integration.
     """
-    f = np.zeros(2 * m_max * n_max)
-    for n in range(1, n_max + 1):
-        f[2 * (0 * n_max + (n - 1))] = (R_star / G_W) * BesselJ(
-            1, zeros_dict[0][n - 1] / alpha
-        )
-    return f
+    R = basis["R_star"]
+    zonal = basis["m"] == 0
+    return np.where(zonal, R * BesselJ(1, basis["k"] * R) / (G_W * basis["N"]), 0.0)
 
 
-def propagate_covariance(
-    Sigma_cs,
-    R_star,
-    alpha,
-    m_max,
-    n_max,
-    zeros_dict,
-    RHO,
-    PHI,
-):
+def propagate_covariance(L_cs, basis, RHO, PHI):
     """
-    Propagate an INPUT covariance of ΔCS = CS_post - CS_pre through the
-    thin-sheet inversion.  Sigma_cs has shape (N_k, N_k), N_k=2*m_max*n_max, in
-    the same interleaved cosine/sine packing as wahr_invert.  Both diagonal
-    and correlated covariances are supported.  No field samples, fitting
-    weights or SVD projection enter this uncertainty calculation:
+    Propagate the covariance of ΔCS = CS_post − CS_pre, given as its factor
+    Σ_ΔCS = L Lᵀ (`field_sample_covariance`; rows in the column order of
+    `ch_basis`), through the thin-sheet inversion:
 
-        var(ΔM) = f_dM.T @ Sigma_cs @ f_dM
-        Cov(Δσ) = F_sigma @ Sigma_cs @ F_sigma.T
+        var(ΔM) = ‖f_ΔMᵀ L‖² ,    var(Δσ_g) = ‖F_Δσ,g L‖²  (row g of F_Δσ L).
 
     Only the diagonal and one correlation row of the map covariance are
     evaluated, avoiding a dense (n_grid, n_grid) allocation.  Returns:
 
       sigma_dM        √Σ_ΔM   [kg]        formal 1σ of the moved mass
       sigma_map_1sig  √Σ_Δσ   [kg/m²]     pointwise 1σ of the density map
-      Sigma_cs        Σ_ΔCS               coefficient covariance
-      f_dM, F_sigma   the two functional vectors / matrix
-      modal           per-mode diagnostics (k, σ of ΔC_0n, share of Σ_ΔM)
+      L_cs            the factor of Σ_ΔCS; sigma_cs = √diag Σ_ΔCS
+      f_dM, F_sigma   the two functionals; fL, FL the same applied to L
+      modal           per-mode diagnostics (kR, σ of the zonal ΔC, share of Σ_ΔM)
     """
-    S_cs, _ = _coefficient_covariance_factor(Sigma_cs, 2 * m_max * n_max)
+    L = np.asarray(L_cs, float)
+    if L.shape[0] != basis["n_coef"] or not np.isfinite(L).all():
+        raise ValueError(f"L_cs must be a finite matrix with {basis['n_coef']} rows")
 
-    f_dM = mass_functional(R_star, alpha, m_max, n_max, zeros_dict)
-    var_dM = max(0.0, float(f_dM @ S_cs @ f_dM))
+    f_dM = mass_functional(basis)
+    fL = f_dM @ L
+    var_dM = float(fL @ fL)
 
-    F_sig = sigma_functional(RHO, PHI, alpha * R_star, m_max, n_max, zeros_dict)
-    var_map = np.einsum("gk,kl,gl->g", F_sig, S_cs, F_sig).reshape(RHO.shape)
-    sig_map = np.sqrt(np.maximum(var_map, 0.0))
+    F_sig = sigma_functional(RHO, PHI, basis)
+    FL = F_sig @ L
+    var_map = np.einsum("gr,gr->g", FL, FL).reshape(RHO.shape)
+    sig_map = np.sqrt(var_map)
 
     rho_1d = RHO[:, 0]
 
-    # modal breakdown of Σ_ΔM (zonal cosine block only) and of the coefficients
-    k0 = np.array(
-        [zeros_dict[0][n - 1] / (alpha * R_star) for n in range(1, n_max + 1)]
-    )
-    zc = [2 * (0 * n_max + (n - 1)) for n in range(1, n_max + 1)]
-    sig_c0n = np.sqrt(np.diag(S_cs)[zc])
-    # Include cross-covariances in the budget.  Contributions sum to var_dM
+    # modal breakdown of Σ_ΔM (zonal columns only) and of the coefficients.
+    # Contributions f_i (Σ f)_i include the cross-covariances, sum to var_dM
     # and can be negative when coefficient correlations cancel mass error.
-    contribution = (f_dM * (S_cs @ f_dM))[zc]
-    share = contribution / var_dM if var_dM > 0 else np.zeros(n_max)
-    k_all = np.array(
-        [
-            zeros_dict[m][n - 1] / (alpha * R_star)
-            for m in range(m_max)
-            for n in range(1, n_max + 1)
-        ]
-    )
-    sig_all = np.sqrt(np.diag(S_cs)[0::2])
+    zc = np.where(basis["m"] == 0)[0]
+    sig_all = np.linalg.norm(L, axis=1)
+    contribution = f_dM[zc] * (L[zc] @ fL)
+    share = contribution / var_dM if var_dM > 0 else np.zeros(len(zc))
+    k_all = basis["k"]
 
     # Spatial coherence of the map error.  Σ_Δσ = F Σ_ΔCS Fᵀ is synthesized from
-    # N_k coefficients however finely the map is gridded, so it has rank ≤ N_k
+    # n_c coefficients however finely the map is gridded, so it has rank ≤ n_c
     # and neighbouring points do NOT carry independent errors.  Measure it: the
     # correlation between the innermost point and the rest of its radial line,
     # against the shortest included basis wavelength 2π/k_max.
     n_phi = RHO.shape[1]
-    row = (F_sig[0] @ S_cs) @ F_sig.T
-    denom = np.sqrt(
-        np.maximum(var_map.ravel()[0], 0.0) * np.maximum(var_map.ravel(), 0.0)
-    )
+    row = FL @ FL[0]
+    denom = sig_map.ravel()[0] * sig_map.ravel()
     corr_rad = np.divide(row, denom, out=np.zeros_like(row), where=denom > 0)[::n_phi]
     d_rad = rho_1d - rho_1d[0]
     below = np.where(corr_rad < np.exp(-1.0))[0]
     corr_len = float("nan")
     if var_map.ravel()[0] > 0:
         corr_len = float(d_rad[below[0]]) if below.size else float(d_rad[-1])
-    lam_min = float(2.0 * np.pi / k_all.max())
-    scales = basis_spectral_scales(R_star, alpha, m_max, n_max, zeros_dict)
+    scales = basis_spectral_scales(basis)
 
     return dict(
-        Sigma_cs=S_cs,
+        L_cs=L,
+        sigma_cs=sig_all,
         f_dM=f_dM,
         F_sigma=F_sig,
+        fL=fL,
+        FL=FL,
         var_dM=var_dM,
         sigma_dM=float(np.sqrt(var_dM)),
         sigma_map_1sig=sig_map,
         modal=dict(
-            k0n=k0,
-            sigma_C0n=sig_c0n,
+            kR0=k_all[zc] * basis["R_star"],
+            k0=k_all[zc],
+            sigma_C0=sig_all[zc],
             share_dM=share,
-            f0n=f_dM[zc],
+            f0=f_dM[zc],
             k_all=k_all,
             sigma_all=sig_all,
         ),
         corr_rad=corr_rad,
         d_rad=d_rad,
         corr_len=corr_len,
-        lam_min=lam_min,
+        lam_min=scales["lambda_min"],
         lam_max=scales["lambda_max"],
         basis_scales=scales,
-        rank_max=S_cs.shape[0],
+        rank_max=L.shape[1],
         n_grid=RHO.size,
     )
 
@@ -1478,97 +1564,53 @@ def covariance_report(cov, res, verbose=True):
     """Print the covariance analysis, including the checks the derivation implies."""
     if not verbose:
         return
-    dM, R_star, alpha = res["dM_est"], res["R_star"], res["alpha"]
-    m_max, n_max = res["m_max"], res["n_max"]
+    dM = res["dM_est"]
     sd = cov["sigma_dM"]
     print(
         f"\n{DASH}\n  COVARIANCE ANALYSIS  (formal 1σ — dispersion, not accuracy)\n{DASH}"
     )
     if cov.get("route") == "field":
-        f = cov["f_dM"]
-        vU = max(0.0, float(f @ cov["Sigma_cs_U"] @ f))
-        vg = max(0.0, float(f @ cov["Sigma_cs_g"] @ f))
+        b = cov["budget"][0]
         print(
-            f"    noise model     : white noise on each epoch's field samples, "
-            f"σ_g = {cov['field_sigma_ugal']:g} µGal per component,\n"
-            f"                      σ_U = {cov['field_sigma_U'] * TO_SI['potential']:.2e} "
-            f"{_U['pot']} (σ_g·R*), {cov['field_n_samples']} points × 2 epochs, "
-            f"through the cond-truncated fit ({cov['field_n_kept']} directions)"
+            f"    noise model     : hypothetical hovering gravimeter (tag_gravimeter_budget):\n"
+            f"                      {b['n_st']} stations per epoch = the fit's field points, "
+            f"re-flown after TAG,\n"
+            f"                      {b['sigma_st_ugal']:g} µGal white noise per component per "
+            f"station, through the plain LS fit\n"
+            f"                      ({cov['field_n_coef']} coefficients, every direction kept)."
+            f"  Σ_ΔCS does not depend on the\n"
+            f"                      coefficients: a static background cannot change it."
         )
-        print(
-            f"                      Σ_ΔM split: potential rows {100 * vU / (vU + vg):.1f} %,"
-            f" acceleration rows {100 * vg / (vU + vg):.1f} %;  √Σ_ΔM ∝ σ (linear)\n"
-            f"                      acceleration noise alone (σ_U = 0): √Σ_ΔM = "
-            f"{np.sqrt(vg):.3e} {_U['mass']} — σ_U is a convention (no instrument"
-            f" measures U),\n                      so quote both"
-        )
-        print(
-            "                      Σ_ΔCS does not depend on the coefficients: a static"
-            " background\n                      common to both epochs cannot change it"
-            " (exact, by construction)"
-        )
-    if "coeff_rel" in cov and cov.get("route", "od") == "od":
-        print(
-            f"    noise model     : od_sigma on each epoch's full CS, "
-            f"σ_pre² + σ_post² − 2k·σ_pre·σ_post, k={cov['k_epoch']:.3f}"
-        )
-        a = cov["od_alpha"]
-        print(
-            f"                      eps={cov['coeff_rel']:.1%}, "
-            f"floor_frac={cov['coeff_floor_frac']:.2f}, "
-            f"od_alpha={'shaped' if a is None else format(a, '.2f')}"
-        )
-        print(
-            "    CH order factor : "
-            + (
-                f"{G_OD_RISE_DEC:g} decade(s) across m, shaped slope"
-                if a is None
-                else "exp(od_alpha·m)"
-            )
-            + ", azimuthal order m (not k_mn)"
-        )
-    elif cov.get("route") != "field":
-        print("    noise model     : supplied covariance of ΔCS")
     print("    propagation     : Σ_ΔCS → fᵀ Σ_ΔCS f and diag(F Σ_ΔCS Fᵀ)")
     rel_sd = sd / abs(dM) if dM else float("nan")
     print(
         f"    √Σ_ΔM           = {sd:.3e} {_U['mass']}   "
-        f"({100*rel_sd:.2f} % of ΔM = {dM:+.3e} {_U['mass']})"
+        f"({100*rel_sd:.3g} % of ΔM = {dM:+.3e} {_U['mass']})"
     )
     print(f"    ΔM = {dM:+.3e} ± {sd:.2e} {_U['mass']}  (1σ, formal)")
-    scale = cov.get("coeff_rel", 0.0)
-    if scale > 0 and cov.get("route") == "field":
+    if cov.get("route") == "field" and dM:
+        f = abs(dM) / (3.0 * sd)  # √Σ_ΔM ∝ σ_st exactly
         print(
-            f"    od_sigma route for comparison (eps={scale:.1%}, k={cov['k_epoch']:g}): "
-            f"√Σ_ΔM = {cov['sigma_dM_od']:.3e} {_U['mass']} — it rests on k:"
+            f"    3σ margin       : ΔM is a {abs(dM) / sd:.1f}σ result; with "
+            f"{cov['budget'][0]['n_st']} stations 3σ holds up to σ_st = "
+            f"{f * GRAV_SIGMA_UGAL:.3g} µGal\n"
+            f"                      (√Σ_ΔM ∝ σ_st exactly; against the station count "
+            f"see `station_requirement`)"
         )
-    elif scale > 0:
+        # OSIRIS-REx's own data, same fit: √Σ_ΔM ∝ √(Σ_e σ_g,e²)
+        s_dop = np.sqrt(sum(b["sigma_g_ugal"] ** 2 for b in cov["doppler"]))
+        s_grv = np.sqrt(sum(b["sigma_g_ugal"] ** 2 for b in cov["budget"]))
+        pas = ", ".join(
+            f"{b['epoch']} {100 * b['v']:.0f} cm/s → σ_a {b['sigma_a_ugal']:.3g} µGal"
+            for b in cov["doppler"]
+        )
         print(
-            f"      √Σ_ΔM scales linearly with eps: "
-            f"{sd/(100*scale):.2e} {_U['mass']} per 1% coefficient precision."
+            f"    NOT USED — what OSIRIS-REx itself had: X-band Doppler "
+            f"({1e3 * OD_SIGMA_V:g} mm/s per {OD_DT_COUNT:g} s)\n"
+            f"                      on its one TAG pass per epoch ({pas})\n"
+            f"                      would give √Σ_ΔM = {sd * s_dop / s_grv:.3e} {_U['mass']}"
+            f" = {sd * s_dop / s_grv / abs(dM):.3g}× |ΔM|: ΔM is invisible to it"
         )
-    if scale > 0:
-        # How much of √Σ_ΔM is the assumption that the epochs share no error:
-        # the same eps, read across the whole range of the epoch correlation k.
-        kw = dict(
-            eps=scale,
-            floor_frac=cov["coeff_floor_frac"],
-            od_alpha=cov["od_alpha"],
-        )
-        f = cov["f_dM"]
-        print(f"    per-epoch rule vs k (same eps; the run uses k={cov['k_epoch']:g}):")
-        for k in (0.0, 0.9, 0.99, 0.999, 1.0):
-            s_e = np.sqrt(
-                f
-                @ coefficient_difference_covariance(
-                    res["c_pre"], res["c_post"], n_max, k_epoch=k, **kw
-                )["Sigma_cs"]
-                @ f
-            )
-            print(
-                f"      k = {k:5.3f}: √Σ_ΔM = {s_e:.3e} {_U['mass']} "
-                f"({100*s_e/abs(dM):9.2f} % of ΔM)"
-            )
     sm = cov["sigma_map_1sig"]
     print(
         f"    √Σ_Δσ pointwise : centre {sm[0].mean():.1f}, median "
@@ -1577,44 +1619,28 @@ def covariance_report(cov, res, verbose=True):
     )
 
     md = cov["modal"]
-    bound = 0.5819 * R_star / G_W
+    print("\n    zonal weights f = (R*/G) J₁(kR*)/N (the only columns ΔM sees):")
     print(
-        f"\n    zonal weights f_0n (the only ones ΔM sees): "
-        f"|f| ≤ {np.abs(md['f0n']).max():.3e} vs bound 0.5819·R*/G = {bound:.3e}"
-    )
-    js = np.array([res["zeros_dict"][0][n - 1] for n in range(1, n_max + 1)])
-    n_signflip = int((np.diff(np.sign(md["f0n"])) != 0).sum())
-    print(
-        f"    j_0,Nc = {js[-1]:.2f} vs α·j_1,1 = {3.8317*alpha:.2f} → "
-        f"{n_signflip} sign change(s) among the {n_max} retained zonal weights"
-    )
-    print(
-        f"    {'n':>3} {'k_0n [1/m]':>11} {'f_0n':>11} {'σ(ΔC_0n)':>11} "
+        f"    {'kR*':>5} {'k [1/m]':>9} {'f':>11} {'σ(ΔC)':>11} "
         f"{'share of Σ_ΔM':>14}"
     )
-    for i in range(n_max):
+    for i in range(len(md["f0"])):
         print(
-            f"    {i+1:3d} {md['k0n'][i]:11.4f} {md['f0n'][i]:+11.3e} "
-            f"{md['sigma_C0n'][i]:11.3e} {100*md['share_dM'][i]:13.1f} %"
+            f"    {md['kR0'][i]:5.2f} {md['k0'][i]:9.4f} {md['f0'][i]:+11.3e} "
+            f"{md['sigma_C0'][i]:11.3e} {100*md['share_dM'][i]:13.1f} %"
         )
     ka, sa = md["k_all"], md["sigma_all"]
     o = np.argsort(ka)
     i_pk = int(np.argmax(sa))
-    print("\n    assumed coefficient σ, listed against basis wavenumber k:")
+    print("\n    propagated coefficient σ, listed against basis wavenumber k:")
     print(
         f"      lowest k={ka[o][0]:.3f} → σ={sa[o][0]:.2e};  "
         f"largest σ at k={ka[i_pk]:.3f} → σ={sa[i_pk]:.2e}"
     )
-    if cov.get("route") == "field":
-        print(
-            "      This covariance is inferred from white noise on the field "
-            "samples, through the fit's truncated SVD."
-        )
-    else:
-        print(
-            "      This covariance is assigned to CS after fitting.  It is not "
-            "inferred from the field samples or their SVD cutoff."
-        )
+    print(
+        "      This covariance is inferred from white noise on the field "
+        "samples, through the plain LS fit."
+    )
     print(
         "    → Σ_Δσ carries k² on top of that growth (the inversion is a "
         "differentiation);\n      Σ_ΔM carries none — the k from the derivative is "
@@ -1634,18 +1660,10 @@ def covariance_report(cov, res, verbose=True):
     st = cov.get("selftest")
     if st:
         print(
-            f"\n    checks: F_Δσ·ΔCS reproduces wahr_invert to {st['e_map']:.1e}, "
-            f"f_ΔMᵀ·ΔCS to {st['e_dM']:.1e};\n      equal-variance modes give an "
+            f"\n    checks: f_ΔMᵀ·ΔCS = footprint integral of the map to {st['e_int']:.1e};"
+            f"\n      equal-variance modes give an "
             f"azimuth-independent σ map to {st['aniso']:.1e} (isotropy test)."
         )
-        if "bg_epoch" in st:
-            print(
-                f"      static background (Bennu-mass point {st['bg_depth']:.0f} "
-                f"{_U['len']} below the sheet) added to both epochs:\n"
-                f"      ΔM changes by {st['bg_dM']:.1e} (rel.), od-route √Σ_ΔM "
-                f"×{st['bg_epoch']:.1e} at the run's k={st['bg_k']:.3f}, "
-                f"×{st['bg_common']:.1e} at k=1."
-            )
     print(
         "    NOTE: formal covariance only.  Bandlimit truncation, mass moved past "
         "ρ>R*,\n      and the thin-sheet idealization are excluded.  The Monte "
@@ -1699,8 +1717,9 @@ def latex_tables(res, cov=None):
         ("Bessel extension $\\alpha$", a, "--"),
         ("Sheet plane $z_0$", res["z_sheet"], "m"),
         ("Azimuthal orders $M_c$", res["m_max"], "--"),
-        ("Radial modes $N_c$", res["n_max"], "--"),
-        ("Coefficient-fit SVD cutoff", res["cond"], "--"),
+        ("Radial modes per order (one per $kR^*$)", len(res["kr_set"]), "--"),
+        ("CH coefficients", res["basis"]["n_coef"], "--"),
+        ("Condition number (column-equilibrated)", res["fit_cond"], "--"),
     ]:
         print(rf"  {lab} & ${_tex(v)}$ & {u} \\")
 
@@ -1715,58 +1734,32 @@ def latex_tables(res, cov=None):
         ("Equivalent $\\Delta V$", res["dM_est"] / res["density"], "m$^3$"),
         ("Mean $\\Delta h$", res["dh_equiv"], "m"),
         ("Effective $\\Delta\\varrho$", res["delta_rho"], "kg\\,m$^{-3}$"),
+        ("Density of the moved material $\\Delta M/\\Delta V_\\mathrm{DTM}$",
+         res["rho_moved"], "kg\\,m$^{-3}$"),
         ("Relative signal $\\Delta U/U$", res["sig_ratio"], "--"),
     ]:
+        print(rf"  {lab} & ${_tex(v, 3)}$ & {u} \\")
+
+    print("\n  % Table — surface-density map quality (validation against the DTM)")
+    rows = [
+        ("Map RMSE, whole disc", res["map_error_rmse_peak"], "\\% of $\\max|\\Delta\\varrho|$"),
+        ("Correlation with truth, whole disc", res["map_corr"], "--"),
+    ]
+    for lab, v, u in rows:
         print(rf"  {lab} & ${_tex(v, 3)}$ & {u} \\")
 
     if cov is None:
         return
     sd, dM = cov["sigma_dM"], res["dM_est"]
-    rel = cov.get("coeff_rel", float("nan"))
-    field = cov.get("route") == "field"
-    if field:
-        rows = [
-            (
-                "Sample noise, acceleration (per component)",
-                cov["field_sigma_ugal"],
-                "$\\mu$Gal",
-            ),
-            (
-                "Sample noise, potential",
-                cov["field_sigma_U"] * TO_SI["potential"],
-                "m$^2$\\,s$^{-2}$",
-            ),
-            ("Field samples per epoch", cov["field_n_samples"], "--"),
-        ]
-        scale_row = (
-            "scaling, per 1\\,$\\mu$Gal sample noise",
-            sd / cov["field_sigma_ugal"],
-            "kg",
-        )
-    else:
-        rows = [
-            ("Assumed per-epoch coefficient precision", 100 * rel, "\\%"),
-            (
-                "Coefficient floor fraction",
-                cov.get("coeff_floor_frac", float("nan")),
-                "--",
-            ),
-            (
-                "OD order growth parameter",
-                cov.get("od_alpha") if cov.get("od_alpha") is not None else "shaped",
-                "--",
-            ),
-            (
-                "Pre/post coefficient correlation",
-                cov.get("k_epoch", float("nan")),
-                "--",
-            ),
-        ]
-        scale_row = (
-            "scaling, per 1\\% coefficient precision",
-            sd / (100 * rel) if rel > 0 else float("nan"),
-            "kg",
-        )
+    rows = [
+        ("Gravimeter noise per station (per component)", GRAV_SIGMA_UGAL, "$\\mu$Gal"),
+        ("Hover stations per epoch (= field points)", cov["field_n_samples"], "--"),
+    ]
+    scale_row = (
+        "noise factor at which $\\Delta M$ drops to $3\\sigma$",
+        abs(dM) / (3.0 * sd) if sd else float("nan"),
+        "--",
+    )
     print("\n  % Table — formal uncertainty of the moved mass (dispersion only)")
     for lab, v, u in rows + [
         ("$\\sqrt{\\Sigma_{\\Delta M}}$", sd, "kg"),
@@ -1776,6 +1769,8 @@ def latex_tables(res, cov=None):
             "\\%",
         ),
         scale_row,
+        ("Density of the moved material, $1\\sigma$", res["sigma_rho_moved"],
+         "kg\\,m$^{-3}$"),
         ("Map-error correlation length", cov["corr_len"], "m"),
         ("Shortest included basis wavelength", cov["lam_min"], "m"),
     ]:
@@ -1816,16 +1811,16 @@ def latex_tables(res, cov=None):
     print(
         "\n  % Table — zonal weight budget: only these modes enter $\\Sigma_{\\Delta M}$"
     )
-    print(r"  % n & k_{0n} [1/m] & f_{0n} & sigma(dC_{0n}) & share of Sigma_dM [%]")
+    print(r"  % kR* & k [1/m] & f & sigma(dC) & share of Sigma_dM [%]")
     md = cov["modal"]
-    for n in range(len(md["f0n"])):
+    for n in range(len(md["f0"])):
         print(
-            rf"  {n + 1} & ${_tex(md['k0n'][n], 3)}$ & ${_tex(md['f0n'][n])}$ & "
-            rf"${_tex(md['sigma_C0n'][n])}$ & ${100 * md['share_dM'][n]:.1f}$ \\"
+            rf"  ${_tex(md['kR0'][n])}$ & ${_tex(md['k0'][n], 3)}$ & ${_tex(md['f0'][n])}$ & "
+            rf"${_tex(md['sigma_C0'][n])}$ & ${100 * md['share_dM'][n]:.1f}$ \\"
         )
 
 
-def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
+def latex_tag_table(res, cov):
     """
     The paper's TAG summary table, ΔM and Δσ side by side, row for row.
 
@@ -1847,22 +1842,6 @@ def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
     map_err = float(np.median(np.abs(100.0 * (sm - st) / pk_t)))
     sd_map = float(np.median(cov["sigma_map_1sig"]))
 
-    # formal 1σ of both products across the pre/post correlation κ
-    kw = dict(
-        eps=cov["coeff_rel"],
-        floor_frac=cov["coeff_floor_frac"],
-        od_alpha=cov["od_alpha"],
-    )
-    f, F = cov["f_dM"], cov["F_sigma"]
-    sweep = []
-    for k in kappas:
-        S = coefficient_difference_covariance(
-            res["c_pre"], res["c_post"], res["n_max"], k_epoch=k, **kw
-        )["Sigma_cs"]
-        s_m = np.sqrt(max(0.0, float(f @ S @ f)))
-        s_s = np.sqrt(np.maximum(np.einsum("gk,kl,gl->g", F, S, F), 0.0))
-        sweep.append((k, 100 * s_m / abs(dM), 100 * float(np.median(s_s)) / pk))
-
     def num(v, nd=3):
         return f"${_tex(v, nd)}$"
 
@@ -1877,32 +1856,20 @@ def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
             f"${map_err:.1f}$\\%",
         ),
         (
-            (
-                rf"Formal $1\sigma$, field noise ${cov['field_sigma_ugal']:g}\,\mu$Gal"
-                if cov.get("route") == "field"
-                else rf"Formal $1\sigma$, $\kappa={cov['k_epoch']:g}$"
-            ),
+            r"Formal $1\sigma$, hovering gravimeter",
             num(cov["sigma_dM"], 1) + kg,
             num(sd_map, 1) + sd_u,
         ),
     ]
-    if cov.get("route") == "field":
-        s_f = 100 * cov["sigma_dM"] / abs(dM)
-        rows.append(
-            (
-                r"Formal $1\sigma$ / recovered, field noise",
-                f"${s_f:.2f}$\\%",
-                f"${100 * sd_map / pk:.2f}$\\%",
-            )
-        )
-    rows += [
+    s_f = 100 * cov["sigma_dM"] / abs(dM)
+    rows.append(
         (
-            rf"OD rule: formal $1\sigma$ / recovered, $\kappa={k:g}$",
-            f"${a:.2f}$\\%",
-            f"${b:.2f}$\\%",
+            r"Formal $1\sigma$ / recovered, gravimeter",
+            f"${_tex(s_f, 3)}$\\%",
+            f"${_tex(100 * sd_map / pk, 3)}$\\%",
         )
-        for k, a, b in sweep
-    ]
+    )
+    n_formal = len(rows)
     mc = cov.get("mc")
     if mc is not None:
         ok = mc["an_sigma_map"] > 0
@@ -1928,7 +1895,7 @@ def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
         r"\hline",
     ]
     # rules between recovery | formal 1σ | Monte Carlo check
-    breaks = {4, 5 + len(sweep)}
+    breaks = {4, n_formal}
     for i, (lab, a, b) in enumerate(rows):
         if i in breaks:
             out.append(r"\hline")
@@ -1958,12 +1925,87 @@ def latex_tag_table(res, cov, kappas=(1.0, 0.999, 0.99, 0.9, 0.0)):
         print("  " + line)
 
 
+def latex_review_tables(plane, sysb, req, rob=None):
+    """Section 4c's tables, ready to paste (tabular bodies, as `latex_tables`)."""
+    print("\n  % Table — systematic ΔM error of the flat-sheet inverse (noise-free)")
+    p = sysb["parts"]
+    for lab, v in [
+        ("Basis and sampling (sheet on the plane)", p["basis"]),
+        ("Sheet heights (sheet on the slab mid-surface)", p["heights"]),
+        ("Slab thickness and mass outside the footprint", p["thickness"]),
+        ("Net (this run)", sysb["real"]["dM_err"]),
+    ]:
+        print(rf"  {lab} & ${100 * v:+.1f}$ \% \\")
+    print(rf"  RSS of the parts & ${100 * sysb['rss']:.1f}$ \% \\")
+    print(rf"  Sheet-plane slope $\mathrm{{d}}(\Delta M/\Delta M_\mathrm{{true}})/\mathrm{{d}}z_0$ "
+          rf"& ${100 * plane['slope_per_m']:+.1f}$ \% m$^{{-1}}$ \\")
+    print(rf"  Plane from the pre-TAG DTM alone ($z_0{plane['d_pre_m']:+.2f}$ m), "
+          rf"$\Delta M/\Delta M_\mathrm{{true}}$ & ${plane['ratio_pre']:.3f}$ & -- \\")
+
+    print("\n  % Table — survey requirement: N_st & sqrt(Sigma_dM) at 1 µGal [kg] & "
+          "n-sigma at 1 µGal & sigma_st for 3sigma & for 5sigma [µGal] & survey [d]")
+    for r in req["rows"]:
+        print(rf"  ${r['n']}$ & ${_tex(float(round(r['sd_per_ugal'] * TO_SI['mass'], -1)))}$ & "
+              rf"${r['nsig_1ugal']:.1f}$ & ${r['smax3']:.2f}$ & ${r['smax5']:.2f}$ & "
+              rf"${r['days']:.0f}$ \\")
+
+    if rob is None:
+        return
+    print("\n  % Table — robustness: variant & dM/true & sigma/|dM| [%] & n-sigma & "
+          "step-1 max [%] & model error [µGal] & map RMSE [%] & map corr")
+    for r in rob["rows"]:
+        print(rf"  {r['label']} & ${r['ratio']:.3f}$ & ${100 * r['rel_sd']:.1f}$ & "
+              rf"${r['nsig']:.1f}$ & ${100 * r['s1_max']:.2f}$ & ${r['s1_rms']:.2f}$ & "
+              rf"${r['map_rmse']:.1f}$ & ${r['map_corr']:.2f}$ \\")
+    print(rf"  % station draws: ΔM/true = {rob['draw_mean']:.3f} ± {rob['draw_std']:.3f} "
+          rf"(1σ, {rob['n_draws']} draws)")
+
+
+def plot_requirement(req, outdir=None):
+    """
+    fig9: the survey a detection needs.  The largest station noise σ_st that
+    still detects the design ΔM at 3σ and 5σ, against the number of stations
+    per epoch (√Σ_ΔM ∝ σ_st exactly, so each curve is one fit per N_st).  The
+    run sits at the marker; below the dotted line the m < 6 model error would
+    exceed the station noise and the order count would have to grow.
+    """
+    if not outdir:
+        return []
+    n = np.array([r["n"] for r in req["rows"]], float)
+    s3 = np.array([r["smax3"] for r in req["rows"]])
+    s5 = np.array([r["smax5"] for r in req["rows"]])
+    fig, ax = plt.subplots(figsize=FS)
+    ax.fill_between(n, 1e-3, s3, color=FIG.tint(FIG.BLUE, 0.10), lw=0, zorder=1)
+    ax.plot(n, s3, "-o", color=FIG.BLUE, lw=1.0, ms=3.2, zorder=4,
+            label=r"$3\sigma$ Detection", **{k: v for k, v in FIG.marker(FIG.BLUE).items()
+                                               if k != "color"})
+    ax.plot(n, s5, "--s", color=FIG.VERMILLION, lw=1.0, ms=3.0, zorder=4,
+            label=r"$5\sigma$ Detection", **{k: v for k, v in FIG.marker(FIG.VERMILLION).items()
+                                               if k != "color"})
+    ax.axhline(req["model_err"] / ACC_SCALE, color="0.35", ls=":", lw=0.8, zorder=2,
+               label=rf"Step-1 Model Error ($m<{CH_M_MAX}$)")
+    ax.plot(req["n_run"], GRAV_SIGMA_UGAL, marker="*", ms=8, zorder=6, ls="none",
+            label="This Study", **FIG.marker(CH_VIOLET))
+    ax.set_xscale("log")
+    ax.set_yscale("log")
+    ax.set_xticks(n, [f"{v:g}" for v in n])
+    ax.xaxis.set_minor_locator(mpl.ticker.NullLocator())
+    yt = [0.1, 0.2, 0.5, 1.0, 2.0, 5.0]
+    ax.set_yticks(yt, [f"{v:g}" for v in yt])
+    ax.yaxis.set_minor_locator(mpl.ticker.NullLocator())
+    ax.set_xlim(n[0] / 1.15, n[-1] * 1.15)
+    ax.set_ylim(min(s5.min(), req["model_err"] / ACC_SCALE) / 1.6, s3.max() * 1.6)
+    ax.set_xlabel(r"Hover Stations per Epoch $N_\mathrm{st}$  [-]")
+    ax.set_ylabel(rf"Station Noise $\sigma_\mathrm{{st}}$  [{_UL['acc']}]")
+    FIG.legend_above(ax, ncol=2, fontsize=FIG.FS_NOTE)
+    _grid(ax)
+    _save(fig, outdir, "fig9_requirement.pdf")
+    return [fig]
+
+
 def covariance_mc(res, cov, n_mc=200000, n_map=20000, seed=3, batch_size=256):
     """
-    Draw ΔCS ~ N(res['d_coeffs'], cov['Sigma_cs']) and invert every draw.
-    This is equivalent to drawing jointly Gaussian pre/post CS, each with its
-    own od_sigma and correlation k, and subtracting them
-    (coefficient_difference_covariance).
+    Draw ΔCS ~ N(res['d_coeffs'], L Lᵀ) and invert every draw.
     No field samples, field noise or coefficient refits are used; scatter of
     the field-point geometry is a separate effect (Section 5b).
 
@@ -1981,7 +2023,7 @@ def covariance_mc(res, cov, n_mc=200000, n_map=20000, seed=3, batch_size=256):
     dc = np.asarray(res["d_coeffs"], float)
     if dc.ndim != 1 or not np.isfinite(dc).all():
         raise ValueError("d_coeffs must be a finite coefficient vector")
-    _, factor = _coefficient_covariance_factor(cov["Sigma_cs"], dc.size)
+    fL, FL = cov["fL"], cov["FL"]  # the functionals applied to the factor L
     rng = np.random.default_rng(seed)
     n_map = min(n_map, n_mc)
     dM_err = np.empty(n_mc)
@@ -1990,11 +2032,11 @@ def covariance_mc(res, cov, n_mc=200000, n_map=20000, seed=3, batch_size=256):
     count = 0
     for start in range(0, n_mc, batch_size):
         stop = min(start + batch_size, n_mc)
-        errors = factor @ rng.normal(size=(stop - start, dc.size)).T
-        dM_err[start:stop] = cov["f_dM"] @ errors
+        z = rng.normal(size=(stop - start, fL.size)).T  # ΔCS error = L z
+        dM_err[start:stop] = fL @ z
         take = min(stop, n_map) - start
         if take > 0:
-            maps = cov["F_sigma"] @ errors[:, :take]
+            maps = FL @ z[:, :take]
             mean = maps.mean(axis=1)
             delta = mean - map_mean
             total = count + take
@@ -2152,72 +2194,346 @@ def plot_covariance_mc(res, cov, outdir="Images", n_mc=200000, n_map=20000, mc=N
 def _selftest_covariance(res, cov):
     """
     Consistency checks the derivation implies.
-      1. F_Δσ ΔCS reproduces `wahr_invert`'s map, f_ΔMᵀ ΔCS its ΔM.
-      2. If Σ_ΔCS is diagonal with equal cos/sin variance per mode, the 1σ map is
-         a function of ρ ALONE (cos²+sin² = 1) — isotropic even though the
-         recovered feature is not.
-      3. A static background common to both epochs (a Bennu-mass point 245 m
-         below the sheet, fitted with the same design matrix and cutoff) leaves
-         ΔM unchanged, because it cancels in ΔCS.  The per-epoch σ_ΔM does not:
-         od_sigma is relative, so the background moves it.  The factor is
-         reported, not asserted — with the block-anchored rule a common field
-         pulls the two epochs' anchors together and the factor comes out below
-         one, the opposite of what a per-coefficient relative rule would give.
+      1. f_ΔMᵀ ΔCS (the closed-form J₁ integral) equals the footprint integral
+         of the map F_Δσ ΔCS, by Gauss–Legendre quadrature over ρ < R*.
+      2. If Σ_ΔCS is diagonal with equal cos/sin variance per (m, k), the 1σ
+         map is a function of ρ ALONE (cos²+sin² = 1) — isotropic even though
+         the recovered feature is not.
+      3. The epochs are fitted to the TOTAL field (Bennu's bulk included);
+         the ΔM of C_post − C_pre equals that of a fit to the difference
+         field alone, because the static bulk cancels in ΔCS.
     """
-    dc = res["d_coeffs"]
-    m1 = (cov["F_sigma"] @ dc).reshape(res["RHO"].shape)
-    # F_sigma is the LINEAR flat-sheet functional, so it must be checked against
-    # the plain wahr_invert map, not the terrain-refined one (Section 4a).
-    sm_flat = res.get("sigma_map_flat", res["sigma_map"])
-    e_map = np.max(np.abs(m1 - sm_flat)) / (np.abs(sm_flat).max() + 1e-30)
-    e_dM = abs(float(cov["f_dM"] @ dc) - res["dM_est"]) / (abs(res["dM_est"]) + 1e-30)
-    assert e_map < 1e-10 and e_dM < 1e-10, f"functional mismatch {e_map:.1e} {e_dM:.1e}"
+    basis, dc = res["basis"], res["d_coeffs"]
+    R = basis["R_star"]
+    x, w = np.polynomial.legendre.leggauss(96)
+    rq = 0.5 * R * (x + 1.0)
+    pq = np.linspace(0, 2 * np.pi, 4 * basis["m_max"] + 8, endpoint=False)
+    RQ, PQ = np.meshgrid(rq, pq, indexing="ij")
+    sq = (sigma_functional(RQ, PQ, basis) @ dc).reshape(RQ.shape)
+    dM_quad = float((0.5 * R * w * rq) @ sq.mean(axis=1)) * 2 * np.pi
+    e_int = abs(dM_quad - res["dM_est"]) / (abs(res["dM_est"]) + 1e-30)
+    assert e_int < 1e-8, f"mass functional ≠ footprint integral of the map ({e_int:.1e})"
 
-    S_iso = np.diag(np.repeat(np.diag(cov["Sigma_cs"])[0::2], 2))  # equal cos/sin
-    v = np.einsum("gk,kl,gl->g", cov["F_sigma"], S_iso, cov["F_sigma"]).reshape(
+    d = cov["sigma_cs"] ** 2
+    d_iso = 0.5 * (d + d[basis["pair"]])  # equal cos/sin variance per (m, k)
+    v = np.einsum("gk,k,gk->g", cov["F_sigma"], d_iso, cov["F_sigma"]).reshape(
         res["RHO"].shape
     )
     aniso = float(np.max(np.ptp(v, axis=1) / (np.mean(v, axis=1) + 1e-300)))
     assert aniso < 1e-9, f"equal-variance modes gave an anisotropic map ({aniso:.1e})"
-    out = dict(e_map=e_map, e_dM=e_dM, aniso=aniso)
-    if "coeff_rel" not in cov:
-        return out
+    out = dict(e_int=e_int, aniso=aniso)
 
-    depth = 245.0 / TO_SI["length"]
-    GM = G_W * 7.33e10 / TO_SI["mass"]  # Bennu's mass
-    rp, dz = res["rp"], res["zp"] + depth
-    r = np.hypot(rp, dz)
-    sgn = np.sign(np.mean(res["U_pre"]))  # the potential sign convention in use
-    b_bg = assemble_obs_vector(sgn * GM / r, -GM * rp / r**3, 0 * r, -GM * dz / r**3)
-    c_bg = lstsq(res["design_matrix"], b_bg, cond=res["cond"])[0]
-    kw = dict(
-        eps=cov["coeff_rel"],
-        floor_frac=cov["coeff_floor_frac"],
-        od_alpha=cov["od_alpha"],
-    )
+    op = res["fit_op"]
     f = cov["f_dM"]
-
-    def sd(cp, cq, k):
-        S = coefficient_difference_covariance(cp, cq, res["n_max"], k_epoch=k, **kw)[
-            "Sigma_cs"
-        ]
-        return np.sqrt(f @ S @ f)
-
-    cp, cq = res["c_pre"], res["c_post"]
-    bg_dM = abs(f @ ((cq + c_bg) - (cp + c_bg)) - f @ (cq - cp)) / abs(f @ (cq - cp))
-    # round-off only: the background coefficients are ~1e6× the TAG change
+    rp, pp, zp, db = res["field_draws"][0]
+    dM_diff = f @ (op["W"] @ (op["Ut"] @ db))  # the fit of the DIFFERENCE field
+    bg_dM = abs(f @ (res["c_post"] - res["c_pre"]) - dM_diff) / abs(dM_diff)
+    # round-off only: the bulk's coefficients are ~1e3× the TAG change
     assert bg_dM < 1e-6, f"background leaked into ΔM ({bg_dM:.1e})"
-    k_run = cov["k_epoch"]
-    bg_epoch = sd(cp + c_bg, cq + c_bg, k_run) / sd(cp, cq, k_run)
-    bg_common = sd(cp + c_bg, cq + c_bg, 1.0) / sd(cp, cq, 1.0)
-    out.update(
-        bg_dM=bg_dM,
-        bg_epoch=bg_epoch,
-        bg_common=bg_common,
-        bg_k=k_run,
-        bg_depth=depth * TO_SI["length"],
-    )
+    out.update(bg_dM=bg_dM, bg_depth=BENNU_R_SITE_SI)
     return out
+
+
+# ═══════════════════════════════════════════════════════════════════════════
+# SECTION 4c — SYSTEMATICS, ROBUSTNESS AND THE SURVEY REQUIREMENT
+# ═══════════════════════════════════════════════════════════════════════════
+# Section 4b is noise only.  These functions measure what it leaves out — the
+# thin-sheet and basis systematics, the two choices made from the DTMs (sheet
+# plane, site centre), the single station draw, the cylinder's size, the terms
+# the synthetic omits — and turn the noise result into the survey a detection
+# needs.  None of them changes the reported ΔM or map.
+
+
+def plane_sensitivity(res, deltas_m=(-0.5, -0.25, 0.25, 0.5)):
+    """
+    ΔM against the sheet plane, EXACT and without refitting.  Moving the plane
+    by δ multiplies column k of the design by e^{kδ}, so the plain-LS
+    coefficients become c e^{−kδ} — the fitted FIELD is unchanged — while the
+    thin-sheet functional f_ΔM stays the same: only the depth at which the
+    inverse places the mass moves.  Also the plane a PRE-TAG DTM alone gives
+    (its mean height over the footprint), the choice that needs no post-TAG
+    DTM.  deltas in metres.  Returns ΔM/ΔM_true per shift and the slope.
+    """
+    b, dc, L = res["basis"], res["d_coeffs"], TO_SI["length"]
+    f, k, t = mass_functional(b), b["k"], res["dM_true"]
+
+    def ratio(d):  # d in working length units
+        return float(f @ (dc * np.exp(-k * d))) / t
+
+    d_pre = res["z_sheet_pre_mean"] - res["z_sheet"]
+    return dict(
+        deltas_m=np.asarray(deltas_m, float),
+        ratio=np.array([ratio(d / L) for d in deltas_m]),
+        ratio_0=ratio(0.0),
+        slope_per_m=-float(f @ (k * dc)) / t / L,  # d(ΔM/true)/dz0 per metre
+        d_pre_m=d_pre * L,
+        ratio_pre=ratio(d_pre),
+    )
+
+
+def systematic_budget(res):
+    """
+    The ΔM and map error of the flat-sheet inverse, split into parts on the
+    run's own stations (same fit, same inverse, noise-free):
+      basis      the TRUE Δσ map as a sheet ON the plane z0 — exactly what the
+                 inverse assumes — forward-modelled (`sheet_forward`), fitted
+                 and inverted: what the band-limited basis and the sampling
+                 alone cost;
+      heights    the same sheet draped on the slab's mid-surface
+                 (h_pre + h_post)/2: what the terrain relief adds;
+      thickness  the real 3-D slab (the run itself): the remainder — the
+                 slab's thickness, and mass moved outside the footprint.
+    The two synthetic sheets are scored against their own grid mass, the run
+    against ΔM_true.  The parts are signed and partly cancel; their RSS is the
+    systematic to quote.
+    """
+    RHO, PHI, st = res["RHO"], res["PHI"], res["sigma_true"]
+    cen, z0 = (res["cx"], res["cy"]), res["z_sheet"]
+    rp, pp, zp, _ = res["field_draws"][0]
+    op, b = res["fit_op"], res["basis"]
+    dA = RHO * (RHO[1, 0] - RHO[0, 0]) * (2.0 * np.pi / RHO.shape[1])
+    m_grid = float((st * dA).sum())
+    pk = float(np.abs(st).max())
+    XY = np.column_stack(
+        [(cen[0] + RHO * np.cos(PHI)).ravel(), (cen[1] + RHO * np.sin(PHI)).ravel()]
+    )
+    h_mid = 0.5 * (res["h_pre"] + res["h_post"])
+    zeta_mid = RegularGridInterpolator((res["gx"], res["gy"]), h_mid)(XY).reshape(
+        RHO.shape
+    ) - z0
+    out = dict(m_grid=m_grid)
+    for name, zeta in (("basis", np.zeros_like(RHO)), ("heights", zeta_mid)):
+        d = sheet_forward(st, zeta, RHO, PHI, cen, z0, rp, pp, zp)
+        dM, sm, _, _ = wahr_invert(op["W"] @ (op["Ut"] @ d), b, *RHO.shape)
+        out[name] = dict(dM_err=dM / m_grid - 1.0,
+                         map_rmse=100.0 * float(np.sqrt(np.mean((sm - st) ** 2))) / pk)
+    out["real"] = dict(dM_err=res["dM_est"] / res["dM_true"] - 1.0,
+                       map_rmse=res["map_error_rmse_peak"])
+    parts = dict(
+        basis=out["basis"]["dM_err"],
+        heights=out["heights"]["dM_err"] - out["basis"]["dM_err"],
+        thickness=out["real"]["dM_err"] - out["heights"]["dM_err"],
+    )
+    out["parts"] = parts
+    out["rss"] = float(np.sqrt(sum(v**2 for v in parts.values())))
+    return out
+
+
+def outside_mass_leakage(res, dist_m=(10.0, 15.0, 25.0)):
+    """
+    What the inverse books as FOOTPRINT mass when the mass sits OUTSIDE it:
+    a point mass on the sheet plane at horizontal distance d from the axis
+    (ejecta, or material shoved past R*), forward-modelled at the stations,
+    fitted and inverted.  Returns the booked fraction per distance — what
+    fraction of an outside mass δm leaks into ΔM.
+    """
+    rp, pp, zp, _ = res["field_draws"][0]
+    op, f = res["fit_op"], mass_functional(res["basis"])
+    out = []
+    for d in dist_m:
+        x, y = rp * np.cos(pp) - d / TO_SI["length"], rp * np.sin(pp)
+        r3 = np.sqrt(x**2 + y**2 + zp**2) ** 3
+        gx, gy, gz = -G_W * x / r3, -G_W * y / r3, -G_W * zp / r3  # unit mass
+        gr, gphi = cart_to_cyl_g(gx, gy, pp)
+        out.append(float(f @ (op["W"] @ (op["Ut"] @ assemble_obs_vector(gr, gphi, gz)))))
+    return dict(dist_m=np.asarray(dist_m, float), fraction=np.array(out))
+
+
+def hover_requirement(sigma_ugal=GRAV_SIGMA_UGAL, t_min=HOVER_T_MIN, f_hz=HOVER_FIX_HZ):
+    """
+    What a gravimetric σ_st asks of the hover navigation.  g = a_nav − f_acc,
+    and a_nav comes from a quadratic fit to n = T·f position fixes over the
+    hover: σ_a = σ_x √(720/n)/T² (the variance of the second-derivative term
+    of an LS parabola through n equally spaced points), so the position
+    precision per fix that keeps σ_a at σ_st is σ_x = σ_st T² √(n/720) [m].
+    """
+    T = 60.0 * t_min
+    n = T * f_hz
+    return dict(sigma_x=sigma_ugal * UGAL * T**2 * np.sqrt(n / 720.0), T_s=T, n_fix=n,
+                t_min=t_min, f_hz=f_hz, sigma_ugal=sigma_ugal)
+
+
+def station_requirement(res, n_list=(250, 500, 1000, 2000, 4000, 8000), seed=11):
+    """
+    The survey a detection needs.  For each station count N_st, the stations
+    are drawn by the same rule as the run's, and √Σ_ΔM per µGal of station
+    noise comes from the same plain-LS fit (the covariance needs no gravity,
+    only the geometry); at the run's own N_st the run's stations are used.
+    √Σ_ΔM ∝ σ_st exactly, so the largest σ_st that still detects the design
+    signal at nσ is |ΔM|/(n √Σ_ΔM(1 µGal)).  The design signal is the
+    geometric ΔM_true (DTM ΔV × bulk density): the mass a mission would plan
+    for.  Also the survey time at HOVER_T_MIN per station, both epochs.
+    """
+    f = mass_functional(res["basis"])
+    one_ugal = UGAL / TO_SI["acceleration"]  # 1 µGal in working units
+    rows = []
+    for n in sorted(set(n_list) | {res["N_field"]}):
+        if n == res["N_field"]:
+            op = res["fit_op"]
+        else:
+            rp, pp, zp, _ = make_cylinder_field_points(
+                (res["cx"], res["cy"]), res["z_sheet"], res["R_star"], res["H"],
+                res["h_itp"], clearance=res["clearance"], N=n, seed=seed,
+            )
+            op = ls_operator(build_design_matrix(rp, pp, zp, res["basis"]))
+        sd = np.sqrt(2.0) * one_ugal * float(np.linalg.norm(f @ op["W"]))  # two epochs
+        nsig = abs(res["dM_true"]) / sd  # significance at σ_st = 1 µGal
+        rows.append(dict(n=n, sd_per_ugal=sd, nsig_1ugal=nsig, smax3=nsig / 3.0,
+                         smax5=nsig / 5.0, days=2 * n * HOVER_T_MIN / 1440.0))
+    return dict(rows=rows, hover=hover_requirement(), n_run=res["N_field"],
+                model_err=max(res["step1"][l]["rms_abs"] for l in ("pre-TAG", "post-TAG")))
+
+
+def unmodelled_terms(res):
+    """
+    The terms the synthetic leaves out, each sized at the site, in µGal (SI).
+    Returns a list of (term, size, how it is handled).
+    """
+    acc = TO_SI["acceleration"] / UGAL  # working acceleration → µGal
+    w = 2.0 * np.pi / (BENNU_SPIN_H * 3600.0)
+    r_ax = BENNU_R_SITE_SI * np.cos(np.radians(SITE_LAT_DEG))
+    g_bulk = float(np.linalg.norm(res["g_bulk"], axis=1).mean()) * acc
+    g_cf = w**2 * r_ax / UGAL
+    d_cf = w**2 * res["H"] * TO_SI["length"] / UGAL  # its change over the cylinder
+    tide = 2.0 * 1.32712e20 / 1.495979e11**3 * res["H"] * TO_SI["length"] / UGAL
+    selfg = G_SI * 10.0 / 1.0**2 / UGAL  # 10 kg of propellant 1 m from the sensor
+    dV_out = res["dV_total"] - res["dV_foot"]
+    leak = outside_mass_leakage(res)
+    lk = ", ".join(f"{d:g} m: {100 * fr:+.0f} %" for d, fr in zip(leak["dist_m"], leak["fraction"]))
+    return [
+        ("Bennu bulk field", f"{g_bulk:.0f} µGal",
+         "in the fitted data (step 1); static, cancels exactly in ΔC"),
+        ("centrifugal (ω²r, 56° N)", f"{g_cf:.0f} µGal, varies {d_cf:.0f} µGal over H",
+         "known from the spin state, removed before the fit (not harmonic: ∇·g = 2ω²); static, cancels"),
+        ("solar tide over H", f"{tide:.1e} µGal", "negligible"),
+        ("spacecraft self-gravity", f"{selfg:.2f} µGal per 10 kg moved 1 m from the sensor",
+         "propellant used between epochs must be modelled or kept far from the sensor"),
+        ("thrust, SRP, outgassing", "specific forces",
+         "measured by the accelerometer itself: no bias on g; their noise is in σ_st"),
+        ("thruster plumes on the regolith", "not sized",
+         "a hover 1 m up must not move the surface it measures: requirement"),
+        ("mass moved outside the footprint", f"{dV_out:+.2f} {_U['len']}³ inside the patch",
+         "in the synthetic (systematic_budget, 'thickness')"),
+        ("ejecta beyond the patch", f"booked into ΔM: {lk}",
+         "fraction of an outside point mass the inverse counts as footprint mass"),
+        ("moved-material density", "significance ∝ ρ_moved",
+         "ΔM/ΔV_DTM is the measured density; at 800 kg/m³ the significance falls by 800/1190"),
+    ], leak
+
+
+def robustness_study(setup, res0, seeds=range(2, 9), centre_m=1.0,
+                     clearances_m=(0.5, 1.5, 2.0), R_stars_m=(6.0, 10.0), H_m=(12.0, 20.0)):
+    """
+    The whole pipeline re-run with one thing changed at a time: the station
+    draw (seed), the site centre (±centre_m in x and y — the centre comes from
+    the DTMs' Δh), the clearance, R* and H.  Covariance on, refinement off.
+    Each row: ΔM/ΔM_true, √Σ_ΔM/|ΔM|, significance, worst step-1 numbers of
+    the two epochs, map RMSE and correlation.
+    """
+    L = TO_SI["length"]
+
+    def row(lab, group, r):
+        s1 = r["step1"]
+        return dict(
+            label=lab, group=group,
+            ratio=r["dM_est"] / r["dM_true"],
+            rel_sd=r["cov"]["sigma_dM"] / abs(r["dM_est"]),
+            nsig=abs(r["dM_est"]) / r["cov"]["sigma_dM"],
+            s1_max=max(s1[l]["max"] for l in ("pre-TAG", "post-TAG")),
+            s1_rms=max(s1[l]["rms_abs"] for l in ("pre-TAG", "post-TAG")) / ACC_SCALE,
+            ok=s1["ok"],
+            map_rmse=r["map_error_rmse_peak"], map_corr=r["map_corr"],
+        )
+
+    rows = [row("baseline", "baseline", res0)]
+    cx, cy = res0["cx"], res0["cy"]
+    variants = [(f"seed {s}", "station draw", dict(seed=s)) for s in seeds]
+    variants += [
+        (f"centre {lab}", "site centre", dict(site_center=c))
+        for lab, c in (
+            (f"x{centre_m:+g} m", (cx + centre_m / L, cy)),
+            (f"x{-centre_m:+g} m", (cx - centre_m / L, cy)),
+            (f"y{centre_m:+g} m", (cx, cy + centre_m / L)),
+            (f"y{-centre_m:+g} m", (cx, cy - centre_m / L)),
+        )
+    ]
+    variants += [(f"clearance {c:g} m", "clearance", dict(clearance=c / L)) for c in clearances_m]
+    variants += [(f"R* {r:g} m", "R*", dict(R_star=r / L)) for r in R_stars_m]
+    variants += [(f"H {h:g} m", "H", dict(H=h / L)) for h in H_m]
+    for lab, group, ov in variants:
+        kw = {**setup, **ov}
+        r = run_bennu_tag(**kw, do_covariance=True, refine_map=False, verbose=False)
+        rows.append(row(lab, group, r))
+        print(f"      {lab:<18s} ΔM/true {rows[-1]['ratio']:.3f}  ({rows[-1]['nsig']:.1f}σ)",
+              flush=True)
+    draws = np.array([r["ratio"] for r in rows if r["group"] in ("baseline", "station draw")])
+    return dict(rows=rows, draw_mean=float(draws.mean()), draw_std=float(draws.std(ddof=1)),
+                n_draws=len(draws))
+
+
+def systematics_report(plane, sysb, req, terms, rob=None):
+    """Print Section 4c's numbers."""
+    print(f"\n{DASH}\n  SYSTEMATICS, ROBUSTNESS AND SURVEY REQUIREMENT (Section 4c)\n{DASH}")
+    print(
+        f"    sheet plane: ΔM/true = {plane['ratio_0']:.3f} at z0 (DTM Δ-slab centroid); "
+        f"slope {100 * plane['slope_per_m']:+.1f} % per m of z0"
+    )
+    print("      z0 shift [m] : " + "  ".join(
+        f"{d:+.2f} → {r:.3f}" for d, r in zip(plane["deltas_m"], plane["ratio"])))
+    print(
+        f"      pre-TAG DTM only (mean height, z0 {plane['d_pre_m']:+.2f} m): ΔM/true = "
+        f"{plane['ratio_pre']:.3f} — the plane needs the post-TAG DTM"
+    )
+    p = sysb["parts"]
+    print(
+        "    ΔM systematic (noise-free, run's stations): "
+        f"basis {100 * p['basis']:+.1f} %, sheet heights {100 * p['heights']:+.1f} %, "
+        f"slab thickness + outside mass {100 * p['thickness']:+.1f} %\n"
+        f"      → net {100 * sysb['real']['dM_err']:+.1f} %, RSS of the parts "
+        f"{100 * sysb['rss']:.1f} % (quote this, not the net)"
+    )
+    print(
+        f"    map RMSE (% of max|Δσ|): sheet on the plane {sysb['basis']['map_rmse']:.1f}, "
+        f"on the mid-surface {sysb['heights']['map_rmse']:.1f}, real slab "
+        f"{sysb['real']['map_rmse']:.1f}"
+    )
+    if rob is not None:
+        print(
+            f"    station draws ({rob['n_draws']}): ΔM/true {rob['draw_mean']:.3f} ± "
+            f"{rob['draw_std']:.3f} (1σ) — the aliasing a single survey carries"
+        )
+        print(f"    {'variant':<18s} {'ΔM/true':>8s} {'σ/|ΔM|':>7s} {'nσ':>5s} "
+              f"{'step1':>7s} {'err µGal':>8s} {'map %':>6s} {'corr':>5s}")
+        for r in rob["rows"]:
+            print(
+                f"    {r['label']:<18s} {r['ratio']:8.3f} {100 * r['rel_sd']:6.1f}% "
+                f"{r['nsig']:5.1f} {100 * r['s1_max']:6.3f}% {r['s1_rms']:8.2f} "
+                f"{r['map_rmse']:6.1f} {r['map_corr']:5.2f}" + ("" if r["ok"] else "  step 1 FAILS")
+            )
+    h = req["hover"]
+    print(
+        f"    survey requirement (design signal ΔM_true; √Σ_ΔM ∝ σ_st exactly; "
+        f"{HOVER_T_MIN:g} min per station, both epochs):"
+    )
+    print(f"      {'N_st':>6s} {'√Σ_ΔM(1µGal)':>13s} {'nσ @1µGal':>9s} "
+          f"{'σ_st 3σ':>8s} {'σ_st 5σ':>8s} {'survey':>8s}")
+    for r in req["rows"]:
+        mark = "  ← this run" if r["n"] == req["n_run"] else ""
+        print(
+            f"      {r['n']:6d} {r['sd_per_ugal'] * TO_SI['mass']:11.3e} kg {r['nsig_1ugal']:9.1f} "
+            f"{r['smax3']:6.2f} µGal {r['smax5']:6.2f} µGal {r['days']:6.1f} d" + mark
+        )
+    print(
+        f"      hover: σ_st = {h['sigma_ugal']:g} µGal needs σ_x ≤ {100 * h['sigma_x']:.1f} cm "
+        f"per position fix at {h['f_hz']:g} Hz over {h['t_min']:g} min (σ_x ∝ σ_st)"
+    )
+    print(
+        f"      below σ_st ≈ {req['model_err'] / ACC_SCALE:.2f} µGal the m < {CH_M_MAX} model "
+        f"error (step 1) would show: re-choose the orders there"
+    )
+    print("    unmodelled terms (sized at the site):")
+    for term, size, how in terms:
+        print(f"      {term:<34s} {size:<44s} {how}")
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -2234,24 +2550,14 @@ def run_bennu_tag(
     site_center=None,  # (x, y) [m]; None → auto-detect from Δh
     R_star: float = R_STAR_SI / L_REF,  # cylinder radius (1 in NORM)
     H: float = 16.0 / L_REF,  # cylinder height above the sheet
-    clearance: float = 0.5
-    / L_REF,  # local terrain clearance (0.5 m; __main__ uses 0.25 m)
-    alpha: float = CH_ALPHA,  # Bessel extension (α > 1)
+    clearance: float = 1.0 / L_REF,  # local terrain clearance (see __main__)
+    alpha: float = CH_ALPHA,  # Bessel extension, 100 as in GLOBAL
     m_max: int = CH_M_MAX,  # azimuthal orders 0..m_max−1
-    n_max=CH_N_MAX,  # radial modes 1..n_max; int, or "auto" for bandlimit only
-    N_field: int = 10000,  # one draw, no ensemble — see Section 5b
+    kr_set=CH_KR_SET,  # one radial mode per k·R* (ch_normalized.KR_SET)
+    N_field: int = GRAV_N_STATIONS,  # field points = hover stations per epoch
     seed: int = 1,
-    cond: float = CH_COND,  # truncated-SVD cutoff of the unweighted LS
-    k_target_R: float = KR_TARGET_DEFAULT,  # bandlimit target for n_max="auto"
     # covariance analysis (Section 4b)
     do_covariance: bool = True,
-    noise_route: str = "field",  # "field": white sample noise; "od": od_sigma on CS
-    field_sigma_ugal: float = 1.0,  # per-component acceleration noise [µGal]
-    field_sigma_U=None,  # potential noise [working units]; None → σ_g·R*
-    coeff_rel: float = 0.004,  # od_sigma eps on each epoch's CS
-    coeff_floor_frac: float = 0.1,  # floor relative to the CS RMS it is applied to
-    od_alpha: float | None = None,  # None: od_sigma's shaped rule; not Bessel alpha
-    k_epoch: float = 1.0,  # pre/post coefficient error correlation
     refine_map: bool = True,  # terrain refinement of Δσ (Section 4a)
     verbose: bool = True,
 ):
@@ -2259,15 +2565,13 @@ def run_bennu_tag(
     Full pre/post TAG pipeline in the unit system selected by `MODE`.  Returns
     a dict of all intermediate and final results (see bottom of function).
 
-    Fit PRE/POST coefficients once, on the same N_field points for both
-    epochs; field-sampling scatter is reduced by raising N_field, not by
-    averaging repeated fits (Section 5b measures both).
-    Separately, build Σ_ΔCS — by default from white noise on the field samples
-    pushed through the fit (noise_route="field", field_sample_covariance); with
-    noise_route="od", from GLOBAL's od_sigma on EACH epoch's coefficients
-    combined as σ_pre² + σ_post² − 2k·σ_pre·σ_post (see
-    coefficient_difference_covariance) — then propagate it to mass and
-    density.  The od numbers are kept in `cov` either way, for comparison.  Call covariance_mc(res, res['cov']) to draw coefficient
+    Fit PRE/POST coefficients once, on the same N_field points (the hover
+    stations) for both epochs, to the TOTAL field (patch + Bennu's bulk,
+    `bennu_bulk_field`).  Each epoch's fit is checked against held-out field
+    points (`step1_check`, res["step1"]).  Separately, build Σ_ΔCS from white
+    noise on the stations, σ_st from the hovering-gravimeter budget (tag_gravimeter_budget),
+    pushed through the fit (field_sample_covariance), then propagate
+    it to mass and density.  Call covariance_mc(res, res['cov']) to draw coefficient
     realizations; field points and gravity are not redrawn in that Monte Carlo.
     Neither number includes terrain or thin-sheet model bias.
 
@@ -2275,14 +2579,8 @@ def run_bennu_tag(
     differential slab.  This removes the systematic upward offset that occurs
     when the mean pre-TAG height is used for a predominantly excavated source.
 
-    On α and n_max: k_mn = j_{m,n}/(α R*) — α only sets where the fictitious
-    Dirichlet boundary sits, n_max sets the highest wavenumber (resolution)
-    reachable at that α.  Raising α without raising n_max shrinks k_max
-    proportionally (α=100, m_max=6, n_max=8, R*=8 m gives λ_min≈158 m).
-    `n_max="auto"` derives n_max from α so that k_max·R* ≥ `k_target_R` holds
-    (see `required_n_max`); an explicit int below that heuristic target raises.
-    Passing the bandlimit check does not guarantee mass accuracy.  The tuned
-    explicit defaults and the bandlimit-only "auto" option serve different aims.
+    The basis is the normalized set of the GLOBAL scripts (`ch_basis`), fitted
+    by plain least squares (`ls_operator`): no cutoff, no prior.
     """
     if verbose:
         print(SEP)
@@ -2325,34 +2623,10 @@ def run_bennu_tag(
     z_sheet = differential_sheet_plane(
         h_pre, h_post, foot, fallback=z_sheet_pre_mean
     )  # expansion plane [m]
-    R_alpha = alpha * R_star
     h_env = np.maximum(h_pre, h_post)
 
-    # ── α / n_max resolution guard ──────────────────────────────────────
-    # k_mn = j_{m,n}/(α R*): α only places the fictitious Dirichlet
-    # boundary; n_max sets the highest wavenumber reachable at that α.
-    # See `required_n_max` docstring for why this must be checked.
-    if isinstance(n_max, str) and n_max.lower() == "auto":
-        n_max = required_n_max(alpha, R_star, m_max, k_target_R)
-        if verbose:
-            print(
-                f"\n[*] n_max='auto': α={alpha} → n_max={n_max} "
-                f"(targeting k_max·R* ≥ {k_target_R})"
-            )
-    else:
-        n_max = int(n_max)
-        k_max_R = jn_zeros(m_max - 1, n_max)[-1] / alpha
-        if k_max_R < k_target_R:
-            n_needed = required_n_max(alpha, R_star, m_max, k_target_R)
-            raise ValueError(
-                f"α={alpha}, m_max={m_max}, n_max={n_max} gives k_max·R* = "
-                f"{k_max_R:.2f}, below the configured bandlimit target "
-                f"{k_target_R}. Use n_max='auto', set n_max ≥ {n_needed}, or "
-                f"explicitly lower k_target_R when testing a coarser basis. "
-                f"This guard checks included wavelengths, not mass accuracy."
-            )
-
-    scales = basis_spectral_scales(R_star, alpha, m_max, n_max)
+    basis = ch_basis(R_star, alpha, m_max, kr_set)
+    scales = basis_spectral_scales(basis)
 
     # geometric ground truth (what the inversion should recover)
     dV_foot = float(dh[foot].sum() * dA)
@@ -2360,8 +2634,11 @@ def run_bennu_tag(
     dV_total = float(dh.sum() * dA)
     if verbose:
         print(f"\n[2] TAG site (auto): ({cx:+.2f}, {cy:+.2f}) m")
-        print(f"    cylinder R* = {R_star} m, H = {H} m, α = {alpha}, n_max = {n_max}")
-        print(f"    fit: unweighted LS, m_max={m_max}, n_max={n_max}, cond={cond}")
+        print(f"    cylinder R* = {R_star} m, H = {H} m")
+        print(
+            f"    basis: normalized CH (α = {alpha:g}), orders m < {m_max}, "
+            f"kR* ∈ {{{', '.join(f'{v:g}' for v in kr_set)}}} → {basis['n_coef']} coefficients"
+        )
         print(
             f"    included k range: {scales['k_min']:.4f}–{scales['k_max']:.4f} {_U['k']}"
         )
@@ -2411,17 +2688,20 @@ def run_bennu_tag(
     U_post, gx_post, gy_post, gz_post = eval_gravity(ev_post, pts_cart)
     gr_pre, gphi_pre = cart_to_cyl_g(gx_pre, gy_pre, pp)
     gr_post, gphi_post = cart_to_cyl_g(gx_post, gy_post, pp)
-    A_des, zeros_dict = build_design_matrix(rp, pp, zp, R_alpha, m_max, n_max)
+    A_des = build_design_matrix(rp, pp, zp, basis)
+    op = ls_operator(A_des)
+    # The gravimeter reads the TOTAL field: patch + Bennu's bulk.  The bulk is
+    # the same in both epochs, so it cancels exactly in ΔC (and in db below);
+    # it is added so that step 1 tests the field that would really be fitted.
+    g_bulk = bennu_bulk_field(rp, zp)
     c_pre, rms_pre, rel_pre = fit_coefficients(
-        A_des, U_pre, gr_pre, gphi_pre, gz_pre, cond=cond
+        A_des, gr_pre + g_bulk[:, 0], gphi_pre + g_bulk[:, 1], gz_pre + g_bulk[:, 2], op=op
     )
     c_post, rms_post, rel_post = fit_coefficients(
-        A_des, U_post, gr_post, gphi_post, gz_post, cond=cond
+        A_des, gr_post + g_bulk[:, 0], gphi_post + g_bulk[:, 1], gz_post + g_bulk[:, 2], op=op
     )
     d_coeffs = c_post - c_pre
-    db = assemble_obs_vector(
-        U_post - U_pre, gr_post - gr_pre, gphi_post - gphi_pre, gz_post - gz_pre
-    )
+    db = assemble_obs_vector(gr_post - gr_pre, gphi_post - gphi_pre, gz_post - gz_pre)
     rel_delta = float(
         np.linalg.norm(A_des @ d_coeffs - db) / (np.linalg.norm(db) + 1e-30)
     )
@@ -2430,47 +2710,38 @@ def run_bennu_tag(
         print(f"    done ({time.time()-t0:.1f}s)")
         print(f"    field z above sheet ∈ [{zp.min():.2f}, {zp.max():.2f}] m")
         z_q10 = np.percentile(zp, 10)
-        k_max = jn_zeros(m_max - 1, n_max)[-1] / R_alpha
         print(
-            f"    observability k_max·z_q10 = {k_max*z_q10:.2f} "
-            f"(keep ≲ 4, else lower n_max)"
+            f"    fit: plain LS, {A_des.shape[0]} acceleration rows, condition "
+            f"{op['cond']:.2e} (column-equilibrated)"
         )
-        print(f"    U_pre ∈ [{U_pre.min():.3e}, {U_pre.max():.3e}] {_U['pot']}")
-        print(f"    gz_pre ∈ [{gz_pre.min():.3e}, {gz_pre.max():.3e}] {_U['accraw']}")
-        print(f"    rel RMS  pre = {rel_pre:.3e},  post = {rel_post:.3e}")
-        print(f"    rel RMS  Δ-field fit (raw stacked U/g) = {rel_delta:.3e}")
+        print(f"    observability k_max·z_q10 = {scales['k_max'] * z_q10:.2f}")
+        print(
+            f"    |g| total ≈ {np.linalg.norm(g_bulk, axis=1).mean() / ACC_SCALE:.0f} "
+            f"{_U['acc']} (Bennu bulk) + patch; rel RMS fit residual  pre = "
+            f"{rel_pre:.3e},  post = {rel_post:.3e}"
+        )
+        print(f"    rel RMS  Δ-field fit (acceleration) = {rel_delta:.3e}")
+
+    # ── 5a. STEP-1 CHECK: does the CH fit reproduce the field off the samples?
+    sigma_st = GRAV_SIGMA_UGAL * UGAL / TO_SI["acceleration"]
+    step1 = step1_check(
+        c_pre, c_post, ev_pre, ev_post, (cx, cy), z_sheet, R_star, H, h_itp,
+        basis, clearance, op=op, sigma_g=sigma_st,
+    )
+    if verbose:
+        step1_report(step1)
 
     # ── 5b. ONE FIT, NOT AN ENSEMBLE OF SMALLER ONES ───────────────────
-    # An earlier version refit on independent point draws and averaged the
-    # coefficients.  Dropped: an average of truncated-SVD solutions is not the
-    # LS solution of the pooled points — each draw keeps its own retained
-    # subspace — and it buys nothing measurable.  At a FIXED basis
-    # (α=6, m_max=10, n_max=19, cond=1.47e-2, what the calibration picked back
-    # when it was run at N_field = 2000), grid_res = 0.30 m, 12 seeds/N:
-    #     N_field     250    500   1000   2000   4000   8000  16000
-    #     mean error +5.28  +5.54  +5.33  +5.51  +5.79  +5.60  +5.39   [%]
-    #     1σ scatter  1.21   1.38   0.76   1.04   0.67   0.30   0.35   [%]
-    # The mean error is FLAT in N_field — it is the truncation + thin-sheet
-    # bias, which no amount of sampling or averaging removes.  Only the
-    # scatter falls (≈ N^-0.3), so K·N pooled points and K averaged fits of N
-    # points buy the same reduction; head to head at equal cost (4 replicates)
-    # the mean of five N=2000 fits gives +5.42 ± 0.18 % and one N=10000 fit
-    # +5.48 ± 0.21 % — indistinguishable, and ≲ 1/25 of the bias either way.
-    # Pooling additionally conditions the fit better (retained rank 46..52 at
-    # N=250 → 56 at N=16000; the share of the ΔM functional the cutoff throws
-    # away settles from 0.162 ± 0.011 to 0.137 ± 0.001), so the single fit is
-    # both simpler and the better-defined estimator.  N_field = 10000 costs
-    # exactly what the 5 × 2000 ensemble used to in gravity evaluations — but
-    # note that everything which REFITS on those points (the calibration, the
-    # basis ablation) does pay the 5×, and that the calibration, being run on
-    # better-conditioned draws, no longer picks the same basis.
-    field_draws = [(rp, pp, zp, db)]  # basis_sweep reuses this draw; memory only
-    d_coeffs = c_post - c_pre
+    # Both epochs are fitted once, on the same N_field points.  An earlier
+    # version averaged fits on independent smaller draws; measured on the old
+    # raw basis, its mean mass error was flat in N_field (a truncation +
+    # thin-sheet bias no sampling removes) and only the scatter fell, as
+    # ≈ N^-0.3, the same for K·N pooled points as for K averaged fits.  The
+    # pooled single fit is the simpler estimator and the one kept.
+    field_draws = [(rp, pp, zp, db)]
 
     # ── 6. WAHR INVERSION ──────────────────────────────────────────────
-    dM_est, sigma_map, RHO, PHI = wahr_invert(
-        d_coeffs, R_star, alpha, m_max, n_max, zeros_dict
-    )
+    dM_est, sigma_map, RHO, PHI = wahr_invert(d_coeffs, basis)
     sigma_map_flat = sigma_map.copy()  # plain thin-sheet-on-z_sheet inverse
 
     # True surface-density change on the same polar grid.  Computed here, ahead
@@ -2506,60 +2777,24 @@ def run_bennu_tag(
             z_sheet,
             h_pre_itp,
             density,
-            R_star,
-            alpha,
-            m_max,
-            n_max,
-            zeros_dict,
-            cond=cond,
+            basis,
             sigma_true=sigma_true,
             verbose=verbose,
         )
 
     # ── 6b. COVARIANCE PROPAGATION (Section 4b) ────────────────────────
-    # Two routes to Σ_ΔCS.  "field" (default): white noise on each epoch's
-    # samples, pushed through the fit (field_sample_covariance) — no assumption
-    # on how the epochs' coefficient errors correlate.  "od": od_sigma on each
-    # epoch's CS combined with correlation k (coefficient_difference_covariance).
-    # The od numbers are always computed and kept, so the report can print the
-    # k sweep beside the field answer and the LaTeX tables keep their rows.
+    # Σ_ΔCS from white noise on each epoch's samples, pushed through the fit
+    # (field_sample_covariance) — no assumption on how the epochs' coefficient
+    # errors correlate.
     cov = None
-    if noise_route not in ("field", "od"):
-        raise ValueError(f"noise_route must be 'field' or 'od', got {noise_route!r}")
     if do_covariance:
-        od = coefficient_difference_covariance(
-            c_pre,
-            c_post,
-            n_max,
-            eps=coeff_rel,
-            floor_frac=coeff_floor_frac,
-            od_alpha=od_alpha,
-            k_epoch=k_epoch,
-        )
-        route = dict(route="od")
-        Sigma_use = od["Sigma_cs"]
-        if noise_route == "field":
-            sg = field_sigma_ugal * UGAL / TO_SI["acceleration"]
-            sU = sg * R_star if field_sigma_U is None else field_sigma_U
-            route = field_sample_covariance(A_des, cond, sg, sU)
-            route.update(route="field", field_sigma_ugal=field_sigma_ugal)
-            Sigma_use = route["Sigma_cs"]
-        cov = propagate_covariance(
-            Sigma_use,
-            R_star,
-            alpha,
-            m_max,
-            n_max,
-            zeros_dict,
-            RHO,
-            PHI,
-        )
-        cov.update({k: v for k, v in od.items() if k != "Sigma_cs"})
-        cov.update({k: v for k, v in route.items() if k != "Sigma_cs"})
-        # the od route's own √Σ_ΔM at the run's k, for side-by-side quoting
-        cov["sigma_dM_od"] = float(
-            np.sqrt(max(0.0, cov["f_dM"] @ od["Sigma_cs"] @ cov["f_dM"]))
-        )
+        n_pts = A_des.shape[0] // 3
+        budget = tag_gravimeter_budget(n_pts)  # σ_st on every station
+        sg = [b["sigma_g_ugal"] * UGAL / TO_SI["acceleration"] for b in budget]
+        route = field_sample_covariance(op, n_pts, sg)
+        route.update(route="field", budget=budget, doppler=tag_doppler_budget(H, n_pts))
+        cov = propagate_covariance(route["L_cs"], basis, RHO, PHI)
+        cov.update({k: v for k, v in route.items() if k != "L_cs"})
 
     # ── 7. DERIVED QUANTITIES & TRUTH COMPARISON ───────────────────────
 
@@ -2584,6 +2819,7 @@ def run_bennu_tag(
     map_error_median = float(np.median(map_abs_error))
     map_error_p90 = float(np.percentile(map_abs_error, 90))
     map_error_rmse_peak = float(np.sqrt(np.mean(map_error_percent**2)))
+    map_corr = float(np.corrcoef(sigma_map.ravel(), sigma_true.ravel())[0, 1])
 
     # ── central-peak recovery diagnostic ──────────────────────────────
     # The recovered Δσ is bandlimited: upward continuation suppresses short
@@ -2611,7 +2847,8 @@ def run_bennu_tag(
         print(
             f"    map error / peak |Δσ| (whole disc, no threshold): "
             f"median |e| {map_error_median:.1f}%, p90 {map_error_p90:.1f}%, "
-            f"RMSE {map_error_rmse_peak:.1f}%, mean (bias) {map_error_bias:+.1f}%"
+            f"RMSE {map_error_rmse_peak:.1f}%, mean (bias) {map_error_bias:+.1f}%, "
+            f"correlation with truth {map_corr:.2f}"
         )
         if refine_history:
             # same statistic for both maps: median/p90/p98 of |error| / peak
@@ -2638,6 +2875,9 @@ def run_bennu_tag(
             )
 
     V_cyl = np.pi * R_star**2 * H
+    # With the DTMs as inputs, ΔV is known and gravity measures the DENSITY of
+    # what moved: the quantity a sampling mission would want from this.
+    rho_moved = dM_est / dV_foot
     delta_rho = dM_est / V_cyl  # effective density change in cylinder [kg/m³]
     dh_equiv = dM_est / (density * np.pi * R_star**2)  # mean elevation change [m]
 
@@ -2661,11 +2901,17 @@ def run_bennu_tag(
             f"  Δρ_eff (ΔM/V_cyl)     = {delta_rho:+.4f} {_U['dens']}  (V_cyl={V_cyl:.0f} {_U['len']}³)"
         )
         print(f"  Δgz RMS               = {np.std(dgz)/ACC_SCALE:.2f} {_U['acc']}")
-        print(f"  ΔU/U                  = {sig_ratio:.3e}")
-        print(f"  ||Δc||/||c||          = {coeff_ratio:.3e}")
+        rho_txt = f"{rho_moved:.0f}" + (
+            f" ± {cov['sigma_dM'] / abs(dV_foot):.0f}" if cov is not None else "")
+        print(
+            f"  density of the moved material ΔM/ΔV_DTM = {rho_txt} {_U['dens']} "
+            f"(1σ formal; ΔV_DTM = {dV_foot:+.2f} {_U['len']}³, synthetic truth "
+            f"{density:g})"
+        )
         print(DASH)
 
     res = dict(
+        step1=step1,
         # geometry / DTM
         mesh_pre=mesh_pre,
         mesh_post=mesh_post,
@@ -2684,9 +2930,9 @@ def run_bennu_tag(
         H=H,
         alpha=alpha,
         m_max=m_max,
-        n_max=n_max,
-        R_alpha=R_alpha,
-        # field points (draw 0) and the sampling settings basis_calibration reuses
+        kr_set=tuple(kr_set),
+        basis=basis,
+        # field points and the sampling settings
         rp=rp,
         pp=pp,
         zp=zp,
@@ -2710,8 +2956,8 @@ def run_bennu_tag(
         design_matrix=A_des,  # nominal coefficient-fit diagnostics only
         fit_objective="unweighted",
         basis_scales=scales,
-        cond=cond,
-        zeros_dict=zeros_dict,
+        fit_op=op,
+        fit_cond=op["cond"],
         c_pre=c_pre,
         c_post=c_post,
         d_coeffs=d_coeffs,
@@ -2744,6 +2990,7 @@ def run_bennu_tag(
         map_error_median=map_error_median,
         map_error_p90=map_error_p90,
         map_error_rmse_peak=map_error_rmse_peak,
+        map_corr=map_corr,
         z_resolution=z_resolution,
         RHO=RHO,
         PHI=PHI,
@@ -2754,6 +3001,10 @@ def run_bennu_tag(
         sig_ratio=sig_ratio,
         coeff_ratio=coeff_ratio,
         mass_error_percent=relative_error_percent(dM_est, dM_true),
+        rho_moved=rho_moved,
+        sigma_rho_moved=None if cov is None else cov["sigma_dM"] / abs(dV_foot),
+        g_bulk=g_bulk,
+        h_itp=h_itp,
     )
 
     if cov is not None:
@@ -2761,690 +3012,6 @@ def run_bennu_tag(
         covariance_report(cov, res, verbose=verbose)  # reads cov["selftest"]
 
     return res
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# SECTION 5b — SVD-CUTOFF CALIBRATION  (truth-free choice of cond)
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-def calibration_draws(res, seeds=range(1, 9), clearances=(0.25, 0.5), verbose=True):
-    """
-    Difference-field draws for the calibrations: one list per clearance [m]
-    of (rp, pp, zp, Δb) per seed, at res's site, footprint, H and N_field.
-    They do not depend on the basis or the cutoff, so one set serves every
-    candidate basis and cutoff (the polyhedral evaluations dominate the cost).
-    """
-    ev_pre = make_evaluable(res["mesh_pre"], res["density"])
-    ev_post = make_evaluable(res["mesh_post"], res["density"])
-    h_itp = RegularGridInterpolator(
-        (res["gx"], res["gy"]), np.maximum(res["h_pre"], res["h_post"])
-    )
-    draws, t0 = [], time.time()
-    for cl in clearances:
-        row = []
-        for sd in seeds:
-            rp, pp, zp, pts = make_cylinder_field_points(
-                (res["cx"], res["cy"]),
-                res["z_sheet"],
-                res["R_star"],
-                res["H"],
-                h_itp,
-                clearance=cl / L_REF,
-                N=res["N_field"],
-                seed=int(sd),
-            )
-            assert (
-                pts[:, 2] > h_itp(pts[:, :2])
-            ).all(), "field points intersect terrain"
-            U0, gx0, gy0, gz0 = eval_gravity(ev_pre, pts)
-            U1, gx1, gy1, gz1 = eval_gravity(ev_post, pts)
-            gr0, gp0 = cart_to_cyl_g(gx0, gy0, pp)
-            gr1, gp1 = cart_to_cyl_g(gx1, gy1, pp)
-            db = assemble_obs_vector(U1 - U0, gr1 - gr0, gp1 - gp0, gz1 - gz0)
-            row.append((rp, pp, zp, db))
-        draws.append(row)
-        if verbose:
-            print(
-                f"    clearance {cl} {_U['len']}: {len(row)} draws "
-                f"({time.time() - t0:.0f}s)",
-                flush=True,
-            )
-    return draws
-
-
-def basis_calibration(
-    res,
-    alphas=CAL_ALPHAS,
-    m_max_values=CAL_M_MAX,
-    n_max_values=CAL_N_MAX,
-    seeds=range(1, 9),
-    clearances=(0.25, 0.5),  # [m]
-    conds=np.logspace(-6, -1, 61),
-    kappa=2.0,
-    half_window=0.15,
-    band_tol=1.25,
-    k_target_R=KR_TARGET_DEFAULT,  # bandlimit run_bennu_tag enforces
-    draws=None,  # calibration_draws(res, seeds, clearances); drawn if None
-    verbose=True,
-):
-    """
-    Choose the basis (alpha, m_max, n_max) AND the cutoff WITHOUT the true ΔM.
-
-    The cutoff rule of the module docstring (step 6) with the basis as extra
-    axes, on one shared set of field draws:
-      1. CV(b, c): held-out relative misfit of basis b at cutoff c (fit one
-         draw, predict the other draws at the same clearance; median over the
-         fitted draw).  Admissible: CV ≤ kappa·min CV at every clearance, the
-         minimum taken over ALL bases and cutoffs — a basis that cannot
-         represent the Δ-field is rejected like a cutoff that cuts signal.
-      2. I(b, c): relative std of ΔM pooled over draws, clearances and cutoffs
-         within ±half_window decades.
-      3. Candidates: admissible (b, c) with I ≤ band_tol·min I.  Take the basis
-         with the fewest coefficients among them (ties: lower I), then its
-         admissible cutoff of least I.  Minimizing I alone over ~10⁵ noisy
-         (b, c) pairs rewards chance; within the tolerance, the smaller basis
-         has fewer modes the sampling must pin down.
-    Only bases meeting run_bennu_tag's bandlimit (k_max·R* ≥ k_target_R, a
-    resolution requirement for the Δσ map) can be chosen; coarser ones still
-    count toward nothing but the tables.  The true ΔM only validates the
-    choice (printed, never used).  The choice is one of several equally good
-    candidates: the report gives their ΔM spread, the selection uncertainty.
-
-    Speed as in basis_sweep: per alpha and draw, A = Q R for the largest basis,
-    and any sub-basis S is fitted as R[:, S] against Qᵀ Δb (same singular values
-    and solutions).  The held-out misfit needs no full-size product either:
-    ||A_o[:, S] x − Δb_o||² = ||R_o[:, S] x − Q_oᵀ Δb_o||² + ||Δb_o||² − ||Q_oᵀ Δb_o||².
-    """
-    conds = np.sort(np.asarray(conds, float))
-    seeds, clearances = list(seeds), list(clearances)
-    alphas = np.unique(np.asarray(alphas, float))
-    ms = np.unique(np.asarray(m_max_values, int))
-    ns = np.unique(np.asarray(n_max_values, int))
-    if alphas.min() < 1 or ms.min() < 1 or ns.min() < 1:
-        raise ValueError("alphas must be ≥ 1 and mode counts ≥ 1")
-    # Grid guard.  The rule compares every pair with the BEST pair on the grid,
-    # so an alpha the grid cannot resolve (no basis reaches the bandlimit) is a
-    # silent truncation of the search.  With CAL_N_MAX ≤ 11 this dropped
-    # alpha ≥ 5 and picked (3,7,9) c=5.6e-6: +27 % ΔM error.
-    blind = [
-        a
-        for a in alphas
-        if jn_zeros(int(ms.max()) - 1, int(ns.max()))[-1] / a < k_target_R
-    ]
-    if blind:
-        need = [
-            next(
-                n
-                for n in range(1, 200)
-                if jn_zeros(int(ms.max()) - 1, n)[-1] / a >= k_target_R
-            )
-            for a in blind
-        ]
-        raise ValueError(
-            f"calibration grid too small: alpha={', '.join(f'{a:g}' for a in blind)} has no "
-            f"basis with k_max·R* ≥ {k_target_R:g} at m_max ≤ {ms.max()}, n_max ≤ {ns.max()} "
-            f"(needs n_max ≥ {', '.join(map(str, need))}).  Extend CAL_N_MAX or drop those alphas."
-        )
-    if draws is None:
-        draws = calibration_draws(res, seeds, clearances, verbose=verbose)
-    elif len(draws) != len(clearances) or any(len(d) != len(seeds) for d in draws):
-        raise ValueError("draws must hold len(seeds) draws per clearance")
-    R = res["R_star"]
-    max_m, max_n = int(ms[-1]), int(ns[-1])
-    packed = np.arange(2 * max_m * max_n)
-    active = (packed >= 2 * max_n) | (packed % 2 == 0)  # m=0 sine columns are 0
-    order = (packed // (2 * max_n))[active]
-    radial = ((packed // 2) % max_n + 1)[active]
-    shape = (len(alphas), len(ms), len(ns), len(clearances))
-    dM = np.empty(shape + (len(seeds), conds.size))
-    rank = np.empty(dM.shape, int)
-    cv = np.empty(shape + (conds.size,))
-    t0 = time.time()
-    if verbose:
-        print(
-            f"\n{DASH}\n  BASIS + CUTOFF CALIBRATION  (truth-free; truth only validates)\n{DASH}\n"
-            f"    {alphas.size}×{ms.size}×{ns.size} bases × {conds.size} cutoffs × "
-            f"{len(seeds)} draws × {len(clearances)} clearances",
-            flush=True,
-        )
-
-    def solve_alpha(item):
-        ia, alpha = item
-        zeros = {m: jn_zeros(m, max_n) for m in range(max_m)}
-        fac = []  # per clearance, per draw: (R, Qᵀ Δb, ||Δb||² − ||Qᵀ Δb||², ||Δb||)
-        for row in draws:
-            fr = []
-            for rp, pp, zp, db in row:
-                A, _ = build_design_matrix(rp, pp, zp, alpha * R, max_m, max_n)
-                Q, R_des = qr(A[:, active], mode="economic")
-                qb = Q.T @ db
-                fr.append((R_des, qb, max(db @ db - qb @ qb, 0.0), np.linalg.norm(db)))
-            fac.append(fr)
-        for im, mm in enumerate(ms):
-            for jn, nn in enumerate(ns):
-                cols = np.flatnonzero((order < mm) & (radial <= nn))
-                f = mass_functional(R, alpha, mm, nn, zeros)
-                local = np.arange(f.size)
-                f = f[(local >= 2 * nn) | (local % 2 == 0)]
-                for ic, fr in enumerate(fac):
-                    X = []
-                    for j, (R_des, qb, _, _) in enumerate(fr):
-                        U, s, Vt = np.linalg.svd(R_des[:, cols], full_matrices=False)
-                        keep = s[None, :] > conds[:, None] * s[0]
-                        beta = np.divide(U.T @ qb, s, out=np.zeros_like(s), where=s > 0)
-                        X.append(Vt.T @ (keep * beta).T)  # (n_coeff, n_cutoffs)
-                        dM[ia, im, jn, ic, j] = f @ X[-1]
-                        rank[ia, im, jn, ic, j] = keep.sum(axis=1)
-                    miss = np.zeros((len(fr), conds.size))
-                    for o, (R_o, qb_o, out_o, nb_o) in enumerate(fr):
-                        R_oS = R_o[:, cols]
-                        for j in range(len(fr)):
-                            if j != o:
-                                r = R_oS @ X[j] - qb_o[:, None]
-                                miss[j] += np.sqrt(np.sum(r**2, axis=0) + out_o) / nb_o
-                    cv[ia, im, jn, ic] = np.median(miss / (len(fr) - 1), axis=0)
-        return alpha
-
-    workers = max(1, min(int(BASIS_SWEEP_WORKERS), alphas.size))
-    with ThreadPoolExecutor(max_workers=workers) as pool:
-        for alpha in pool.map(solve_alpha, enumerate(alphas)):
-            if verbose:
-                print(f"    alpha={alpha:g}: done ({time.time()-t0:.0f}s)", flush=True)
-
-    cal = dict(
-        alphas=alphas,
-        m_max_values=ms,
-        n_max_values=ns,
-        conds=conds,
-        seeds=seeds,
-        clearances=clearances,
-        dM=dM,
-        rank=rank,
-        cv=cv,
-        dM_true=res["dM_true"],
-    )
-    select_basis(
-        cal,
-        kappa=kappa,
-        half_window=half_window,
-        band_tol=band_tol,
-        k_target_R=k_target_R,
-    )
-    if verbose:
-        basis_calibration_report(cal)
-    return cal
-
-
-def select_basis(
-    cal, kappa=2.0, half_window=0.15, band_tol=1.25, k_target_R=KR_TARGET_DEFAULT
-):
-    """Apply basis_calibration's truth-free rule to its arrays (in place)."""
-    conds, dM, cv = cal["conds"], cal["dM"], cal["cv"]
-    k_max_R = np.array(
-        [
-            [
-                [jn_zeros(m - 1, n)[-1] / a for n in cal["n_max_values"]]
-                for m in cal["m_max_values"]
-            ]
-            for a in cal["alphas"]
-        ]
-    )  # R* cancels: k_max·R* = j_max/alpha
-    cv_norm = cv / cv.min(axis=(0, 1, 2, 4), keepdims=True)  # per clearance
-    admissible = cv_norm.max(axis=3) <= kappa  # (alpha, m, n, cond)
-    admissible &= (k_max_R >= k_target_R)[..., None]
-    if not admissible.any():
-        raise RuntimeError(
-            "no basis/cutoff passes the CV admissibility test; raise kappa"
-        )
-    lc = np.log10(conds)
-    instab = np.empty(admissible.shape)
-    for i in range(conds.size):
-        pool = dM[..., np.abs(lc - lc[i]) <= half_window + 1e-9]
-        pool = pool.reshape(pool.shape[:3] + (-1,))
-        instab[..., i] = pool.std(axis=-1, ddof=1) / np.abs(pool.mean(axis=-1))
-    instab[~np.isfinite(instab)] = np.inf  # ΔM pooled to zero: not a candidate
-    I_adm = np.where(admissible, instab, np.inf)
-    ok = I_adm <= band_tol * I_adm.min()
-    a, m, n = np.meshgrid(
-        cal["alphas"], cal["m_max_values"], cal["n_max_values"], indexing="ij"
-    )
-    n_coeff = n * (2 * m - 1)  # m=0 has cosines only
-    cand = ok.any(axis=-1)
-    best_I = I_adm.min(axis=-1)
-    flat = np.flatnonzero(cand)
-    pick = flat[np.lexsort((best_I.ravel()[flat], n_coeff.ravel()[flat]))[0]]
-    ia, im, jn = np.unravel_index(pick, cand.shape)
-    i_star = int(np.argmin(I_adm[ia, im, jn]))
-    cal.update(
-        kappa=kappa,
-        half_window=half_window,
-        band_tol=band_tol,
-        k_target_R=k_target_R,
-        k_max_R=k_max_R,
-        cv_norm=cv_norm,
-        admissible=admissible,
-        instab=instab,
-        candidates=cand,
-        n_coeff=n_coeff,
-        index=(int(ia), int(im), int(jn), i_star),
-        alpha=float(cal["alphas"][ia]),
-        m_max=int(cal["m_max_values"][im]),
-        n_max=int(cal["n_max_values"][jn]),
-        cond=float(conds[i_star]),
-    )
-    return cal
-
-
-def basis_calibration_report(cal):
-    """Print the candidate bases, the truth-free choice, and its validation."""
-    ia, im, jn, i_s = cal["index"]
-    I, adm, cand = cal["instab"], cal["admissible"], cal["candidates"]
-    err = relative_error_percent(cal["dM"], cal["dM_true"])
-    I_min = np.where(adm, I, np.inf).min()
-    print(
-        f"    rule: CV ≤ {cal['kappa']:g}·min CV (all bases) at every clearance; "
-        f"k_max·R* ≥ {cal['k_target_R']:g}; candidates I ≤ {cal['band_tol']:g}·min I = "
-        f"{100*cal['band_tol']*I_min:.2f} %; fewest coefficients wins"
-    )
-    print(
-        f"    {int(adm.any(axis=-1).sum())} of {adm[..., 0].size} bases have an admissible "
-        f"cutoff; {int(cand.sum())} are candidates:"
-    )
-    print(
-        f"    {'alpha':>5} {'m':>3} {'n':>3} {'coeffs':>6} {'c*':>9} {'rank':>7} "
-        f"{'I %':>6} | {'error %':>8}  (validation)"
-    )
-    rows = np.argwhere(cand)
-    rows = rows[
-        np.lexsort(
-            (
-                np.where(adm, I, np.inf)[tuple(rows.T)].min(axis=-1),
-                cal["n_coeff"][tuple(rows.T)],
-            )
-        )
-    ]
-    for a, m, n in rows[:25]:
-        i = int(np.argmin(np.where(adm[a, m, n], I[a, m, n], np.inf)))
-        tag = "  <- chosen" if (a, m, n) == (ia, im, jn) else ""
-        rk = cal["rank"][a, m, n, ..., i]
-        print(
-            f"    {cal['alphas'][a]:5g} {cal['m_max_values'][m]:3d} {cal['n_max_values'][n]:3d} "
-            f"{cal['n_coeff'][a, m, n]:6d} {cal['conds'][i]:9.2e} {rk.min():3d}-{rk.max():<3d} "
-            f"{100*I[a, m, n, i]:6.2f} | {np.median(err[a, m, n, ..., i]):+8.1f}{tag}"
-        )
-    if len(rows) > 25:
-        print(f"    ... {len(rows) - 25} more")
-    # the candidates are equally good by the rule: their ΔM spread is the
-    # model-selection uncertainty the single choice hides
-    dM_c = np.array(
-        [
-            np.median(
-                cal["dM"][
-                    a, m, n, ..., np.argmin(np.where(adm[a, m, n], I[a, m, n], np.inf))
-                ]
-            )
-            for a, m, n in rows
-        ]
-    )
-    r = dM_c / np.median(dM_c)
-    print(
-        f"    ΔM over the {len(rows)} candidates (truth-free, each at its own c*): median "
-        f"{np.median(dM_c):+.4e} {_U['mass']}, range {100*(r.min()-1):+.1f}.."
-        f"{100*(r.max()-1):+.1f} % of it, std {100*dM_c.std(ddof=1)/abs(dM_c.mean()):.1f} %"
-    )
-    e = err[ia, im, jn, ..., i_s].ravel()
-    print(
-        f"\n    chosen: alpha={cal['alpha']:g}, m_max={cal['m_max']}, n_max={cal['n_max']}, "
-        f"cond={cal['cond']:.3e}  (I = {100*I[ia, im, jn, i_s]:.2f} %)"
-    )
-    print(
-        f"    validation (NOT used): median {np.median(e):+.1f} %  "
-        f"[{e.min():+.1f}, {e.max():+.1f}]  RMSE {np.sqrt(np.mean(e**2)):.1f} %"
-    )
-
-
-# ═══════════════════════════════════════════════════════════════════════════
-# SECTION 5c — BASIS SWEEP  (alpha, m_max, n_max; everything else fixed)
-# ═══════════════════════════════════════════════════════════════════════════
-
-
-def basis_sweep(
-    res,
-    alphas=BASIS_SWEEP_ALPHAS,
-    m_max_values=BASIS_SWEEP_M_MAX,
-    n_max_values=BASIS_SWEEP_N_MAX,
-    n_draws=BASIS_SWEEP_N_DRAWS,
-    verbose=True,
-):
-    """Compare bases at the main run's FIXED cutoff, geometry and sampling.
-
-    Array order is (alpha, m_max, n_max[, field draw]).  Each cell reports
-    mean(Delta M over draws) / Delta M_true, equivalent to inverting the mean
-    coefficients as run_bennu_tag does.  `error_percent` converts that ratio
-    to the signed percentage error 100*(estimate - true)/true.  The std across
-    draws is sampling scatter, not OD uncertainty or a standard error of the
-    mean.  `map_rmse_percent` scores the same cells on the Delta-sigma MAP --
-    RMS(sigma_est - sigma_true) as a percentage of peak |sigma_true|, on the
-    main run's own (RHO, PHI) grid -- so one sweep feeds both fig7 panels.
-
-    Only the basis changes.  Reuse exactly the same points and difference
-    fields for all cells; no per-cell cutoff selection or truth-based tuning.
-    Coarse bases are included deliberately, even below KR_TARGET_DEFAULT,
-    so their failures remain visible.  Included wavelengths precede the SVD
-    cutoff and are not a claim about resolved spatial scales.  alpha=1 is
-    allowed here to test a Dirichlet boundary at the footprint edge.
-
-    For speed, factor the largest design matrix per alpha/draw as Q @ R.
-    Fitting a subset of R to Q.T @ db has the same singular values and LS
-    solution as fitting those columns of the full matrix.  This orthogonal
-    reduction applies no row weights or column scaling.  Identically zero
-    m=0 sine columns are omitted; their coefficients and mass weights are zero.
-    """
-    alphas = np.asarray(alphas, dtype=float)
-    if (
-        alphas.ndim != 1
-        or not alphas.size
-        or not np.isfinite(alphas).all()
-        or np.any(alphas < 1)
-    ):
-        raise ValueError("alphas must be a nonempty vector of finite values >= 1")
-    alphas = np.unique(alphas)
-
-    def counts(values, name):
-        values = np.asarray(values, dtype=float)
-        if (
-            values.ndim != 1
-            or not values.size
-            or not np.isfinite(values).all()
-            or np.any(values < 1)
-            or np.any(values != np.floor(values))
-        ):
-            raise ValueError(f"{name} must contain positive integer mode counts")
-        return np.unique(values.astype(int))
-
-    ms, ns = counts(m_max_values, "m_max_values"), counts(n_max_values, "n_max_values")
-    if not isinstance(n_draws, (int, np.integer)) or n_draws < 1:
-        raise ValueError("n_draws must be a positive integer")
-    cond = res["cond"]
-    if cond is None or not np.isfinite(cond) or not 0 < cond < 1:
-        raise ValueError("res['cond'] must be a fixed relative cutoff between 0 and 1")
-    truth = float(res["dM_true"])
-    if not np.isfinite(truth) or truth == 0:
-        raise ValueError("a finite nonzero dM_true is needed for mass ratios")
-    seeds = np.arange(res["seed"], res["seed"] + int(n_draws))
-    R = res["R_star"]
-    t0 = time.time()
-    if verbose:
-        print(f"\n{DASH}\n  BASIS SWEEP: alpha, m_max, n_max\n{DASH}", flush=True)
-        print(
-            f"    {len(alphas)*len(ms)*len(ns)} bases × {len(seeds)} shared field draws; "
-            f"fixed cond={cond:.8g}, N_field={res['N_field']}, "
-            f"clearance={res['clearance']:g} {_U['len']}",
-            flush=True,
-        )
-
-    # run_bennu_tag keeps its single draw; any further draws the sweep wants
-    # are regenerated here at the run's own sampling settings.
-    draws = [
-        (
-            res["rp"],
-            res["pp"],
-            res["zp"],
-            assemble_obs_vector(
-                res["U_post"] - res["U_pre"],
-                res["gr_post"] - res["gr_pre"],
-                res["gphi_post"] - res["gphi_pre"],
-                res["gz_post"] - res["gz_pre"],
-            ),
-        )
-    ]
-    cached_draws = res.get("field_draws", ())
-    if len(cached_draws) >= len(seeds):
-        draws = cached_draws[: len(seeds)]
-    elif len(seeds) > 1:
-        ev_pre = make_evaluable(res["mesh_pre"], res["density"])
-        ev_post = make_evaluable(res["mesh_post"], res["density"])
-        h_itp = RegularGridInterpolator(
-            (res["gx"], res["gy"]), np.maximum(res["h_pre"], res["h_post"])
-        )
-        for seed in seeds[1:]:
-            rp, pp, zp, pts = make_cylinder_field_points(
-                (res["cx"], res["cy"]),
-                res["z_sheet"],
-                R,
-                res["H"],
-                h_itp,
-                clearance=res["clearance"],
-                N=res["N_field"],
-                seed=int(seed),
-            )
-            U0, gx0, gy0, gz0 = eval_gravity(ev_pre, pts)
-            U1, gx1, gy1, gz1 = eval_gravity(ev_post, pts)
-            gr, gp = cart_to_cyl_g(gx1 - gx0, gy1 - gy0, pp)
-            draws.append((rp, pp, zp, assemble_obs_vector(U1 - U0, gr, gp, gz1 - gz0)))
-
-    shape = (len(alphas), len(ms), len(ns))
-    masses = np.empty(shape + (len(seeds),))
-    ranks = np.empty_like(masses, dtype=int)
-    spectral = {
-        key: np.empty(shape)
-        for key in basis_spectral_scales(R, alphas[0], ms[0], ns[0])
-    }
-    max_m, max_n = int(ms[-1]), int(ns[-1])
-    packed = np.arange(2 * max_m * max_n)
-    active = (packed >= 2 * max_n) | (packed % 2 == 0)
-    order = (packed // (2 * max_n))[active]
-    radial = ((packed // 2) % max_n + 1)[active]
-    is_cos = (packed % 2 == 0)[active]
-
-    # Delta-sigma map error, the companion of the mass error.  Scored on the
-    # SAME (RHO, PHI) grid and with the SAME normalisation run_bennu_tag uses
-    # for its map diagnostic -- RMS of (sigma_est - sigma_true) as a percentage
-    # of peak |sigma_true| -- so a sweep cell and the main-run header are the
-    # same number.  sigma_true enters only as the yardstick AFTER each fit; no
-    # cell sees it while solving, exactly as for the mass.  Unweighted over grid
-    # nodes, matching run_bennu_tag; the grid is uniform in rho, so outer annuli
-    # are not area-weighted up.  This is the FLAT thin-sheet map: terrain
-    # refinement is a post-process on one basis, not part of the ablation.
-    sigma_true = res.get("sigma_true")
-    RHO_map, PHI_map = res.get("RHO"), res.get("PHI")
-    map_ok = sigma_true is not None and RHO_map is not None and PHI_map is not None
-    map_peak = np.nan
-    if map_ok:
-        sigma_true = np.asarray(sigma_true, float)
-        map_peak = float(np.max(np.abs(sigma_true)))
-        map_ok = bool(np.isfinite(map_peak) and map_peak > 0)
-    if map_ok:
-        st_flat = sigma_true.ravel()
-        n_map = st_flat.size
-        sts = float(st_flat @ st_flat)
-        rho_flat = np.asarray(RHO_map, float).ravel()
-        phi_flat = np.asarray(PHI_map, float).ravel()
-    map_rmse = np.full(shape + (len(seeds),), np.nan)
-    map_rmse_mean_coeff = np.full(shape, np.nan)
-
-    # Independent alpha panels run concurrently. The worker cap keeps QR and
-    # eigendecompositions concurrent without allowing BLAS to oversubscribe.
-    def solve_alpha(item):
-        ia, alpha = item
-        zeros = {m: jn_zeros(m, max_n) for m in range(max_m)}
-
-        # One map basis per alpha, in the packing of the LARGEST basis: the
-        # modes do not depend on m_max or n_max, so every sub-basis is a column
-        # subset and reuses this matrix.  Only the normal equations of the map
-        # are kept -- G'G, G'sigma_true, sigma_true'sigma_true -- which turns
-        # each cell's RMSE into a small quadratic form instead of a full map
-        # reconstruction at every grid node.
-        if map_ok:
-            R_alpha = alpha * R
-            pref = 1.0 / (2.0 * np.pi * G_W * R_alpha)
-            Gmap = np.empty((n_map, order.size))
-            rad_cache = {}
-            for icol in range(order.size):
-                m, n = int(order[icol]), int(radial[icol])
-                rad = rad_cache.get((m, n))
-                if rad is None:
-                    jmn = zeros[m][n - 1]
-                    rad = pref * jmn * BesselJ(m, (jmn / R_alpha) * rho_flat)
-                    rad_cache[(m, n)] = rad
-                ang = np.cos(m * phi_flat) if is_cos[icol] else np.sin(m * phi_flat)
-                Gmap[:, icol] = rad * ang
-            GtG = Gmap.T @ Gmap
-            Gts = Gmap.T @ st_flat
-            del Gmap, rad_cache
-
-            def map_rmse_of(x):
-                mse = (float(x @ (GtG @ x)) - 2.0 * float(x @ Gts) + sts) / n_map
-                return 100.0 * np.sqrt(max(mse, 0.0)) / map_peak
-
-        cases = []
-        local_spectral = {key: np.empty((len(ms), len(ns))) for key in spectral}
-        for im, mm in enumerate(ms):
-            for jn, nn in enumerate(ns):
-                cols = np.flatnonzero((order < mm) & (radial <= nn))
-                f = mass_functional(R, alpha, mm, nn, zeros)
-                local = np.arange(f.size)
-                f = f[(local >= 2 * nn) | (local % 2 == 0)]
-                cases.append((im, jn, cols, f))
-                scales = basis_spectral_scales(R, alpha, mm, nn, zeros)
-                for key in local_spectral:
-                    local_spectral[key][im, jn] = scales[key]
-        local_masses = np.empty((len(ms), len(ns), len(seeds)))
-        local_ranks = np.empty_like(local_masses, dtype=int)
-        local_map = np.full(local_masses.shape, np.nan)
-        local_map_mean = np.full((len(ms), len(ns)), np.nan)
-        # Running coefficient sum per cell: the mass panel inverts the mean over
-        # draws, so the plotted map error is the map of the mean coefficients.
-        coeff_sum = np.zeros((len(ms), len(ns), order.size)) if map_ok else None
-        for idraw, (rp, pp, zp, db) in enumerate(draws):
-            A, _ = build_design_matrix(rp, pp, zp, alpha * R, max_m, max_n)
-            Q, R_des = qr(A[:, active], mode="economic")
-            qb = Q.T @ db
-            for im, jn, cols, f in cases:
-                R_sub = R_des[:, cols]
-                gram = R_sub.T @ R_sub
-                rhs = R_sub.T @ qb
-                eig, vec = np.linalg.eigh(gram)
-                threshold = (cond * np.sqrt(max(eig[-1], 0.0))) ** 2
-                keep = eig > threshold
-                if keep.any():
-                    vk = vec[:, keep]
-                    local_masses[im, jn, idraw] = np.sum(
-                        (vk.T @ f) * (vk.T @ rhs) / eig[keep]
-                    )
-                else:
-                    local_masses[im, jn, idraw] = 0.0
-                local_ranks[im, jn, idraw] = int(keep.sum())
-                if map_ok:
-                    x = np.zeros(order.size)
-                    if keep.any():
-                        x[cols] = vk @ ((vk.T @ rhs) / eig[keep])
-                    coeff_sum[im, jn] += x
-                    local_map[im, jn, idraw] = map_rmse_of(x)
-        if map_ok:
-            for im in range(len(ms)):
-                for jn in range(len(ns)):
-                    local_map_mean[im, jn] = map_rmse_of(coeff_sum[im, jn] / len(draws))
-        return (
-            ia,
-            local_masses,
-            local_ranks,
-            local_spectral,
-            local_map,
-            local_map_mean,
-        )
-
-    worker_count = max(1, min(int(BASIS_SWEEP_WORKERS), len(alphas)))
-    with ThreadPoolExecutor(max_workers=worker_count) as pool:
-        for (
-            ia,
-            local_masses,
-            local_ranks,
-            local_spectral,
-            local_map,
-            local_map_mean,
-        ) in pool.map(solve_alpha, enumerate(alphas)):
-            masses[ia] = local_masses
-            ranks[ia] = local_ranks
-            map_rmse[ia] = local_map
-            map_rmse_mean_coeff[ia] = local_map_mean
-            for key in spectral:
-                spectral[key][ia] = local_spectral[key]
-            if verbose:
-                print(
-                    f"    alpha={alphas[ia]:g}: completed ({time.time()-t0:.0f}s)",
-                    flush=True,
-                )
-
-    mass_mean = masses.mean(axis=-1)
-    mass_std = masses.std(axis=-1, ddof=1) if len(seeds) > 1 else np.full(shape, np.nan)
-    sw = dict(
-        alphas=alphas,
-        m_max_values=ms,
-        n_max_values=ns,
-        cond=float(cond),
-        seeds=seeds,
-        dM_draws=masses,
-        dM_mean=mass_mean,
-        dM_std=mass_std,
-        dM_true=truth,
-        ratio=mass_mean / truth,
-        ratio_std=mass_std / abs(truth),
-        error_percent=relative_error_percent(mass_mean, truth),
-        error_std_percent=100.0 * mass_std / abs(truth),
-        # Delta-sigma map error, percent of peak |sigma_true|.  `map_rmse_percent`
-        # is the plotted one (map of the mean coefficients, the mass panel's
-        # convention); `map_rmse_draw_mean` is the typical SINGLE-epoch map error
-        # and `map_rmse_std_percent` its sampling scatter, not an OD uncertainty.
-        map_rmse_percent=map_rmse_mean_coeff,
-        map_rmse_draws=map_rmse,
-        map_rmse_draw_mean=map_rmse.mean(axis=-1),
-        map_rmse_std_percent=(
-            map_rmse.std(axis=-1, ddof=1) if len(seeds) > 1 else np.full(shape, np.nan)
-        ),
-        map_peak=map_peak,
-        rank=ranks,
-        reference=np.array([res["alpha"], res["m_max"], res["n_max"]]),
-        N_field=res["N_field"],
-        R_star=R,
-        H=res["H"],
-        clearance=res["clearance"],
-        cx=res["cx"],
-        cy=res["cy"],
-        z_sheet=res["z_sheet"],
-        density=res["density"],
-        grid_dx=float(res["gx"][1] - res["gx"][0]),
-        grid_dy=float(res["gy"][1] - res["gy"][0]),
-        mode=MODE,
-        **spectral,
-    )
-    if verbose:
-        print(
-            f"    ensemble mass-error range: {sw['error_percent'].min():+.1f} .. "
-            f"{sw['error_percent'].max():+.1f} %"
-        )
-        if map_ok:
-            mr = sw["map_rmse_percent"]
-            print(
-                f"    Δσ map RMSE range: {mr.min():.1f} .. {mr.max():.1f} % of "
-                f"peak |Δσ| ({map_peak:.0f} {_U['sd']})"
-            )
-        print(
-            "    Reference basis is marked in the plots; no defaults are selected from truth."
-        )
-        iqr = np.subtract(*np.percentile(sw["error_percent"], [75, 25], axis=1))
-        print(
-            f"    m_max collapse: {100 * np.mean(iqr <= 0.5):.0f} % of "
-            f"(alpha, n_max) columns vary by ≤ 0.5 points over m_max"
-        )
-        for ia, alpha in enumerate(alphas):
-            print(
-                f"    alpha={alpha:g}: included lambda_min "
-                f"{spectral['lambda_min'][ia].min():.2f}..{spectral['lambda_min'][ia].max():.2f}, "
-                f"lambda_max={spectral['lambda_max'][ia, 0, 0]:.2f} {_U['len']}"
-            )
-    return sw
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -3460,6 +3027,9 @@ def plot_results(res, outdir=None):
     gx, gy = res["gx"], res["gy"]
     GX, GY = np.meshgrid(gx, gy, indexing="ij")
     rp, zp = res["rp"], res["zp"]
+    # fig2 (a, b) draw the TAG change from the stations AND the step-1
+    # held-out points: the same true field, sampled 4× denser for the picture
+    held = res["step1"].get("held")
     RHO, PHI = res["RHO"], res["PHI"]
     Xp, Yp = RHO * np.cos(PHI), RHO * np.sin(PHI)
     sm, st = res["sigma_map"], res["sigma_true"]
@@ -3592,7 +3162,9 @@ def plot_results(res, outdir=None):
         # (rho, z) cells and Gouraud-shading the result draws the axisymmetric
         # part of the differenced field — the part the m = 0 modes that carry
         # ΔM act on — with no gaps and no stipple.
-        n_r, n_z = 26, 30  # ~13 points per cell at N_field = 10000
+        # ~13 points per cell whatever the station count (26 × 30 at 10000)
+        sc_n = np.sqrt(len(rp) / 10000.0)
+        n_r, n_z = max(8, round(26 * sc_n)), max(9, round(30 * sc_n))
         r_edges = np.sqrt(np.linspace(0.0, rp.max() ** 2, n_r + 1))  # equal area
         z_edges = np.linspace(zp.min(), zp.max(), n_z + 1)
         bins = [r_edges, z_edges]
@@ -3637,51 +3209,62 @@ def plot_results(res, outdir=None):
         _grid(ax)
 
     fig2, axs2 = plt.subplots(1, 3, figsize=(PAGE_W, 1.95), layout="constrained")
-    _field_cyl(axs2[0], dU / POT_SCALE, rf"$\Delta U$  [{_POT_LBL}]")
+    if held is not None:
+        rp = np.r_[res["rp"], held["rp"]]
+        zp = np.r_[res["zp"], held["zp"]]
+        dU_f, dg_f = np.r_[dU, held["dU"]], np.r_[dgvec, held["dg"]]
+    else:
+        dU_f, dg_f = dU, dgvec
+    _field_cyl(axs2[0], dU_f / POT_SCALE, rf"$\Delta U$  [{_POT_LBL}]")
     _field_cyl(
         axs2[1],
-        dgvec / ACC_SCALE,
+        dg_f / ACC_SCALE,
         rf"$|\Delta \mathbf{{g}}|$  [{_UL['acc']}]",
         diverging=False,
     )
+    rp, zp = res["rp"], res["zp"]
 
-    # (c) the SPECTRUM of the differenced coefficients the two panels project
-    # onto.  Same construction the GLOBAL scripts use for their CH panel: the
-    # RMS over the radial modes at each azimuthal order, so one number per m
-    # rather than one bar per (m, n).
+    # (c) the SPECTRUM of the TAG change in FIELD units: per azimuthal order m,
+    # the RMS over the stations of the acceleration that order's differenced
+    # coefficients produce, |A_m ΔC_m| (A_m: the design columns of order m),
+    # in µGal.  Not the coefficients themselves: the unit-RMS normalization is
+    # over the αR* = 800 m disk while the data sit on its inner 1 %, where
+    # J_m(kρ) ≈ (kρ/2)^m/m!, so the raw ΔC climb ~6 decades with m and the
+    # noise of single coefficients is dominated by near-degenerate low-k
+    # combinations that carry almost no field.  In field units both curves
+    # mean what they say: how much of the measured change each order holds,
+    # against the noise that order's fitted field carries, |A_m L_m| with
+    # Σ_ΔCS = L Lᵀ (Section 4b), as 1σ/2σ/3σ bands.
     ax = axs2[2]
-    dc = res["d_coeffs"]
-    m_max, n_max = res["m_max"], res["n_max"]
-    amp = np.sqrt(dc[0::2] ** 2 + dc[1::2] ** 2).reshape(m_max, n_max)
-    ms = np.arange(m_max)
-    rms_m = np.sqrt((amp**2).mean(axis=1))
-    # PHYSICAL units, not a ratio: A_mn and B_mn carry the units of a potential
-    # (the Bessel-exponential product is dimensionless), so the power of the
-    # differenced signal at each azimuthal order is read off this axis in the
-    # run's own units and sits on the same scale as the OD uncertainty under
-    # it — which dividing both by the largest order hid.  Whitening by σ
-    # instead would buy the dimensionless axis at the price of the one thing
-    # this panel is for: the SIZE of the differenced signal.
-    # No spread band over n: the radial modes at one m are not repeated
-    # measurements of one quantity, so a 1-sigma envelope around their RMS
-    # invited exactly the reading it cannot support, an error bar on the curve.
+    bas = res["basis"]
+    ms = np.arange(bas["m_max"])
+    A_st = res["design_matrix"]  # the stations' acceleration rows
+
+    def _field_rms_by_order(X):
+        """RMS over the station rows of the order-m field A_m X_m, per m (µGal);
+        X: ΔC (one column) or the factor L (one column per noise direction)."""
+        X = np.asarray(X, float).reshape(len(bas["m"]), -1)
+        out = np.empty(len(ms))
+        for m in ms:
+            cols = bas["m"] == m
+            F = A_st[:, cols] @ X[cols]
+            out[m] = np.sqrt(np.mean(np.sum(F**2, axis=1)))
+        return out / ACC_SCALE
+
+    rms_m = _field_rms_by_order(res["d_coeffs"])
     lo, hi = float(rms_m.min()), float(rms_m.max())
-    # The ASSUMED OD uncertainty of the same coefficients, in the SAME units,
-    # drawn the way GLOBAL's fig 4 draws it: as the 1σ/2σ/3σ NOISE FLOOR the
-    # signal stands on.  cov["sigma_delta"] combines the two epochs' od_sigma
-    # (Section 4b), reduced over n exactly as the signal is.  The height of the
-    # curve above the shading is the per-order signal-to-noise the mass
-    # estimate runs on, now readable in sigmas rather than as a gap between two
-    # lines; the ramp is not flat because od_sigma anchors on the epoch's own
-    # m=0 power (eps|CS|, floor-guarded) before grading in m, so its overall
-    # level follows the epochs while its SHAPE in m does not.
+    # The uncertainty of the same coefficients, in the SAME units, drawn the
+    # way GLOBAL's fig 4 draws it: as the 1σ/2σ/3σ NOISE FLOOR the signal
+    # stands on.  √diag Σ_ΔCS (gravimeter noise through the fit, Section 4b),
+    # reduced over k exactly as the signal is.
     cov = res.get("cov")
+    rms_sig = None
     if cov is not None:
-        sd = np.asarray(cov["sigma_delta"], float)
-        s_amp = np.sqrt(sd[0::2] ** 2 + sd[1::2] ** 2).reshape(m_max, n_max)
-        rms_sig = np.sqrt((s_amp**2).mean(axis=1))
+        rms_sig = _field_rms_by_order(cov["L_cs"])
         lo = min(lo, float(rms_sig.min()))
-        sigma_bands(ax, ms, rms_sig)
+        # the frame must hold the 3σ band, or its labels land outside the figure
+        hi = max(hi, 3.0 * float(rms_sig.max()))
+        sigma_bands(ax, ms, rms_sig, labels=False)
     ax.plot(
         ms,
         rms_m,
@@ -3689,41 +3272,33 @@ def plot_results(res, outdir=None):
         lw=0.9,
         ms=4.0,
         zorder=5,
-        label=r"Signal  $\Delta\mathbf{CS}$",
+        label=r"Signal  $|\Delta\mathbf{g}_m|$",
         **FIG.marker(COLOR[2]),
     )
     if cov is not None:
-        pct = r"\%" if USE_TEX else "%"
-        # a proxy handle for the shading: the ramp has no legend entry of its
-        # own, and the ε it was built from belongs on the panel
+        # a proxy handle for the shading: the ramp has no legend entry of its own
         ax.fill_between(
             [],
             [],
             [],
             facecolor="0.86",
             edgecolor="none",
-            label=(r"OD $\sigma_{\Delta\mathbf{CS}}$"),
+            label=(r"Noise $\sigma_{\Delta\mathbf{g}_m}$"),
         )
-        # Upper right: the signal curve falls by an order of magnitude across
-        # the panel and the shading runs along the bottom, so the corner above
-        # the tail of the signal is the only empty one.
         FIG.legend_above(ax, ncol=2, fontsize=FIG.FS_NOTE, columnspacing=1.0)
     ax.set_yscale("log")
     # the ramp reaches down to zero, which a log axis cannot show, so the floor
     # still comes from the CURVE and the 1-sigma level (GLOBAL's fig 4)
     ax.set_ylim(lo * 0.45, hi * 2.5)
-    ax.set_xticks(ms)
+    ax.set_xticks(ms[:: max(1, len(ms) // 6)])
     ax.set_xlabel(r"Azimuthal Order $m$  [-]")
-    # GLOBAL's fig 4 name for the same quantity — the RMS of a coefficient
-    # group, here over the radial modes at one m.  Its axis reads [-] because
-    # that script runs non-dimensional (G = 1, M* = 1); this one runs in SI, so
-    # A_mn and B_mn carry the units of a potential and the axis says so.  Under
-    # MODE = "ND" the unit string here becomes "-" and the two labels coincide.
-    ax.set_ylabel(rf"RMS Coefficient Amplitude  [{_UL['pot']}]")
+    ax.set_ylabel(rf"RMS Field per Order  [{_UL['acc']}]")
     # y only: the shading spans x continuously, and vertical grid lines drawn
     # over it read as structure in the noise (GLOBAL's fig 4 does the same)
     ax.grid(True, axis="y", which="both")
     ax.set_axisbelow(True)
+    if rms_sig is not None:
+        sigma_labels(ax, float(rms_sig[-1]))
     _save(fig2, outdir, "fig2_gravity_change.pdf")
 
     # ── FIGURE 3 — recovered vs true mass change ───────────────────────
@@ -3825,6 +3400,19 @@ def plot_results(res, outdir=None):
     return [fig1, fig2, *figs3]
 
 
+def plot_step1_check(res, outdir=None):
+    """fig8: GLOBAL's step-1 check figure for the two epochs' CH fits."""
+    if not outdir:
+        return []
+    st = res["step1"]
+    fig = step1_check_plot(
+        [st["pre-TAG"], st["post-TAG"]], ["pre-TAG", "post-TAG"],
+        os.path.join(outdir, PREFIX + "fig8_step1_check.pdf"),
+        colors=[FIG.BLUE, FIG.VERMILLION],
+    )
+    return [fig]
+
+
 def plot_refinement(res, outdir=None):
     """What the terrain refinement buys, from the run's own `refine_diag`.
 
@@ -3839,10 +3427,10 @@ def plot_refinement(res, outdir=None):
     in `refine_diag` and in the run report, but are not plotted: under w = 0.5
     the residual cycles (Section 4a) instead of tracking the map error, and the
     distributions are one line of numbers rather than a panel.  Returns []
-    when the refinement was off (`basis_sweep` runs with refine_map=False).
+    when the refinement was off or kept no pass (its truth-free stop).
     """
     d = res.get("refine_diag") or {}
-    if not d.get("pass"):
+    if len(d.get("pass", [])) < 2:
         return []
     p = np.asarray(d["pass"], float)
     rmse = np.asarray(d["rmse"], float)
@@ -3880,559 +3468,7 @@ def plot_refinement(res, outdir=None):
     return [fig]
 
 
-def plot_basis_sweep(sw, outdir=None, error_limits=(-100.0, 100.0), band=5.0):
-    """One page for the whole (alpha, m_max, n_max) cube of mass errors.
-
-    Each cell is the signed percentage error 100*(estimate - true)/true at the
-    main run's FIXED cutoff.  Only two of the three axes carry information: the
-    TAG signal is axisymmetric enough that adding azimuthal orders beyond
-    m_max=2 changes Delta M by a fraction of a point, so the left panel medians
-    over m_max and keeps alpha and n_max, and the right panel shows one
-    uncollapsed (m_max, n_max) plane at the main run's alpha -- including the
-    low-m_max rows the median outvotes.  The collapse is faithful because that
-    median summarises a nearly degenerate population: the share of
-    (alpha, n_max) columns whose interquartile range over m_max stays within
-    0.5 points is reported by `basis_sweep` rather than drawn here.
-    Both panels share the diverging error scale centred on exact recovery; the
-    default -100..100 % range keeps the contrast around zero and the colorbar
-    extensions flag larger under/overestimates.
-    `band` outlines |median error| = band % in panel 1.  Included wavelengths
-    precede the SVD cutoff and are not a claim about resolved spatial scales.
-    The input dict retains every value.  Returns a list holding the one figure.
-    """
-    from contextlib import nullcontext
-    from matplotlib.backends.backend_pdf import PdfPages
-
-    vmin, vmax = error_limits
-    if not np.isfinite([vmin, vmax]).all() or not vmin < 0 < vmax:
-        raise ValueError("error_limits must be finite and bracket 0")
-    ms, ns, alphas = sw["m_max_values"], sw["n_max_values"], sw["alphas"]
-    ref = sw["reference"]
-    # The star marks the calibrated basis, so it needs all three of its
-    # coordinates on the sweep grid.  The alpha plane the right panel shows
-    # needs only the nearest swept alpha, so `ia` is NOT gated on that test:
-    # an off-grid m_max or n_max used to silently fall back to alphas[0].
-    has_reference = np.any(np.isclose(alphas, ref[0])) and ref[1] in ms and ref[2] in ns
-    error = sw.get("error_percent")
-    if error is None:
-        # Compatibility with sweep dictionaries saved before the percentage
-        # error field was added.
-        error = relative_error_percent(sw["ratio"], 1.0)
-    pct = r"\%" if USE_TEX else "%"
-
-    # The collapse: the median over m_max of every (alpha, n_max) column.  Its
-    # error bar -- the interquartile range of the same column -- is printed by
-    # `basis_sweep`, not drawn: neither a third panel nor a header line said
-    # anything the one number does not.
-    collapsed = np.median(error, axis=1)
-    ia = int(np.argmin(np.abs(alphas - ref[0])))
-
-    def ticks(values):
-        step = max(1, int(np.ceil(len(values) / 6)))
-        positions = np.unique(np.r_[np.arange(0, len(values), step), len(values) - 1])
-        return positions, values[positions]
-
-    def frame(ax, xs, ys, xlabel, ylabel, rx, ry):
-        # Uniformly sized categorical cells, including nonconsecutive requested
-        # mode counts.  Tick labels are the actual counts.
-        xt, xl = ticks(xs)
-        yt, yl = ticks(ys)
-        ax.set_xticks(xt, labels=[f"{v:g}" for v in xl])
-        ax.set_yticks(yt, labels=[f"{v:g}" for v in yl])
-        ax.minorticks_off()
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(ylabel)
-        if has_reference:
-            ax.plot(
-                np.flatnonzero(np.isclose(xs, rx))[0],
-                np.flatnonzero(np.isclose(ys, ry))[0],
-                marker="*",
-                ms=7.5,
-                color="w",
-                mec="k",
-                mew=0.55,
-                ls="none",
-                zorder=5,
-            )
-
-    def lambda_max_axis(ax):
-        # alpha alone sets the largest included wavelength, 2*pi/k_min.
-        lam = sw["lambda_max"][:, 0, 0]
-        index = np.arange(len(alphas))
-        sec = ax.secondary_yaxis(
-            "right",
-            functions=(
-                lambda i: np.interp(i, index, lam),
-                lambda v: np.interp(v, lam, index),
-            ),
-        )
-        # Tick it only where alpha is sampled: the interpolation is exact
-        # there, and clamps outside the swept range.
-        at, _ = ticks(alphas)
-        sec.set_yticks(lam[at], labels=[f"{v:.0f}" for v in lam[at]])
-        sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]")
-
-    norm = mpl.colors.TwoSlopeNorm(vcenter=0.0, vmin=vmin, vmax=vmax)
-    lower, upper = np.any(error < vmin), np.any(error > vmax)
-    extend = (
-        "both" if lower and upper else "min" if lower else "max" if upper else "neither"
-    )
-    fig, axs = plt.subplots(1, 2, figsize=(PAGE_W, 3.05), layout="constrained")
-
-    # 1. Every alpha and n_max, m_max collapsed by the median.
-    im = axs[0].imshow(
-        collapsed,
-        origin="lower",
-        aspect="auto",
-        interpolation="nearest",
-        cmap="RdBu_r",
-        norm=norm,
-    )
-    axs[0].contour(
-        np.abs(collapsed), levels=[band], colors="k", linewidths=0.7, linestyles="--"
-    )
-    frame(
-        axs[0],
-        ns,
-        alphas,
-        r"Radial Count $n_{\max}$  [-]",
-        r"Boundary Ratio $\alpha$  [-]",
-        ref[2],
-        ref[0],
-    )
-    lambda_max_axis(axs[0])
-
-    # 2. One uncollapsed plane, at the alpha the main run uses.  The lambda_min
-    #    contours are the included resolution: it is n_max that sets it.
-    axs[1].imshow(
-        error[ia],
-        origin="lower",
-        aspect="auto",
-        interpolation="nearest",
-        cmap="RdBu_r",
-        norm=norm,
-    )
-    cs = axs[1].contour(
-        sw["lambda_min"][ia], levels=[5, 10, 20, 50], colors="0.25", linewidths=0.65
-    )
-    axs[1].clabel(
-        cs,
-        fmt=lambda v: rf"$\lambda_{{\min}}={v:g}$ {_UL['len']}",
-        fontsize=FIG.FS_NOTE,
-        inline_spacing=2,
-    )
-    frame(
-        axs[1],
-        ns,
-        ms,
-        r"Radial Count $n_{\max}$  [-]",
-        r"Azimuthal Count $m_{\max}$  [-]",
-        ref[2],
-        ref[1],
-    )
-    axs[1].set_title(rf"$\alpha={alphas[ia]:g}$")
-    cb = fig.colorbar(
-        im,
-        ax=list(axs),
-        fraction=0.045,
-        pad=0.02,
-        extend=extend,
-        location="bottom",
-        aspect=45,
-    )
-    cb.set_label(
-        r"$(\widehat{\Delta M}-\Delta M_{\rm true})/\Delta M_{\rm true}$  " f"[{pct}]",
-    )
-
-    handles = [
-        plt.Line2D(
-            [],
-            [],
-            color="k",
-            ls="--",
-            lw=0.7,
-            label=rf"Median Error $=\pm{band:g}$ {pct}",
-        )
-    ]
-    if has_reference:
-        handles.insert(
-            0,
-            plt.Line2D(
-                [],
-                [],
-                marker="*",
-                color="w",
-                mec="k",
-                mew=0.55,
-                ms=7.5,
-                ls="none",
-                label="Main-Run Basis",
-            ),
-        )
-    # Below the colorbar: the panel titles reach the top edge.
-    fig.legend(
-        handles=handles,
-        loc="outside upper center",
-        ncols=len(handles),
-        frameon=False,
-    )
-    # No header: the run settings (c, N, clearance, draws) are in the sweep
-    # report and in the caption, and printed over the panels they only stole
-    # the height the two maps are read at.
-
-    if outdir:
-        os.makedirs(outdir, exist_ok=True)
-    buf = io.BytesIO()  # rendered in memory, written once (see _write_bytes)
-    destination = PdfPages(buf) if outdir else nullcontext()
-    with destination as pdf:
-        if pdf is not None:
-            FIG.fit_width(fig)  # crop exactly the printed width
-            pdf.savefig(fig, bbox_inches="tight")
-    if outdir:
-        _write_bytes(
-            os.path.join(outdir, PREFIX + "fig7_basis_mass_ratio.pdf"), buf.getvalue()
-        )
-    return [fig]
-
-
-def plot_basis_sweep_map(sw, outdir=None, rmse_limits=None, bands=(15.0,)):
-    """The fig7 cube again, scored on the Delta-sigma MAP instead of the mass.
-
-    Companion to `plot_basis_sweep`, same layout and the same cells: only the
-    quantity changes.  Each cell is
-
-        100 * RMS(sigma_est - sigma_true) / max|sigma_true|   [%]
-
-    over the whole (RHO, PHI) disc, for the map of the mean coefficients at the
-    main run's FIXED cutoff -- the same statistic and the same normalisation
-    run_bennu_tag prints as "RMSE" in its map-error line.  The reference cell
-    reproduces that header number when the main run used refine_map=False;
-    with refinement on, the header is the refined map and the cell is the flat
-    thin-sheet one, because refinement is a post-process on a single basis and
-    is deliberately outside the ablation.  sigma_true is never seen by a fit;
-    it is only the yardstick each cell is scored against afterwards.
-
-    Two things make this panel read differently from the mass one.  The
-    quantity is non-negative, so the scale is sequential and logarithmic rather
-    than diverging about zero -- there is no sign to cancel, and a basis that
-    misses the map by ten peak-amplitudes is a decade away from one that misses
-    it by one.  And 100 % is a real line, not just a round number: a map whose
-    RMS error equals the true peak has no skill left.  So the default scale
-    tops out there and the colorbar arrow carries everything beyond -- above
-    no-skill there is nothing left to tell apart, and a handful of degenerate
-    cells at the smallest alpha would otherwise compress the whole informative
-    10..40 % range into one shade.  `bands` are the levels contoured on the
-    collapsed panel, and they have to sit where the cube actually varies: 97 %
-    of it already beats 50 %, so a no-skill contour only ever outlines the
-    degenerate alpha=1 row and says nothing about the plateau one would pick a
-    basis from.  The default is the single 15 % line around that plateau's best
-    corner, which is the only threshold a reader chooses a basis against.
-    Where the mass panel shows large cells of
-    near-exact recovery, the same cells can sit far above 100 % here: the mass
-    is one integral of the map, and cancellation in that integral is invisible
-    to it.  That contrast is the point of the figure.
-
-    Falls back to the per-draw mean when a sweep saved before the
-    mean-coefficient map error was added is passed.  The input dict retains
-    every value.  Returns a list holding the one figure.
-    """
-    from contextlib import nullcontext
-    from matplotlib.backends.backend_pdf import PdfPages
-
-    rmse = sw.get("map_rmse_percent")
-    if rmse is None:
-        rmse = sw.get("map_rmse_draw_mean")
-    if rmse is None:
-        raise ValueError(
-            "this sweep carries no Delta-sigma map error; rerun basis_sweep on a "
-            "result that includes sigma_true, RHO and PHI"
-        )
-    rmse = np.asarray(rmse, float)
-    if not np.isfinite(rmse).any():
-        raise ValueError("the Delta-sigma map error is all non-finite")
-
-    ms, ns, alphas = sw["m_max_values"], sw["n_max_values"], sw["alphas"]
-    ref = sw["reference"]
-    # The star marks the calibrated basis, so it needs all three of its
-    # coordinates on the sweep grid.  The alpha plane the right panel shows
-    # needs only the nearest swept alpha, so `ia` is NOT gated on that test:
-    # an off-grid m_max or n_max used to silently fall back to alphas[0].
-    has_reference = np.any(np.isclose(alphas, ref[0])) and ref[1] in ms and ref[2] in ns
-    pct = r"\%" if USE_TEX else "%"
-
-    # Same collapse as the mass figure: the median over m_max of every
-    # (alpha, n_max) column.  It is the same population of cells, so the
-    # degeneracy `basis_sweep` reports for the mass carries over.
-    collapsed = np.median(rmse, axis=1)
-    ia = int(np.argmin(np.abs(alphas - ref[0])))
-
-    finite = rmse[np.isfinite(rmse)]
-    if rmse_limits is None:
-        vmin = float(np.min(finite[finite > 0]))
-        vmax = max(min(100.0, float(np.max(finite))), 2.0 * vmin)
-    else:
-        vmin, vmax = rmse_limits
-    if not np.isfinite([vmin, vmax]).all() or not 0 < vmin < vmax:
-        raise ValueError("rmse_limits must be finite and positive with vmin < vmax")
-    norm = mpl.colors.LogNorm(vmin=vmin, vmax=vmax)
-    lower, upper = np.any(finite < vmin), np.any(finite > vmax)
-    extend = (
-        "both" if lower and upper else "min" if lower else "max" if upper else "neither"
-    )
-
-    def ticks(values):
-        step = max(1, int(np.ceil(len(values) / 6)))
-        positions = np.unique(np.r_[np.arange(0, len(values), step), len(values) - 1])
-        return positions, values[positions]
-
-    def frame(ax, xs, ys, xlabel, ylabel, rx, ry):
-        xt, xl = ticks(xs)
-        yt, yl = ticks(ys)
-        ax.set_xticks(xt, labels=[f"{v:g}" for v in xl])
-        ax.set_yticks(yt, labels=[f"{v:g}" for v in yl])
-        ax.minorticks_off()
-        ax.set_xlabel(xlabel)
-        ax.set_ylabel(ylabel)
-        if has_reference:
-            ax.plot(
-                np.flatnonzero(np.isclose(xs, rx))[0],
-                np.flatnonzero(np.isclose(ys, ry))[0],
-                marker="*",
-                ms=7.5,
-                color="w",
-                mec="k",
-                mew=0.55,
-                ls="none",
-                zorder=5,
-            )
-
-    def lambda_max_axis(ax):
-        # alpha alone sets the largest included wavelength, 2*pi/k_min.
-        lam = sw["lambda_max"][:, 0, 0]
-        index = np.arange(len(alphas))
-        sec = ax.secondary_yaxis(
-            "right",
-            functions=(
-                lambda i: np.interp(i, index, lam),
-                lambda v: np.interp(v, lam, index),
-            ),
-        )
-        at, _ = ticks(alphas)
-        sec.set_yticks(lam[at], labels=[f"{v:.0f}" for v in lam[at]])
-        sec.set_ylabel(rf"$\lambda_{{\max}}$  [{_UL['len']}]")
-
-    fig, axs = plt.subplots(1, 2, figsize=(PAGE_W, 3.05), layout="constrained")
-
-    # 1. Every alpha and n_max, m_max collapsed by the median.
-    im = axs[0].imshow(
-        collapsed,
-        origin="lower",
-        aspect="auto",
-        interpolation="nearest",
-        cmap="viridis_r",
-        norm=norm,
-    )
-    lo, hi = np.nanmin(collapsed), np.nanmax(collapsed)
-    levels = [float(b) for b in np.atleast_1d(bands) if lo < b < hi]
-    styles = ["--", "-", ":"]
-    for i, lev in enumerate(levels):
-        axs[0].contour(
-            collapsed,
-            levels=[lev],
-            colors="k",
-            linewidths=0.7,
-            linestyles=styles[i % len(styles)],
-        )
-    frame(
-        axs[0],
-        ns,
-        alphas,
-        r"Radial Count $n_{\max}$  [-]",
-        r"Boundary Ratio $\alpha$  [-]",
-        ref[2],
-        ref[0],
-    )
-    lambda_max_axis(axs[0])
-
-    # 2. One uncollapsed plane, at the alpha the main run uses.  The lambda_min
-    #    contours are the included resolution: it is n_max that sets it.
-    axs[1].imshow(
-        rmse[ia],
-        origin="lower",
-        aspect="auto",
-        interpolation="nearest",
-        cmap="viridis_r",
-        norm=norm,
-    )
-    cs = axs[1].contour(
-        sw["lambda_min"][ia], levels=[5, 10, 20, 50], colors="0.25", linewidths=0.65
-    )
-    axs[1].clabel(
-        cs,
-        fmt=lambda v: rf"$\lambda_{{\min}}={v:g}$ {_UL['len']}",
-        fontsize=FIG.FS_NOTE,
-        inline_spacing=2,
-    )
-    frame(
-        axs[1],
-        ns,
-        ms,
-        r"Radial Count $n_{\max}$  [-]",
-        r"Azimuthal Count $m_{\max}$  [-]",
-        ref[2],
-        ref[1],
-    )
-    axs[1].set_title(rf"$\alpha={alphas[ia]:g}$")
-    cb = fig.colorbar(
-        im,
-        ax=list(axs),
-        fraction=0.045,
-        pad=0.02,
-        extend=extend,
-        location="bottom",
-        aspect=45,
-    )
-    cb.set_label(
-        r"RMS$(\widehat{\Delta\varrho}-\Delta\varrho_{\rm true})\,/\,"
-        r"\max|\Delta\varrho_{\rm true}|$  "
-        f"[{pct}]",
-    )
-    # Plain numbers on a sub-decade log bar: 10^1/10^2 alone would label almost
-    # nothing across the 10..100 % range the cells actually occupy.
-    cb.ax.xaxis.set_major_locator(mpl.ticker.LogLocator(subs=(1.0, 2.0, 5.0)))
-    cb.ax.xaxis.set_major_formatter(mpl.ticker.FuncFormatter(lambda v, _: f"{v:g}"))
-    cb.ax.xaxis.set_minor_formatter(mpl.ticker.NullFormatter())
-
-    handles = []
-    if has_reference:
-        handles.append(
-            plt.Line2D(
-                [],
-                [],
-                marker="*",
-                color="w",
-                mec="k",
-                mew=0.55,
-                ms=7.5,
-                ls="none",
-                label="Main-Run Basis",
-            )
-        )
-    for i, lev in enumerate(levels):
-        handles.append(
-            plt.Line2D(
-                [],
-                [],
-                color="k",
-                ls=styles[i % len(styles)],
-                lw=0.7,
-                label=(
-                    rf"Median RMSE $={lev:g}$ {pct}"
-                    + (" (No Skill)" if lev == 100.0 else "")
-                ),
-            )
-        )
-    if handles:
-        fig.legend(
-            handles=handles,
-            loc="outside upper center",
-            ncols=len(handles),
-            frameon=False,
-        )
-
-    if outdir:
-        os.makedirs(outdir, exist_ok=True)
-    buf = io.BytesIO()  # rendered in memory, written once (see _write_bytes)
-    destination = PdfPages(buf) if outdir else nullcontext()
-    with destination as pdf:
-        if pdf is not None:
-            FIG.fit_width(fig)  # crop exactly the printed width
-            pdf.savefig(fig, bbox_inches="tight")
-    if outdir:
-        _write_bytes(
-            os.path.join(outdir, PREFIX + "fig7b_basis_map_rmse.pdf"), buf.getvalue()
-        )
-    return [fig]
-
-
-# Everything the calibration depends on besides `setup` and the grid: the
-# site-location rule, the sheet-plane rule and the selection rule.  Bump this
-# string when any of them changes; every cached calibration is then recomputed.
-CALIBRATION_RULES_VERSION = (
-    "fullgrid-site/signed-centroid-plane/cv-instability-fewest-coeffs-bandlimit/v4"
-)
-
-
-def calibrated_basis(setup, cache_path=None, verbose=True, **cal_kw):
-    """
-    Truth-free (alpha, m_max, n_max, cond) for `setup`, via basis_calibration.
-
-    The choice depends on everything that shapes the field draws (footprint,
-    height, N_field, grid, units, meshes), on the candidate grid and on the
-    rules in CALIBRATION_RULES_VERSION.  All of them form the cache key, so any
-    change triggers a fresh calibration; an unchanged configuration reuses the
-    stored choice instead of repeating the 16 gravity-field draws.  setup's own
-    alpha, m_max, n_max and cond are NOT in the key: they are the outputs.
-    """
-    import hashlib, json
-
-    if cache_path is None:
-        cache_path = os.path.join(
-            os.path.dirname(os.path.abspath(__file__)),
-            PREFIX + "calibration_cache.json",
-        )
-    cal_kw = dict(
-        dict(
-            alphas=CAL_ALPHAS,
-            m_max_values=CAL_M_MAX,
-            n_max_values=CAL_N_MAX,
-            k_target_R=KR_TARGET_DEFAULT,
-        ),
-        **cal_kw,
-    )
-    meshes = {
-        p: os.path.getmtime(setup[p])
-        for p in ("path_pre", "path_post")
-        if os.path.exists(setup[p])
-    }
-    config = dict(
-        setup={
-            k: v
-            for k, v in setup.items()
-            if k not in ("alpha", "m_max", "n_max", "cond", "verbose")
-        },
-        mesh_mtime=meshes,
-        MODE=MODE,
-        L_REF=L_REF,
-        rules=CALIBRATION_RULES_VERSION,
-        calibration=cal_kw,
-    )
-    text = json.dumps(config, sort_keys=True, default=repr)
-    key = hashlib.sha1(text.encode()).hexdigest()[:16]
-    try:
-        with open(cache_path) as fh:
-            cache = json.load(fh)
-    except (OSError, ValueError):
-        cache = {}
-    if key not in cache:
-        site = run_bennu_tag(
-            **setup, do_covariance=False, refine_map=False, verbose=False
-        )
-        cal = basis_calibration(site, verbose=verbose, **cal_kw)
-        cache[key] = dict(
-            {k: cal[k] for k in ("alpha", "m_max", "n_max", "cond")},
-            config=json.loads(text),
-        )
-        with open(cache_path, "w") as fh:
-            json.dump(cache, fh, indent=1)
-    choice = {k: cache[key][k] for k in ("alpha", "m_max", "n_max", "cond")}
-    if verbose:
-        print(
-            f"  calibrated basis: alpha={choice['alpha']:g}, m_max={choice['m_max']}, "
-            f"n_max={choice['n_max']}, cond={choice['cond']:.3e}  (cache key {key})"
-        )
-    return choice
-
+RUN_ROBUSTNESS = True  # Section 4c re-runs (~18 pipeline runs, a few minutes)
 
 if __name__ == "__main__":
 
@@ -4458,63 +3494,47 @@ if __name__ == "__main__":
         site_center=None,  # auto-detect TAG crater from Δh
         R_star=R_STAR_SI / L_REF,
         H=16.0 / L_REF,
-        clearance=0.25 / L_REF,  # points hug the surface: local terrain + this
-        alpha=CH_ALPHA,  # basis: replaced by the calibration if CH_MODE="calibrated"
-        m_max=CH_M_MAX,
-        n_max=CH_N_MAX,
-        N_field=10000,  # one draw; scatter ≈ N^-0.3, bias-dominated anyway
+        # clearance: the lowest stations sit this far above the local
+        # terrain.  The ΔM noise grows fast with it — the short modes that
+        # carry the crater decay as e^{−kz} — and step 1 passes at every
+        # value tried (robustness study, 2000 stations):
+        #     clearance [m]    0.5    1.0    1.5    2.0
+        #     ΔM detection     9.3σ   4.8σ   2.6σ   1.4σ
+        # 1 m is kept as the operational choice: half a metre above boulders,
+        # with the plumes of a hover, is the riskier survey.
+        clearance=1.0 / L_REF,
+        N_field=GRAV_N_STATIONS,  # the stations ARE the field points
     )
 
-    # 1. Basis and cutoff.  "calibrated" = truth-free (alpha, m_max, n_max, cond)
-    #    for exactly this setup (basis_calibration over CAL_*; cached, and
-    #    recomputed automatically when any setting changes).
-    #    "fixed" = CH_ALPHA, CH_M_MAX, CH_N_MAX, CH_COND as written.
-    if CH_MODE == "calibrated":
-        ch = calibrated_basis(setup)
-    elif CH_MODE == "fixed":
-        ch = dict(alpha=CH_ALPHA, m_max=CH_M_MAX, n_max=CH_N_MAX, cond=CH_COND)
-    else:
-        raise ValueError(f"CH_MODE must be 'calibrated' or 'fixed', got {CH_MODE!r}")
-    setup.update(alpha=ch["alpha"], m_max=ch["m_max"], n_max=ch["n_max"])
-    selected_cond = ch["cond"]
-
-    # 2. Full run at the selected cutoff.
-    result = run_bennu_tag(
-        **setup,
-        cond=selected_cond,
-        noise_route="field",  # white noise on the field samples, through the fit
-        field_sigma_ugal=1.0,  # per acceleration component, per sample
-        coeff_rel=0.004,  # od_sigma eps on each epoch's CS (comparison route)
-        coeff_floor_frac=0.1,
-        od_alpha=None,  # None: od_sigma's shaped rule; 0 disables growth in m
-        k_epoch=1.0,  # pre/post errors fully correlated: the common field cancels
-        verbose=True,
-    )
-
-    # 3. Basis-only ablation: freeze the selected cutoff and all other settings
-    #    (the cutoff is chosen for the selected basis; other bases reuse it).
-    # Edit BASIS_SWEEP_* above to change the three grid axes.  The ablation uses
-    # BASIS_SWEEP_N_DRAWS draws; the main run supplies the first, the sweep
-    # regenerates the rest, so its cell-to-cell spread is sampling scatter.
-    basis_study = basis_sweep(result)
-    figs = plot_basis_sweep(basis_study, outdir="Images")
-    # Same cube, scored on the Delta-sigma map instead of the mass: the two
-    # figures disagree wherever cancellation inside the mass integral hides a
-    # map the basis cannot represent.
-    figs += plot_basis_sweep_map(basis_study, outdir="Images")
+    # Basis: CH_ALPHA, CH_M_MAX, CH_KR_SET (GLOBAL's normalized set, plain LS).
+    result = run_bennu_tag(**setup, verbose=True)
 
     # Draw coefficients with the assumed OD covariance; reuse the same Monte
     # Carlo for the tables and figures.  No field samples are redrawn.
     result["cov"]["mc"] = covariance_mc(result, result["cov"])
 
+    # Section 4c: what the noise covariance leaves out, and the survey.
+    plane = plane_sensitivity(result)
+    sysb = systematic_budget(result)
+    req = station_requirement(result)
+    terms, _ = unmodelled_terms(result)
+    rob = None
+    if RUN_ROBUSTNESS:
+        print("\n[5] Robustness: the pipeline re-run, one change at a time …")
+        rob = robustness_study(setup, result)
+    systematics_report(plane, sysb, req, terms, rob)
+
     latex_tables(result, result.get("cov"))
     latex_tag_table(result, result["cov"])
+    latex_review_tables(plane, sysb, req, rob)
 
-    figs += plot_results(result, outdir="Images")
+    figs = plot_results(result, outdir="Images")
     figs += plot_refinement(result, outdir="Images")
+    figs += plot_step1_check(result, outdir="Images")
     figs += plot_covariance_mc(
         result, result["cov"], outdir="Images", mc=result["cov"]["mc"]
     )[0]
+    figs += plot_requirement(req, outdir="Images")
 
     plt.show()  # once, with every panel built, so all of them appear
 
