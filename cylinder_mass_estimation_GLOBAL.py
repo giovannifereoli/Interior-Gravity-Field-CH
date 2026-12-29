@@ -72,7 +72,7 @@ Noise (see NOISE MODEL)
 -----------------------
 ONE back-of-envelope Doppler OD budget for both blocks: σ_v per count of Δt
 turned into acceleration estimates over track segments as long as the altitude.
-SH: OD_HOME_DAYS at the 35-km home orbit → σ(C̄nm) per degree (diagonal on a
+SH: OD_HOME_DAYS at the SH_R_HOME_KM home orbit → σ(C̄nm) per degree (diagonal on a
 uniformly covered sphere).  CH: OD_N_PASS low passes 3 km over each cylinder →
 white σ_g on the samples.  Neither depends on the truth.  The analytic
 covariance and the Monte-Carlo fits are fed the SAME (A, σ) blocks, so they
@@ -1166,8 +1166,8 @@ def com_offset(beta, P):
 # and ranging are left out.  Neither σ depends on the truth.
 GM_EROS_SI = 4.4621e5  # m³/s² (Miller et al. 2002)
 UGAL = 1.0e-8 / (GM_EROS_SI / (LU_KM * 1e3) ** 2)  # 1 µGal in GLOBAL acceleration units
-SH_R_HOME_KM = 35.0  # home orbit radius: NEAR's low mapping orbit (it flew 50 and 35 km)
-OD_HOME_DAYS = 30.0  # days tracked at the home orbit (the SH data)
+SH_R_HOME_KM = 50.0  # home orbit radius: NEAR's 50-km mapping orbit (it also flew 35 km)
+OD_HOME_DAYS = 7.0  # days tracked at the home orbit (the SH data)
 OD_SIGMA_V = 1.0e-4  # m/s, X-band Doppler noise per count
 OD_DT_COUNT = 60.0  # s, Doppler count length
 OD_PERI_H_KM = 3.0  # km, sortie periapsis above the cylinder base
@@ -1814,6 +1814,9 @@ def monte_carlo_fit(blocks, m_true, n_mc=2000, seed=7):
     return np.array([ls_fit_once(blocks, m_true, rng) for _ in range(n_mc)])
 
 
+DET_NSIGMA = 3.0  # detection = β_0 recovered DET_NSIGMA·σ clear of the noise
+
+
 def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed=11):
     """
     Smallest detectable anomaly with vs without the cylinder.
@@ -1827,10 +1830,10 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
     * THE SCATTER DOES NOT MOVE ALONG THE SWEEP — exactly, not approximately.
       `sig_sh`/`sig_ch` are fixed (built once from the nominal truth), and a
       linear model with fixed weights has covariance (A^T W A)^-1, which
-      contains no truth.  Over the 16-point grid: 3.211e-3 everywhere for SH,
-      1.652e-4 for SH+CH, varying by 1.00x.
-    * THAT SIGMA IS THE ANALYTIC ONE: MC 3.211e-3 vs (A^T W A)^-1 3.169e-3 (SH),
-      1.652e-4 vs 1.737e-4 (SH+CH).  The floor needs no fitting at all.
+      contains no truth.  Under the one-Doppler budget (50-km home orbit,
+      7 days) σ = 2.8e-5 (SH), 1.1e-5 (CH), 8.7e-6 (SH+CH) at every grid point.
+    * THAT SIGMA IS THE ANALYTIC ONE: the MC markers of fig 2b sit on the
+      (A^T W A)^-1 lines over the whole grid.  The floor needs no fitting.
     * SO THE RMS ERROR IS REPORTED, NOT THE MEAN.  The estimator is unbiased —
       E[β̂_0] = β_0 for any β_0 — so the mean tracks the truth all the way down
       and says nothing about detectability, plateauing only at sigma/sqrt(n_mc),
@@ -1860,8 +1863,10 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
         n_mc=n_mc,
         mu_grid=np.asarray(mu_grid),
         # 3σ detection threshold: the smallest anomaly mass fraction whose
-        # recovery stands 3 sigma clear of the noise.
-        thr={k: 3.0 * sd[k] for k in CASES},
+        # recovery stands 3 sigma clear of the noise.  TABLE 4 and fig 2b both
+        # read it from here, so they cannot disagree.
+        nsig=DET_NSIGMA,
+        thr={k: DET_NSIGMA * sd[k] for k in CASES},
     )
     return out
 
@@ -2841,9 +2846,13 @@ def run_experiment(
     target=0,  # which anomaly the cylinder is placed over / the CH target
     # ── detection sweep (figure 2b) ────────────────────────────────────────
     n_sweep=1000,  # noise draws at each grid point, per case
-    det_range=(-4.5, -0.7),  # log10 span of the true-anomaly sweep
+    # log10 span of the true-anomaly sweep.  The 3σ crossings sit at β_0 = 3σ,
+    # ≈ 2.6–8.3e-5 under the one-Doppler budget, so the span brackets them by
+    # ~1.5 decades each side and still reaches the nominal β_0 = 3e-3.
+    # (-4.5, -0.7) was sized for the old σ_SH ≈ 3e-3 and left the crossings
+    # on the left edge, SH+CH never crossing at all.
+    det_range=(-6.0, -2.0),
     det_n=16,
-    det_acc=25.0,  # RMS error, as a % of the anomaly, that counts as "measured"
     map_n=61,  # grid resolution of the reach map (x-z slice, body-masked)
     outdir="Images",
     verbose=True,
@@ -3134,8 +3143,8 @@ def run_experiment(
     snr_sh = float(np.sqrt(np.mean((d_sh / sig_sh) ** 2)))
     snr_ch = float(np.sqrt(np.mean((d_ch / sig_ch) ** 2)))
 
-    # CH spectra in the coefficients themselves: step 1's ĉ (un-whitened) and
-    # √diag Σ_c
+    # CH spectra in the coefficients themselves: step 1's ĉ (un-whitened),
+    # √diag Σ_c, and the factor T of Σ_c = T Tᵀ (fig 4 whitens with it)
     cmap, csig = chm.to_coef, chm.coef_sigma
     spectra = dict(
         sh=dict(
@@ -3151,21 +3160,20 @@ def run_experiment(
             hetero=cmap @ y_ch_tot,
             diff=cmap @ d_ch,
             sigma=csig,
+            T=cmap,
             data=cmap @ dat_ch,
             model=cmap @ (A_ch @ beta_hat),
         ),
         beta_hat=beta_hat,
         Lmin=SH_LMIN,
         Lmax=Lmax_sh,
-        # order m and k·R of every CH coefficient (fig 4 groups on them)
+        # order m of every CH coefficient (fig 4 groups on it)
         ch_m=chm.m,
-        ch_kR=chm.kR,
     )
     # smallest detectable anomaly (part of Experiment 1: positions fixed)
     f_base = beta_true.copy()
     mu_grid = np.logspace(*det_range, det_n)  # swept truth mass fraction beta_0
     det = detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=n_sweep)
-    det["acc"] = det_acc
     if verbose and detail:
         print(f"\n  smallest detectable anomaly (3σ fit scatter):")
         for k in CASES:
@@ -3830,18 +3838,42 @@ def sh_real_mask(Lmin, Lmax):
     return np.concatenate(keep)
 
 
-def ch_kr_groups(kR):
-    """Index of every CH coefficient's KR_SET entry: (positions present, groups).
-    The panels plot against the position, labelled by `ch_kr_ticklabels`."""
-    b = np.argmin(np.abs(np.asarray(kR)[:, None] - np.asarray(CHN.KR_SET)[None, :]), axis=1)
-    xs = np.unique(b)
-    return xs, [np.where(b == v)[0] for v in xs]
+def whitened_group_rms(c, groups, T=None, sigma=None):
+    """
+    Per-group RMS of coefficients c WHITENED by their own group's covariance,
 
+        RMS_g = √( c_gᵀ Σ_gg⁻¹ c_g / n_g ),
 
-def ch_kr_ticklabels():
-    """KR_SET as tick labels (¼ and ½ as fractions; mathtext, TeX-safe)."""
-    frac = {0.25: r"$\frac{1}{4}$", 0.5: r"$\frac{1}{2}$"}
-    return [frac.get(k, f"{k:g}") for k in CHN.KR_SET]
+    i.e. the coefficient spectrum in units of its own noise: pure noise gives
+    1 in every group, whatever the correlation inside it, so the 1σ/2σ/3σ
+    bands are flat.  Σ = T Tᵀ (T: step 1's `to_coef`, or any factor of Σ);
+    without T, Σ = diag σ² (the SH Stokes noise), and RMS_g = RMS(c/σ) over
+    the group.
+
+    Why whitened: the CH coefficients' noise is strongly correlated (step 1's
+    condition reaches 1e10), and the anomaly's signal sits in combinations of
+    an order's coefficients where that noise cancels.  Against the MARGINAL
+    σ = √diag Σ every single coefficient is below its own noise (m = 0: signal
+    0.27σ), so a pre-fit and a post-fit curve in raw units coincide; whitened,
+    the same coefficients read 169σ → 1.1σ.  Correlation BETWEEN groups is not
+    used.  The statistic is invariant to any rescaling of the coefficients
+    inside a group, so α, the column normalization and (BENNU_TAG) the sheet
+    plane no longer move the curves.
+
+    c_gᵀ Σ_gg⁻¹ c_g is |x|² of the minimum-norm x with T_g x = c_g, which never
+    forms Σ_gg (its condition reaches 1e18 at the top orders; T_g's is the
+    square root of that).  Checked: 200 noise-only draws give 0.98–1.01 at
+    every m.
+    """
+    c = np.asarray(c, float)
+    out = []
+    for g in groups:
+        if T is None:
+            x = c[g] / np.asarray(sigma, float)[g]
+        else:
+            x = np.linalg.lstsq(np.asarray(T)[g], c[g], rcond=None)[0]
+        out.append(np.sqrt(np.sum(x**2) / len(g)))
+    return np.array(out)
 
 
 def power_spectrum_plot(
@@ -3910,14 +3942,15 @@ def power_spectrum_plot(
     return P, E
 
 
-def coefficient_panel(xs, y_pre, y_post, y_sig, xlab, path, xticks=None, xticklabels=None):
+def coefficient_panel(xs, y_pre, y_post, xlab, path, xticks=None, xticklabels=None):
     """
     The coefficient-residual figure (pt1 fig 4, pt2 fig 5): per-group RMS of the
-    pre-fit discrepancy and of the post-fit residual over the 1σ/2σ/3σ noise
-    bands, white-edged markers, key above the axes.
+    pre-fit discrepancy and of the post-fit residual, both WHITENED by their
+    group's own covariance (`whitened_group_rms`), so the 1σ/2σ/3σ noise bands
+    are flat at 1, 2, 3; white-edged markers, key above the axes.
     """
     fig, ax = plt.subplots(figsize=(W_HALF, 2.3))
-    sigma_bands(ax, xs, y_sig)
+    sigma_bands(ax, xs, np.ones(len(xs)))
     ax.plot(xs, y_pre, "-o", lw=0.9, ms=4.0, zorder=5,
             label=r"PRE-Fit: Measured $-$ Homogeneous", **FIG.marker(COLOR[2]))
     ax.plot(xs, y_post, "-s", lw=0.9, ms=3.6, zorder=6,
@@ -3927,12 +3960,13 @@ def coefficient_panel(xs, y_pre, y_post, y_sig, xlab, path, xticks=None, xtickla
     if xticklabels is not None:
         ax.set_xticklabels(xticklabels)
     ax.set_xlabel(xlab)
-    # an AMPLITUDE spectrum (root of a mean square, the coefficients' own
-    # units); of its three curves only the post-fit one is a residual proper
-    ax.set_ylabel("RMS Coefficient Amplitude  [-]")
+    # an AMPLITUDE spectrum (root of a mean square) in units of the noise:
+    # 1 = the noise floor, whatever the group's correlation
+    ax.set_ylabel(r"RMS Whitened Coefficient  [$\sigma$]")
     ax.set_yscale("log")
-    # the bands reach down to zero, which a log axis cannot show
-    ax.set_ylim(0.5 * min(y_post.min(), y_sig.min()), 2.5 * y_pre.max())
+    # the bands reach down to zero, which a log axis cannot show; the top
+    # always holds the 3σ band
+    ax.set_ylim(0.4 * min(1.0, y_post.min(), y_pre.min()), 2.5 * max(3.0, y_pre.max()))
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     FIG.legend_above(ax, ncol=1, fontsize=FIG.FS_NOTE)
@@ -4047,6 +4081,9 @@ def cov_ellipse(ax, mean2, cov2, color, nsig=1.0, **kw):
 # an inset shows (the parent axes keep their own 3.4-3.9 sigma framing).
 COV_NSIG = 2.0
 ZOOM_HALF = 4.5
+# Zoom insets on the estimate-cloud panels, one switch per figure.
+ZOOM_MASS_COV = False  # fig2a_massfraction_cov1/2 (no inset: not needed)
+ZOOM_POS_COV = True  # fig3_position_cov: an inset wherever a cell zooms > 5x
 
 
 def cov_ellipse_nsig(ax, mean2, cov2, color, lw=1.8, **kw):
@@ -4685,6 +4722,96 @@ def reach_panels(
     _savefig(fig, path, fit=True, bbox_inches="tight")
 
 
+def massfraction_cov_figs(tmc, names, outdir, zoom=None):
+    """
+    FIG 2a(c): ONE interior, the estimate clouds against the PREDICTED
+    covariance, for both of the other anomalies in turn, ONE FIGURE EACH
+    (fig2a_massfraction_cov1/2).
+
+    `zoom`: the SH+CH / CH-only inset at their own scale; None reads
+    ZOOM_MASS_COV.  Off, the frame holds every cloud whole and nothing else
+    (the current clouds are all within a factor of a few of each other, so
+    the inset came out at < 1x magnification).
+    """
+    from matplotlib.patches import Rectangle
+
+    zoom = ZOOM_MASS_COV if zoom is None else zoom
+    jt = tmc["m_tgt"]
+    others = [k for k in range(len(names)) if k != jt]
+    for row, ko in enumerate(others):
+        fig, axc = plt.subplots(figsize=(W_HALF, 2.6))
+        ix = np.ix_([jt, ko], [jt, ko])
+        clouds = {c: tmc["m_cloud"][c][:, [jt, ko]] for c in CASES}
+        covs = {c: tmc["m_cov"][c][ix] for c in CASES}
+        mus = {c: clouds[c].mean(axis=0) for c in CASES}
+        tru = tmc["m_rep_beta"][[jt, ko]]
+        # widest first, so the tighter clouds lie on top: SH, then CH-only (a
+        # sliver along the target but the WIDEST model along the lobe — the
+        # patch barely sees the lobes — which only the parent can show), SH+CH
+        order = sorted(CASES, key=lambda c: -np.sqrt(abs(np.linalg.det(covs[c]))))
+        cloud_cases(axc, clouds, covs, order)
+        axc.plot(*tru, "*", ms=8, mfc="w", mec="k", mew=0.6, zorder=9)
+        # per-axis limits, not equal aspect: the two axes carry different
+        # components.  Every cloud whole, and — with the zoom — the lower-right
+        # (or the least crowded) corner left empty for the inset.
+        INSET = (0.33, 0.40)
+        (x0_, x1_), (y0_, y1_), rect = zoom_frame(
+            clouds, covs, order, zoom=zoom, s=INSET, equal=False, extra=[tru], bins=30
+        )
+        rx, ry = 0.5 * (x1_ - x0_), 0.5 * (y1_ - y0_)
+        axc.set_xlim(x0_, x1_)
+        axc.set_ylim(y0_, y1_)
+        axc.set_xlabel(rf"$\beta$  {names[jt].split()[0]}  [-]")
+        axc.set_ylabel(rf"$\beta$  {names[ko].split()[0]}  [-]")
+        axc.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
+        axc.yaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+        axc.xaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
+        axc.grid(True)
+
+        if zoom:
+            # SH+CH is ~20x tighter along the target, so at the SH scale it is a
+            # line: an inset at its OWN scale, one magnification per axis (the gain
+            # is anisotropic), sized to the wider of CH-only and SH+CH at ZOOM_HALF
+            # sigma and never wider than the parent.
+            near = [c for c in order if c in (CH_ONLY, SH_CH)]
+            rbx, rby = (
+                min(
+                    ZOOM_HALF * max(
+                        np.sqrt(covs[SH_CH][a_, a_]), np.sqrt(covs[CH_ONLY][a_, a_]),
+                        abs(mus[SH_CH][a_] - tru[a_]),
+                    ),
+                    0.92 * r_par,
+                )
+                for a_, r_par in ((0, rx), (1, ry))
+            )
+            cz = mus[SH_CH]
+            axin = axc.inset_axes(rect, facecolor="white")
+            axin.set_zorder(10)
+            cloud_cases(axin, clouds, covs, near, lw=0.8, bins=28)
+            axin.plot(*tru, "*", ms=6, mfc="w", mec="k", mew=0.5, zorder=9)
+            axin.set_xlim(cz[0] - rbx, cz[0] + rbx)
+            axin.set_ylim(cz[1] - rby, cz[1] + rby)
+            # magnification per axis (the gain is anisotropic) inside the inset,
+            # in place of ticks, whose labels would spill onto the parent's clouds
+            axin.set_xticks([])
+            axin.set_yticks([])
+            zoom_label(axin, INSET[0] * rx / rbx, INSET[1] * ry / rby)
+            for sp_ in axin.spines.values():
+                sp_.set_edgecolor("0.45")
+                sp_.set_linewidth(0.5)
+                sp_.set_visible(True)
+            axc.add_patch(
+                Rectangle(
+                    (cz[0] - rbx, cz[1] - rby), 2 * rbx, 2 * rby,
+                    fill=False, ec="0.45", ls="--", lw=0.5, zorder=9,
+                )
+            )
+        h, lab_, title = cloud_handles(CASES)
+        # above the axes, clear of the y offset text on the top spine
+        FIG.legend_above(axc, h, lab_, ncol=len(lab_), y=1.07, title=title, **CLOUD_LEGEND)
+        _save(fig, outdir, f"{PREFIX}fig2a_massfraction_cov{row + 1}.pdf")
+
+
 def make_plots(res, outdir="Images"):
     os.makedirs(outdir, exist_ok=True)
 
@@ -4790,83 +4917,9 @@ def make_plots(res, outdir="Images"):
     _save(fig, outdir, PREFIX + "fig2a_massfraction_truths.pdf")
 
     # (c) ONE interior: the estimate clouds against the PREDICTED covariance,
-    # for both of the other anomalies in turn, ONE FIGURE EACH.  CH collapses
-    # the target direction (x) only and leaves the lobes almost untouched, so
-    # each ellipse is a vertical sliver — that anisotropy IS the result.
-    from matplotlib.patches import Rectangle
-
-    others = [k for k in range(len(names)) if k != jt]
-    for row, ko in enumerate(others):
-        fig, axc = plt.subplots(figsize=(W_HALF, 2.6))
-        ix = np.ix_([jt, ko], [jt, ko])
-        clouds = {c: tmc["m_cloud"][c][:, [jt, ko]] for c in CASES}
-        covs = {c: tmc["m_cov"][c][ix] for c in CASES}
-        mus = {c: clouds[c].mean(axis=0) for c in CASES}
-        tru = tmc["m_rep_beta"][[jt, ko]]
-        # widest first, so the tighter clouds lie on top: SH, then CH-only (a
-        # sliver along the target but the WIDEST model along the lobe — the
-        # patch barely sees the lobes — which only the parent can show), SH+CH
-        order = sorted(CASES, key=lambda c: -np.sqrt(abs(np.linalg.det(covs[c]))))
-        cloud_cases(axc, clouds, covs, order)
-        axc.plot(*tru, "*", ms=8, mfc="w", mec="k", mew=0.6, zorder=9)
-        # per-axis limits, not equal aspect: the two axes carry different
-        # components.  Every cloud whole, and the lower-right (or the least
-        # crowded) corner left empty for the zoom inset.
-        INSET = (0.33, 0.40)
-        (x0_, x1_), (y0_, y1_), rect = zoom_frame(
-            clouds, covs, order, zoom=True, s=INSET, equal=False, extra=[tru], bins=30
-        )
-        rx, ry = 0.5 * (x1_ - x0_), 0.5 * (y1_ - y0_)
-        axc.set_xlim(x0_, x1_)
-        axc.set_ylim(y0_, y1_)
-        axc.set_xlabel(rf"$\beta$  {names[jt].split()[0]}  [-]")
-        axc.set_ylabel(rf"$\beta$  {names[ko].split()[0]}  [-]")
-        axc.ticklabel_format(style="sci", scilimits=(-2, 2), useMathText=True)
-        axc.yaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
-        axc.xaxis.get_offset_text().set_fontsize(FIG.FS_SMALL)
-        axc.grid(True)
-
-        # SH+CH is ~20x tighter along the target, so at the SH scale it is a
-        # line: an inset at its OWN scale, one magnification per axis (the gain
-        # is anisotropic), sized to the wider of CH-only and SH+CH at ZOOM_HALF
-        # sigma and never wider than the parent.
-        near = [c for c in order if c in (CH_ONLY, SH_CH)]
-        rbx, rby = (
-            min(
-                ZOOM_HALF * max(
-                    np.sqrt(covs[SH_CH][a_, a_]), np.sqrt(covs[CH_ONLY][a_, a_]),
-                    abs(mus[SH_CH][a_] - tru[a_]),
-                ),
-                0.92 * r_par,
-            )
-            for a_, r_par in ((0, rx), (1, ry))
-        )
-        cz = mus[SH_CH]
-        axin = axc.inset_axes(rect, facecolor="white")
-        axin.set_zorder(10)
-        cloud_cases(axin, clouds, covs, near, lw=0.8, bins=28)
-        axin.plot(*tru, "*", ms=6, mfc="w", mec="k", mew=0.5, zorder=9)
-        axin.set_xlim(cz[0] - rbx, cz[0] + rbx)
-        axin.set_ylim(cz[1] - rby, cz[1] + rby)
-        # magnification per axis (the gain is anisotropic) inside the inset,
-        # in place of ticks, whose labels would spill onto the parent's clouds
-        axin.set_xticks([])
-        axin.set_yticks([])
-        zoom_label(axin, INSET[0] * rx / rbx, INSET[1] * ry / rby)
-        for sp_ in axin.spines.values():
-            sp_.set_edgecolor("0.45")
-            sp_.set_linewidth(0.5)
-            sp_.set_visible(True)
-        axc.add_patch(
-            Rectangle(
-                (cz[0] - rbx, cz[1] - rby), 2 * rbx, 2 * rby,
-                fill=False, ec="0.45", ls="--", lw=0.5, zorder=9,
-            )
-        )
-        h, lab_, title = cloud_handles(CASES)
-        # above the axes, clear of the y offset text on the top spine
-        FIG.legend_above(axc, h, lab_, ncol=len(lab_), y=1.07, title=title, **CLOUD_LEGEND)
-        _save(fig, outdir, f"{PREFIX}fig2a_massfraction_cov{row + 1}.pdf")
+    # for both of the other anomalies in turn, ONE FIGURE EACH
+    # (`massfraction_cov_figs`; zoom inset per ZOOM_MASS_COV).
+    massfraction_cov_figs(tmc, names, outdir)
 
     # ---- FIG 2b: estimator performance vs anomaly size ---------------------
     # MAIN AXES — performance: the MC RMS error as a PERCENT OF THE ANOMALY
@@ -4883,7 +4936,8 @@ def make_plots(res, outdir="Images"):
     # edge of the axes whatever the column count, and the threshold annotation
     # collided with the gain bar underneath it.
     fig, ax = plt.subplots(figsize=(W_GEOM, 2.75))
-    mug, acc = det["mu_grid"], det["acc"]
+    # the 3σ detection threshold as a relative error: β_0 = 3σ <=> σ/β_0 = 1/3
+    mug, acc = det["mu_grid"], 100.0 / det["nsig"]
     rel = {k: 100.0 * det["rms"][k] / mug for k in CASES}
 
     ax.axhspan(acc, 1e6, color=FIG.SPAN, lw=0, zorder=1)
@@ -4895,7 +4949,8 @@ def make_plots(res, outdir="Images"):
     ax.text(
         mug.max() * 1.35,
         acc * 1.14,
-        rf"Identifiability Threshold: {acc:.0f}" + (r"$\%$" if USE_TEX else "%"),
+        rf"{det['nsig']:.0f}$\sigma$ Detection Threshold ({acc:.0f}"
+        + (r"$\%$)" if USE_TEX else "%)"),
         fontsize=FIG.FS_NOTE,
         ha="right",
         va="bottom",
@@ -4927,7 +4982,7 @@ def make_plots(res, outdir="Images"):
     # the gain, read horizontally at the accuracy threshold itself.  The bar
     # spans SH-only to SH+CH, the two ends of the argument; CH-only gets a tick
     # of its own so its detection limit can be read off the same line.
-    xs = {k: 100.0 * det["sd"][k] / acc for k in CASES}
+    xs = det["thr"]  # where each model's line crosses: β_0 = 3σ
     ax.plot([xs[SH_CH], xs[SH_ONLY]], [acc, acc], color="k", lw=1.0, zorder=6)
     for k in CASES:
         ax.plot([xs[k], xs[k]], [acc / 1.6, acc * 1.6], color="k", lw=1.0, zorder=6)
@@ -4935,7 +4990,10 @@ def make_plots(res, outdir="Images"):
     ax.set_xscale("log")
     ax.set_yscale("log")
     ax.set_xlim(mug.min() * 0.7, mug.max() * 1.5)
-    ax.set_ylim(min(rel[k].min() for k in CASES) * 0.45, 2.0e4)
+    ax.set_ylim(
+        min(rel[k].min() for k in CASES) * 0.45,
+        max(rel[k].max() for k in CASES) * 3.0,
+    )
     # NOT "true anomaly": that is the orbital element (the angle from
     # periapsis), and this is a mass fraction — the collision would be
     # actively misleading in an asteroid-gravity paper.
@@ -5056,7 +5114,8 @@ def make_plots(res, outdir="Images"):
             # FRAME: every cloud whole, plus — where the cell zooms (> 5x) —
             # an empty corner for the inset, so it never covers a cloud
             ratio = sig_of[big] / max(sig_of[small], 1e-30)
-            xl, yl, rect = zoom_frame(clouds, covs, order, zoom=ratio >= 5.0)
+            xl, yl, rect = zoom_frame(clouds, covs, order,
+                                      zoom=ZOOM_POS_COV and ratio >= 5.0)
             axg.set_xlim(*xl)
             axg.set_ylim(*yl)
             axg.set_aspect("equal")
@@ -5143,20 +5202,21 @@ def make_plots(res, outdir="Images"):
     )
 
     # ---- FIG 4: residual amplitude spectrum, before and after the fit ------
-    # Per-degree (SH) / per-radial-mode (CH) RMS of the WHITENED residual,
+    # Per-degree (SH) / per-order and per-radial-mode (CH) RMS of the
+    # WHITENED coefficient residual (`whitened_group_rms`),
     #     PRE-fit  = measured − homogeneous model   (= the discrepancy + noise)
     #     POST-fit = measured − (homogeneous + A β̂)
-    # Whitened by σ_i, so the y-axis is dimensionless, a linear scale is
-    # meaningful, and "1" is exactly the noise floor: a post-fit spectrum
-    # sitting on 1 says the fit has consumed the signal and σ is the right size.
+    # SH: by σ_i (the Stokes noise is diagonal).  CH: by the group's own block
+    # of Σ_c, because the step-1 noise is strongly correlated — in raw units
+    # every CH coefficient sits below its marginal σ and PRE = POST.  "1" is
+    # exactly the noise floor: a post-fit spectrum sitting on 1 says the fit
+    # has consumed the signal and σ is the right size.
     sp = res["spectra"]
     Lmin, Lmax = sp["Lmin"], sp["Lmax"]
+    sh_ok = sh_real_mask(Lmin, Lmax)
 
     def _groups(key):
         """(x values, list of index arrays) for the spectrum grouping."""
-        if key == "ch_kr":  # one radial mode per KR_SET entry, per order
-            xs, gr = ch_kr_groups(sp["ch_kR"])
-            return xs, gr
         if key == "ch":  # by azimuthal order m
             xs = np.unique(sp["ch_m"])
             return xs, [np.where(sp["ch_m"] == m)[0] for m in xs]
@@ -5171,25 +5231,24 @@ def make_plots(res, outdir="Images"):
     fig4_keys = [
         ("sh", "SH degree $n$  [-]"),
         ("ch", "CH azimuthal order $m$  [-]"),
-        ("ch_kr", "CH radial wavenumber $kR$  [-]"),
     ]
-    kr_lab = ch_kr_ticklabels()
+    # SH by degree and CH by order only.  No per-kR panels (fig 4 nor 4b): even
+    # whitened, PRE = POST ≈ 1.2σ at every kR, because the anomaly's signal is
+    # a combination ACROSS kR within one order, which a group of one kR per
+    # order splits.
     for key, xlab in fig4_keys:
-        d = sp["ch" if key == "ch_kr" else key]
+        d = sp[key]
         pre = d["data"]  # measured − homogeneous
         post = d["data"] - d["model"]  # measured − fitted
         xs, gr = _groups(key)
-        rms = lambda v: np.array([np.sqrt(np.mean(v[g] ** 2)) for g in gr])
-        # absolute residuals in the coefficients' own units, against sigma
-        # itself.  CAVEAT: reading the ratio off the plot is only approximate —
-        # RMS|r| / RMS(σ) ≠ RMS(r/σ) unless σ is constant across the group; the
-        # EXACT whitened numbers are TABLE 4's.
-        y_pre, y_post, y_sig = rms(np.abs(pre)), rms(np.abs(post)), rms(d["sigma"])
+        if key == "sh":  # the S̄_n0 slots are not coefficients (`sh_real_mask`)
+            gr = [g[sh_ok[g]] for g in gr]
+            wr = lambda v: whitened_group_rms(v, gr, sigma=d["sigma"])
+        else:  # Σ_c = T Tᵀ, T = step 1's `to_coef`
+            wr = lambda v: whitened_group_rms(v, gr, T=d["T"])
         coefficient_panel(
-            xs, y_pre, y_post, y_sig, xlab,
+            xs, wr(pre), wr(post), xlab,
             os.path.join(outdir, f"{PREFIX}fig4_coefficients_{key}.pdf"),
-            xticks=None if key != "ch_kr" else xs,
-            xticklabels=None if key != "ch_kr" else [kr_lab[i] for i in xs],
         )
 
     # ---- FIG 4b: power spectrum of the MEASURED field, and its uncertainty ----
@@ -5197,14 +5256,12 @@ def make_plots(res, outdir="Images"):
     # noise) rather than their discrepancy from the homogeneous model, and
     # POWER (Σ of squares per group) rather than RMS amplitude — see
     # `power_spectrum_plot`.
-    sh_ok = sh_real_mask(Lmin, Lmax)
     psd_ylab = {
         "sh": r"Power per Degree  $\sum_m (\bar C_{nm}^2+\bar S_{nm}^2)$  [-]",
         "ch": "Power per Azimuthal Order  [-]",
-        "ch_kr": r"Power per $kR$ Mode  [-]",
     }
     for key, xlab in fig4_keys:
-        d = sp["ch" if key == "ch_kr" else key]
+        d = sp[key]
         measured = d["homog"] + d["data"]  # = heterogeneous truth + noise
         xs, gr = _groups(key)
         if key == "sh":
@@ -5218,8 +5275,6 @@ def make_plots(res, outdir="Images"):
             psd_ylab[key],
             os.path.join(outdir, f"{PREFIX}fig4b_psd_{key}.pdf"),
             meas_label="Measured: body + anomalies + noise",
-            xticks=xs if key == "ch_kr" else None,
-            xticklabels=[kr_lab[i] for i in xs] if key == "ch_kr" else None,
         )
 
     # ---- FIG 4c: is step 1's CH set valid for the total field? ------------
@@ -5283,9 +5338,10 @@ def sweep_lmax_sh(res, L_values=None, verbose=True):
     obs = res["obs"]
     Rref, target = res["Rb"], res["target"]
     names = res["names"]
-    # 2..14 by default: `Bulk.stokes` is a tetrahedral quadrature whose Gauss
-    # order grows with Lmax (20 s at 14, 35 s at 16, two minutes at 22).
-    L_values = list(range(2, 15)) if L_values is None else list(L_values)
+    # 2..9 by default: the curves have settled by then, and `Bulk.stokes` is a
+    # tetrahedral quadrature whose Gauss order grows with Lmax (20 s at 14,
+    # 35 s at 16, two minutes at 22).
+    L_values = list(range(2, 10)) if L_values is None else list(L_values)
     Ltop = max(L_values)
 
     # ONE quadrature at the top degree, then SLICED.  The packing runs
@@ -5555,10 +5611,8 @@ if __name__ == "__main__":
         PREFIX + "fig3b_reach_map_position.pdf",
         PREFIX + "fig4_coefficients_sh.pdf",
         PREFIX + "fig4_coefficients_ch.pdf",
-        PREFIX + "fig4_coefficients_ch_kr.pdf",
         PREFIX + "fig4b_psd_sh.pdf",
         PREFIX + "fig4b_psd_ch.pdf",
-        PREFIX + "fig4b_psd_ch_kr.pdf",
         PREFIX + "fig4c_step1_check.pdf",
         PREFIX + "fig5a_lsh_mass_prior_ratio.pdf",
         PREFIX + "fig5b_lsh_position_prior_ratio.pdf",

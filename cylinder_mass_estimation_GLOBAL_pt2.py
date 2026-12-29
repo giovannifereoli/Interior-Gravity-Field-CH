@@ -73,6 +73,7 @@ import matplotlib.pyplot as plt
 import figstyle as FIG  # shared figure style (MCMC journal look)
 from scipy.optimize import least_squares
 from scipy import stats
+from scipy.linalg import block_diag
 
 import cylinder_mass_estimation_GLOBAL as G  # reuse pt1 machinery
 
@@ -990,7 +991,8 @@ def run(
     yw = np.concatenate([dat_sh / sig_sh_n, dat_ch / sig_ch_n])
     beta_hat, *_ = np.linalg.lstsq(Aw, yw, rcond=None)
     # CH spectra in the coefficients themselves: each cylinder's step-1 ĉ
-    # (un-whitened) and √diag Σ_c, pooled
+    # (un-whitened), √diag Σ_c and the factor T of Σ_c = T Tᵀ, pooled (T is
+    # block-diagonal: the patches' noise is independent)
     homog_ch = np.concatenate([q["op"] @ bulk.field(q["obs"]) for q in pre_ch])
     model_ch = A_ch_n @ beta_hat
     cuts = np.cumsum([0] + [q["chm"].n_coef for q in pre_ch])
@@ -999,12 +1001,12 @@ def run(
     )
     ch_sp = dict(
         sigma=np.concatenate([q["chm"].coef_sigma for q in pre_ch]),
+        T=block_diag(*[q["chm"].to_coef for q in pre_ch]),
         data=cat(dat_ch),
         model=cat(model_ch),
         homog=cat(homog_ch),
     )
     ch_m = np.concatenate([q["chm"].m for q in pre_ch])
-    ch_kR = np.concatenate([q["chm"].kR for q in pre_ch])
     spectra = dict(
         Lmin=G.SH_LMIN,
         Lmax=Lmax_sh,
@@ -1020,10 +1022,9 @@ def run(
         ch=ch_sp,
         # the CH data as fitted (whitened step-1 coefficients), TABLE 4
         ch_obs=dict(sigma=sig_ch_n, data=dat_ch, model=model_ch),
-        # order m and k·R of every coefficient, pooled over the network in the
-        # same order as ch_sp
+        # order m of every coefficient, pooled over the network in the same
+        # order as ch_sp
         ch_m=ch_m,
-        ch_kR=ch_kR,
     )
 
     # ── REACH: where each model can see an anomaly at all ─────────────────
@@ -1867,25 +1868,23 @@ def make_plots(res, outdir="Images"):
 
     # ---- FIG 5: coefficient residuals, before and after the fit ------------
     # Same construction as pt1's coefficient figure.  Per-degree (SH) and
-    # per-azimuthal-order (CH) RMS of the residual in the coefficients' own
-    # units, with 1-sigma drawn as its own curve:
+    # per-azimuthal-order / per-kR (CH) RMS of the residual WHITENED by the
+    # group's own covariance (`G.whitened_group_rms`; 1 = the noise floor):
     #     PRE-fit  = measured - homogeneous          (the discrepancy + noise)
     #     POST-fit = measured - (homogeneous + A beta_hat)
-    # A post-fit curve sitting on the sigma curve says the fit has consumed the
-    # signal and sigma is the right size.
+    # A post-fit curve sitting on 1 says the fit has consumed the signal and
+    # sigma is the right size.
     # The network's CH coefficients are POOLED into one curve set: every
     # cylinder carries the same (n_m, n_n) mode layout, so they group by
     # azimuthal order exactly as a single patch does in pt1.  Drawing the six
     # patches separately puts 18 curves on one axes and is unreadable; the
-    # per-patch numbers, if wanted, are in TABLE 4.
-    # CAVEAT: reading the ratio off the plot is approximate — sigma varies
-    # within a group, and RMS|r| / RMS(sigma) != RMS(r/sigma).  The exact
-    # whitened numbers are in TABLE 4.
+    # per-patch numbers, if wanted, are in TABLE 4.  The patches' step-1 noise
+    # is independent, so the pooled group's Σ is block-diagonal over the
+    # patches (`T` below) and the whitening never mixes two patches.
     sp = res["spectra"]
     Lmin, Lmax = sp["Lmin"], sp["Lmax"]
+    sh_ok = G.sh_real_mask(Lmin, Lmax)
     def _groups(key):
-        if key == "ch_kr":  # one radial mode per KR_SET entry, pooled
-            return G.ch_kr_groups(sp["ch_kR"])
         if key == "ch":  # pooled by m
             xs = np.unique(sp["ch_m"])
             return xs, [np.where(sp["ch_m"] == m)[0] for m in xs]
@@ -1900,21 +1899,22 @@ def make_plots(res, outdir="Images"):
     fig4_keys = [
         ("sh", r"SH degree $n$  [-]"),
         ("ch", r"CH azimuthal order $m$  [-]"),
-        ("ch_kr", r"CH radial wavenumber $kR$  [-]"),
     ]
-    kr_lab = G.ch_kr_ticklabels()
+    # SH by degree and CH by order only, here and in fig 5b: per kR, PRE = POST
+    # even whitened (pt1's fig 4 says why)
     for key, xlab in fig4_keys:
-        d = sp["ch" if key == "ch_kr" else key]
+        d = sp[key]
         pre, post = d["data"], d["data"] - d["model"]
         xs, gr = _groups(key)
-        r = lambda v: np.array([np.sqrt(np.mean(v[g] ** 2)) for g in gr])
-        y_pre, y_post, y_sig = r(np.abs(pre)), r(np.abs(post)), r(d["sigma"])
+        if key == "sh":  # the S̄_n0 slots are not coefficients
+            gr = [g[sh_ok[g]] for g in gr]
+            wr = lambda v: G.whitened_group_rms(v, gr, sigma=d["sigma"])
+        else:
+            wr = lambda v: G.whitened_group_rms(v, gr, T=d["T"])
         # drawn exactly as pt1 draws it (`G.coefficient_panel`)
         G.coefficient_panel(
-            xs, y_pre, y_post, y_sig, xlab,
+            xs, wr(pre), wr(post), xlab,
             os.path.join(outdir, f"global_pt2_fig5_coefficients_{key}.pdf"),
-            xticks=None if key != "ch_kr" else xs,
-            xticklabels=None if key != "ch_kr" else [kr_lab[i] for i in xs],
         )
 
     # ---- FIG 5b: power spectrum of the MEASURED field, and its uncertainty ----
@@ -1926,10 +1926,9 @@ def make_plots(res, outdir="Images"):
     psd_ylab = {
         "sh": r"Power per Degree  $\sum_m (\bar C_{nm}^2+\bar S_{nm}^2)$  [-]",
         "ch": "Power per Azimuthal Order  [-]",
-        "ch_kr": r"Power per $kR$ Mode  [-]",
     }
     for key, xlab in fig4_keys:
-        d = sp["ch" if key == "ch_kr" else key]
+        d = sp[key]
         xs, gr = _groups(key)
         if key == "sh":
             gr = [g[sh_ok[g]] for g in gr]
@@ -1947,8 +1946,6 @@ def make_plots(res, outdir="Images"):
                 if key == "sh"
                 else f"Measured: body + anomalies + noise, mean over {sp['n_cyl']} patches"
             ),
-            xticks=xs if key == "ch_kr" else None,
-            xticklabels=[kr_lab[i] for i in xs] if key == "ch_kr" else None,
         )
 
     # ---- FIG 5c: is each cylinder's step-1 CH set valid for the total field?
@@ -2057,10 +2054,10 @@ def sweep_lmax_sh(res, L_values=None):
     net, P, beta_true, bulk = res["net"], res["P"], res["beta_true"], res["bulk"]
     n_cyl = res["n_cyl"]
     Rref, keys = res["Rb"], list(res["cases"])
-    # 2..14: `Bulk.stokes` is a quadrature whose Gauss order grows with Lmax
-    # (20 s at 14, two minutes at 22), and the plateau is established well
-    # before the top of this range.
-    L_values = list(range(2, 15)) if L_values is None else list(L_values)
+    # 2..9: the plateau is established by then, and `Bulk.stokes` is a
+    # quadrature whose Gauss order grows with Lmax (20 s at 14, two minutes
+    # at 22).
+    L_values = list(range(2, 10)) if L_values is None else list(L_values)
     Ltop = max(L_values)
 
     # ONE quadrature at the top degree, then sliced — the SH packing runs
@@ -2339,10 +2336,8 @@ if __name__ == "__main__":
         "global_pt2_fig4b_separability_position_net.pdf",
         "global_pt2_fig5_coefficients_sh.pdf",
         "global_pt2_fig5_coefficients_ch.pdf",
-        "global_pt2_fig5_coefficients_ch_kr.pdf",
         "global_pt2_fig5b_psd_sh.pdf",
         "global_pt2_fig5b_psd_ch.pdf",
-        "global_pt2_fig5b_psd_ch_kr.pdf",
         "global_pt2_fig5c_step1_check.pdf",
         "global_pt2_fig6c_lsh_mass_prior_ratio.pdf",
         "global_pt2_fig6d_lsh_position_prior_ratio.pdf",

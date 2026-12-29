@@ -102,7 +102,8 @@ Invariance
 The normalization and α change the coefficient VALUES only.  Plain LS is
 invariant to column scaling and k = kR*/R* fixes the functions, so ΔM, the
 map, Σ_ΔM and step 1 are the same for any α and any column normalization;
-only coefficient plots (fig2c) change.  The sheet plane z0 is different:
+so is fig2c, which plots ΔC whitened per order (any rescaling inside an
+order cancels in ΔC_mᵀ Σ_mm⁻¹ ΔC_m).  The sheet plane z0 is different:
 moving it by δ rescales the coefficients exactly, c → c e^{−kδ}, and leaves
 the FIELD unchanged, but the thin-sheet inversion puts the mass at z0, so ΔM
 does depend on it (`plane_sensitivity`).
@@ -149,6 +150,7 @@ import time, os, io, warnings
 # Import before this module's rcParams setup so its plotting defaults win here.
 from cylinder_mass_estimation_GLOBAL import (
     step1_check_plot,
+    whitened_group_rms,
     STEP1_TOL,
     doppler_accel_sigma,
     OD_SIGMA_V,
@@ -3224,81 +3226,58 @@ def plot_results(res, outdir=None):
     )
     rp, zp = res["rp"], res["zp"]
 
-    # (c) the SPECTRUM of the TAG change in FIELD units: per azimuthal order m,
-    # the RMS over the stations of the acceleration that order's differenced
-    # coefficients produce, |A_m ΔC_m| (A_m: the design columns of order m),
-    # in µGal.  Not the coefficients themselves: the unit-RMS normalization is
-    # over the αR* = 800 m disk while the data sit on its inner 1 %, where
-    # J_m(kρ) ≈ (kρ/2)^m/m!, so the raw ΔC climb ~6 decades with m and the
+    # (c) the SPECTRUM of the TAG change per azimuthal order m, in the
+    # coefficients WHITENED by their order's own block of Σ_ΔCS (GLOBAL's
+    # `whitened_group_rms`, the convention of pt1 fig 4 and pt2 fig 5):
+    #     RMS_m = √( ΔC_mᵀ Σ_mm⁻¹ ΔC_m / n_m ),   Σ_ΔCS = L Lᵀ (Section 4b),
+    # the per-order signal-to-noise of the differenced coefficients.  Noise
+    # alone gives 1 in every order, so the 1σ/2σ/3σ bands are flat.  Not the
+    # raw ΔC against √diag Σ_ΔCS: the unit-RMS normalization is over the
+    # αR* = 800 m disk while the data sit on its inner 1 %, where
+    # J_m(kρ) ≈ (kρ/2)^m/m!, so the raw ΔC climb ~6 decades with m, and the
     # noise of single coefficients is dominated by near-degenerate low-k
-    # combinations that carry almost no field.  In field units both curves
-    # mean what they say: how much of the measured change each order holds,
-    # against the noise that order's fitted field carries, |A_m L_m| with
-    # Σ_ΔCS = L Lᵀ (Section 4b), as 1σ/2σ/3σ bands.
+    # combinations that carry almost no field.  The whitened statistic is
+    # immune to both, and invariant to any rescaling inside an order — α, the
+    # column normalization and the sheet plane (c → c e^{−kδ}) leave it as is.
     ax = axs2[2]
     bas = res["basis"]
     ms = np.arange(bas["m_max"])
-    A_st = res["design_matrix"]  # the stations' acceleration rows
-
-    def _field_rms_by_order(X):
-        """RMS over the station rows of the order-m field A_m X_m, per m (µGal);
-        X: ΔC (one column) or the factor L (one column per noise direction)."""
-        X = np.asarray(X, float).reshape(len(bas["m"]), -1)
-        out = np.empty(len(ms))
-        for m in ms:
-            cols = bas["m"] == m
-            F = A_st[:, cols] @ X[cols]
-            out[m] = np.sqrt(np.mean(np.sum(F**2, axis=1)))
-        return out / ACC_SCALE
-
-    rms_m = _field_rms_by_order(res["d_coeffs"])
-    lo, hi = float(rms_m.min()), float(rms_m.max())
-    # The uncertainty of the same coefficients, in the SAME units, drawn the
-    # way GLOBAL's fig 4 draws it: as the 1σ/2σ/3σ NOISE FLOOR the signal
-    # stands on.  √diag Σ_ΔCS (gravimeter noise through the fit, Section 4b),
-    # reduced over k exactly as the signal is.
     cov = res.get("cov")
-    rms_sig = None
-    if cov is not None:
-        rms_sig = _field_rms_by_order(cov["L_cs"])
-        lo = min(lo, float(rms_sig.min()))
-        # the frame must hold the 3σ band, or its labels land outside the figure
-        hi = max(hi, 3.0 * float(rms_sig.max()))
-        sigma_bands(ax, ms, rms_sig, labels=False)
-    ax.plot(
-        ms,
-        rms_m,
-        "-o",
-        lw=0.9,
-        ms=4.0,
-        zorder=5,
-        label=r"Signal  $|\Delta\mathbf{g}_m|$",
-        **FIG.marker(COLOR[2]),
-    )
-    if cov is not None:
-        # a proxy handle for the shading: the ramp has no legend entry of its own
-        ax.fill_between(
-            [],
-            [],
-            [],
-            facecolor="0.86",
-            edgecolor="none",
-            label=(r"Noise $\sigma_{\Delta\mathbf{g}_m}$"),
+    if cov is None:  # nothing to whiten with (do_covariance=False)
+        ax.set_axis_off()
+        ax.text(0.5, 0.5, "no covariance", transform=ax.transAxes,
+                ha="center", va="center", fontsize=FIG.FS_NOTE, color="0.45")
+    else:
+        snr_m = whitened_group_rms(
+            res["d_coeffs"], [np.where(bas["m"] == m)[0] for m in ms], T=cov["L_cs"]
         )
+        sigma_bands(ax, ms, np.ones(len(ms)), labels=False)
+        ax.plot(
+            ms,
+            snr_m,
+            "-o",
+            lw=0.9,
+            ms=4.0,
+            zorder=5,
+            label=r"Signal  $\Delta C_m$",
+            **FIG.marker(COLOR[2]),
+        )
+        # a proxy handle for the shading: the bands have no legend entry of their own
+        ax.fill_between([], [], [], facecolor="0.86", edgecolor="none", label="Noise")
         FIG.legend_above(ax, ncol=2, fontsize=FIG.FS_NOTE, columnspacing=1.0)
-    ax.set_yscale("log")
-    # the ramp reaches down to zero, which a log axis cannot show, so the floor
-    # still comes from the CURVE and the 1-sigma level (GLOBAL's fig 4)
-    ax.set_ylim(lo * 0.45, hi * 2.5)
-    ax.set_xticks(ms[:: max(1, len(ms) // 6)])
-    ax.set_xlabel(r"Azimuthal Order $m$  [-]")
-    ax.set_ylabel(rf"RMS Field per Order  [{_UL['acc']}]")
-    # y only: the shading spans x continuously, and vertical grid lines drawn
-    # over it read as structure in the noise (GLOBAL's fig 4 does the same)
-    ax.grid(True, axis="y", which="both")
-    ax.set_axisbelow(True)
-    if rms_sig is not None:
-        sigma_labels(ax, float(rms_sig[-1]))
+        ax.set_yscale("log")
+        # the bands reach down to zero, which a log axis cannot show; the top
+        # always holds the 3σ band, or its labels land outside the figure
+        ax.set_ylim(0.4 * min(1.0, snr_m.min()), 2.5 * max(3.0, snr_m.max()))
+        ax.set_xticks(ms[:: max(1, len(ms) // 6)])
+        ax.set_xlabel(r"Azimuthal Order $m$  [-]")
+        ax.set_ylabel(r"RMS Whitened $\Delta C$ per Order  [$\sigma$]")
+        # y only: the shading spans x continuously, and vertical grid lines drawn
+        # over it read as structure in the noise; major decades only, as
+        # GLOBAL's fig 4
+        ax.grid(True, axis="y")
+        ax.set_axisbelow(True)
+        sigma_labels(ax, 1.0)
     _save(fig2, outdir, "fig2_gravity_change.pdf")
 
     # ── FIGURE 3 — recovered vs true mass change ───────────────────────
