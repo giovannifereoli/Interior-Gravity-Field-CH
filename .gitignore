@@ -1,18 +1,13 @@
-OtherPeopleCode/
-ExtraBadCode/
-test_spiceypy/
-Images/
-
-
+# generated output
+/figures/
+archive/ryugu/extra/figures/
 __pycache__/
-
 *.pyc
-
 *.aux
-
 *.log
-
 *.out
 .DS_Store
-!RyuguPaperResults/extra/data/ryugu_sci/images/
-!RyuguPaperResults/Images/
+
+# kept locally, not tracked
+archive/bad_code/
+other_people_code/
