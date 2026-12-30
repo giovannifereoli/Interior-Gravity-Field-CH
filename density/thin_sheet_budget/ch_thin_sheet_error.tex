@@ -14,16 +14,16 @@
 \begin{document}
 \begin{center}
 {\Large Thin-Sheet Error and the TAG Mass Budget}\\[3pt]
-Giovanni Fereoli \quad 6 October 2026
+Giovanni Fereoli \quad 30 December 2026
 \end{center}
 
 Equation labels in sans serif (e.g.\ \D{z0}) refer to the dissertation~[D].
 $z$ points up, $k=k_{mn}=j_{mn}/(\alpha R^*)$ is the wavenumber of mode
 $(m,n)$ and $\lambda=2\pi/k$ its wavelength.
 
-\section*{Why the error is larger than $\sigma$}
+\section*{Why $\sigma$ is not the whole error}
 The mass is linear in the data: the fit returns
-$\Delta\hat{\mathbf c}=A^+\Delta\mathbf d$ ($A^+$ the truncated-SVD inverse)
+$\Delta\hat{\mathbf c}=A^+\Delta\mathbf d$ ($A^+$ the least-squares inverse, or a truncated SVD)
 and Wahr's inversion sums it, $\Delta\hat M=\mathbf f_M^{\sf T}\Delta\hat{\mathbf c}$.
 Split the data into the field the model assumes ($\mathbf d_0$: the true
 $\Delta\varrho$ as a flat sheet on $z_0$), what the assumptions leave out
@@ -256,8 +256,8 @@ step, and its error is the Gibbs error:
   \label{eq:gibbs}
 \end{equation}
 exactly $\tfrac12$ at the rim, a $9\%$ overshoot on either side, then a
-$1/\text{distance}$ decay (checked numerically for TAG to within 20\%, worst on
-the axis $\rho=0$).
+$1/\text{distance}$ decay (checked numerically for the complete band
+$(\alpha;N)=(6;22)$ to within 20\%, worst on the axis $\rho=0$).
 \words{the three biases are the three factors of~\eqref{eq:wN}. Basis: with
 $N$ zonal modes the footprint edge is drawn as a ramp of width
 $\sim1/k_N$, so mass near the rim counts half and mass a few metres away
@@ -362,16 +362,18 @@ is the estimator's own kernel integrated against the DTMs: no simulation, and
 no knowledge of the true mass.}
 
 \section*{TAG: error budget}
-TAG basis $(\alpha;M,N)=(6;8,22)$, $R^*=8$~m: $k_{\max}=1.65$~m$^{-1}$,
-$\lambda_{\min}=3.8$~m. For $\varepsilon=5\%$, Eq.~\eqref{eq:bound} asks
-$|\Delta h|\le0.67$~m and $|\zeta|\le3$~cm. A typical TAG column (median over
+TAG basis: the normalized set of the global scripts, $\alpha=100$, orders
+$m<6$, one radial mode per $kR^*\in\{\tfrac14,\tfrac12,1,2,\dots,8\}$
+(110 coefficients, 10 of them zonal), $R^*=8$~m: $k_{\max}=1.00$~m$^{-1}$,
+$\lambda_{\min}=6.3$~m. For $\varepsilon=5\%$, Eq.~\eqref{eq:bound} asks
+$|\Delta h|\le1.10$~m and $|\zeta|\le5$~cm. A typical TAG column (median over
 the moved volume) has $|\Delta h|=0.36$~m and $|\zeta|=0.36$~m: the thickness
-passes, the wander fails by $\times12$. So expect a negligible thickness bias
+passes, the wander fails by $\times7$. So expect a negligible thickness bias
 and a wander bias at the percent level.
 
 Each $b_i$ is Eq.~\eqref{eq:bi} with the pipeline's own kernel
-$w=\mathbf h^{\sf T}\mathbf g$ (same 10\,000 field points, same SVD cutoff:
-64 of 352 singular values kept), evaluated at every $0.3$-m DTM column with
+$w=\mathbf h^{\sf T}\mathbf g$ (same 2000 hover stations, acceleration only,
+same plain least squares, no cutoff), evaluated at every $0.3$-m DTM column with
 $dm=\varrho\,\Delta h\,dA$. Running the pipeline's fit on the field of the same
 point masses gives the same numbers; the mesh row is the gap between these
 point masses and the polyhedral field of the real run.
@@ -380,65 +382,53 @@ point masses and the polyhedral field of the real run.
 \toprule
 source of error & in $\sigma$? & $b_i$ (uniform $\varrho$) & bound, any $\varrho$\\
 \midrule
-noise & yes & $\pm0.31\%$ ($1\sigma=87$~kg) & \\
-thickness, Eq.~\eqref{eq:th} & no & $-0.13\%$ & $2\%$\\
-wander, Eq.~\eqref{eq:wa} & no & $+2.40\%$ & $73\%$\\
-basis: band limit $+$ SVD cutoff & no & $+2.77\%$ & $54\%$\\
-material outside $R^*$ & no & $+0.08\%$ & $25\%$\\
-mesh vs point masses & no & $+0.19\%$ & --\\
+noise & yes & $\pm20.2\%$ ($1\sigma=5.7\times10^3$~kg) & \\
+thickness, Eq.~\eqref{eq:th} & no & $-0.01\%$ & $4\%$\\
+wander, Eq.~\eqref{eq:wa} & no & $-8.03\%$ & $108\%$\\
+basis: band limit $+$ fit & no & $+3.88\%$ & $106\%$\\
+material outside $R^*$ & no & $+0.36\%$ & $5\%$\\
+mesh vs point masses & no & $+0.05\%$ & --\\
 \midrule
-sum & & $+5.31\%$ & $\kappa=104\%$\\
-actual error $\Delta\hat M-\Delta M$ & & $+5.30\%$ ($17\sigma$) & \\
+sum & & $-3.75\%$ & $\kappa=160\%$\\
+actual error $\Delta\hat M-\Delta M$ & & $-3.75\%$ ($0.19\sigma$) & \\
 \bottomrule
 \end{tabular}\par}
 \smallskip
 The last column is $\int|\Delta w|\,|dm|/|\Delta M|$ for each row; $\kappa$ is
 the same integral for the whole $w-1_{R^*}$, smaller than the sum of the rows.
-With uniform density, Eq.~\eqref{eq:final} gives $\sigma_{\rm sys}=5.6\%$ and
+With uniform density, Eq.~\eqref{eq:final} gives $\sigma_{\rm sys}=12.3\%$ and
 \begin{equation}
-  \Delta M=-2.98\times10^4~\text{kg}\ \pm87~\text{kg (stat)}\ \pm1.7\times10^3~\text{kg (sys)},
+  \Delta M=-2.72\times10^4~\text{kg}\ \pm5.7\times10^3~\text{kg (stat)}\ \pm3.5\times10^3~\text{kg (sys)},
 \end{equation}
-which contains the true $-2.83\times10^4$~kg: $5.3\%\le5.6\%+2(0.31\%)$. A
+which contains the true $-2.83\times10^4$~kg: $3.8\%\le12.3\%+2(20.2\%)$. A
 density that varies by $\pm\delta_\varrho$ between columns adds up to
-$1.04\,\delta_\varrho$: $\pm10\%$ in density allows $10\%$ more in $\Delta M$.
+$1.60\,\delta_\varrho$: $\pm10\%$ in density allows $16\%$ more in $\Delta M$.
 
-\textbf{Why $\kappa\approx1$.} TAG moved far more mass than it removed:
+\textbf{Why $\kappa>1$.} TAG moved far more mass than it removed:
 $M_{\rm moved}=7.3\,|\Delta M|$ over the patch ($4.1|\Delta M|$ excavated,
-$3.2|\Delta M|$ deposited). The kernel error averaged over the moved mass is
-$0.14$, and $0.14\times7.3=1.04$. Uniform density makes excavation and
-deposition cancel to $5\%$; without it nothing forces them to.
+$3.2|\Delta M|$ deposited), only $1.5|\Delta M|$ of it inside $R^*$. The kernel
+error averaged over the moved mass is $0.22$, and $0.22\times7.3=1.60$. Uniform
+density makes excavation and deposition cancel to $4\%$; without it nothing
+forces them to.
 
 \par{\centering\includegraphics[width=\linewidth]{ch_thin_sheet_kernel.pdf}\par}
-{\small Mass kernel on the sheet plane versus distance from the TAG centre.
-Black: a perfect estimator. Blue: the closed form~\eqref{eq:wN} with the Gibbs
-envelope~\eqref{eq:gibbs}. Orange: the pipeline's kernel, mean $\pm$ s.d.\ over
+{\small Mass kernel versus distance from the TAG centre. Black: a perfect
+estimator. Blue: the pipeline's kernel on the sheet plane; vermillion: at the
+column middles (the gap between the two is the wander). Mean $\pm$ s.d.\ over
 each 0.5-m ring of DTM columns. Grey: where the moved mass is.\par}
 
-\textbf{The basis error.} The closed form~\eqref{eq:wN} gives the band limit
-alone: $-1.94\%$ from mass inside $R^*$ and $+1.07\%$ from outside, both from
-the Gibbs ramp at the rim. The pipeline gives $+2.77\%$ and $+0.08\%$. The
-difference is the fit. The 352 modes cannot match the sheet's field exactly at
-the field points (5\% of it is left in the residual even without noise), so
-the fit bends the coefficients, the zonal ones included, to make up the rest
-(aliasing). In the figure this is the $\pm0.3$--$0.5$ scatter of $w$ around
-$w_N$ inside $R^*$. The SVD cutoff decides how much gets through. Without
-noise:
-\par{\centering\small
-\begin{tabular}{lrrrr}
-\toprule
-SVD cutoff (values kept of 352) & $8.3\times10^{-3}$ (64) & $10^{-4}$ (119) & $10^{-6}$ (164) & $10^{-8}$ (205)\\
-\midrule
-$b_{\rm basis}$ & $+2.77\%$ & $+0.66\%$ & $-18.5\%$ & $+18.0\%$\\
-$\sum b_i$ & $+5.1\%$ & $+1.8\%$ & $-21.6\%$ & $-34.5\%$\\
-$\kappa$ & $1.04$ & $1.87$ & $2.67$ & $5.37$\\
-\bottomrule
-\end{tabular}\par}
-\smallskip
-A looser cutoff first lowers the bias, then lets aliasing through, and
-$\kappa$ grows throughout. With the exact projection and all 22 zonal modes
-($w_N$, no cutoff), the wander alone is $+211\%$ and $\kappa=12$: the cutoff
-is what removes the large $e^{k_n\zeta}$ of the short modes. The noise-only
-$\sigma$ cannot choose the cutoff; the kernel can.
+\textbf{The basis error.} The closed forms~\eqref{eq:wN}--\eqref{eq:cs} need a
+complete band, the first $N$ zonal zeros. The TAG set has one radial mode per
+$kR^*$, ten zonal modes out of the 254 zeros below $k_{\max}$ on the
+$\alpha R^*=800$-m disk; projected on those ten, the footprint gives
+$w_N\approx0.04$ under it, so~\eqref{eq:wN} says nothing about this estimator.
+The least-squares fit on the stations is local, not a projection on the disk,
+and only the kernel measures it. On the sheet plane it averages $0.96$ inside
+$R^*$ (s.d.\ $0.70$) and $0.005$ outside (s.d.\ $0.04$): the right mean, but
+the ring means swing between $0$ and $2$ (figure), because ten radial modes
+draw the step as a few broad oscillations. Integrated against the moved mass
+this is $+3.88\%$ inside and $+0.36\%$ outside. Plain least squares has no
+cutoff to tune.
 
 \textbf{Formulas against the kernel.}
 \par{\centering\small
@@ -446,44 +436,34 @@ $\sigma$ cannot choose the cutoff; the kernel can.
 \toprule
 term & formula, TAG inputs & formula & exact (kernel)\\
 \midrule
-band limit, inside $R^*$ & Eq.~\eqref{eq:rim}, $\bar\mu_{\rm in}=0.39\,\bar\mu_*$ & $-2.18\%$ & $-1.94\%$\\
-band limit, outside $R^*$ & Eq.~\eqref{eq:rim}, $\bar\mu_{\rm out}=0.22\,\bar\mu_*$ & $+1.25\%$ & $+1.07\%$\\
-band limit, total & bound~\eqref{eq:cs}, $T_N=3.34$~m & $\le6.3\%$ & $-0.87\%$\\
-fit: aliasing $+$ cutoff & none & -- & $+3.72\%$\\
-thickness & Eq.~\eqref{eq:cell} & $-0.12\%$ & $-0.13\%$\\
-cell vs point ($a=0.30$~m) & Eq.~\eqref{eq:cell} & $-0.03\%$ & \\
+thickness & Eq.~\eqref{eq:cell} & $-0.03\%$ & $-0.01\%$\\
+cell vs point ($a=0.30$~m) & Eq.~\eqref{eq:cell} & $-0.07\%$ & \\
 \bottomrule
 \end{tabular}\par}
 \smallskip
-The rim formula is within 20\% of the exact band-limit terms. At TAG's rim
-the mass per area is $0.39\,\bar\mu_*$ just inside and $0.22\,\bar\mu_*$ just
-outside; the jump, $0.17\,\bar\mu_*$, times $2/(\pi k_NR^*)=0.056$ gives
-$-0.9\%$. The rigorous bound~\eqref{eq:cs} is $6.3\%$ ($\bar\mu$ in rings one
-grid cell wide; 18\% of its norm lies above the band). The fit, pipeline minus
-exact projection ($+2.85\%-(-0.87\%)$), has no formula and is the largest part
-of the basis term. The cell term is $-0.03\%$ (at most $(k_{\max}a)^2/24=1\%$
-per mode); the rest of the mesh row, $+0.2\%$, is where the 0.3-m DTM height
-maps and the meshes differ, a mass-map error covered by the caveat below.
+Both are negligible: no mode is off by more than $(k_{\max}a)^2/24=0.4\%$, and
+the mesh row, $+0.05\%$, is where the 0.3-m DTM height maps and the meshes
+differ, a mass-map error covered by the caveat below.
 
 \textbf{Caveats.} The $b_i$ assume uniform $\varrho$ and exact DTMs. Any error
 $\delta m$ in the mass map adds at most $\int|w-1_{R^*}|\,|\delta m|$ (for a
-DTM error $\delta h$, put $|\delta h|$ for $|\Delta h|$ in $\kappa$). $0.9\%$ of the
-field points are within 0.5~m of the sheet, where $w$ is grainy.
-$0.14\%$ of the field points lie below $z_0$ (down to $-0.21$~m). One random
-draw of field points; $w$ depends on where they are.
+DTM error $\delta h$, put $|\delta h|$ for $|\Delta h|$ in $\kappa$). The lowest
+station is $0.74$~m above $z_0$, and none is below it. One random draw of the
+2000 stations; $w$ depends on where they are.
 
-\textbf{So:} the noise is $0.3\%$ and the systematics $5.6\%$; that is why the
-error is $17\sigma$ and not $1\sigma$. Half of the systematics is the thin
-sheet, almost all of it the wander, as the conditions predicted; the thickness
-is $-0.1\%$. The other half is the basis, mostly the fit (aliasing and
-cutoff): the band limit alone is $-0.9\%$. The analytical upper bound is
+\textbf{So:} the noise is $20\%$ and the systematics $12\%$; the error,
+$-3.8\%$, is $0.19\sigma$. Two thirds of the systematics is the thin sheet,
+almost all of it the wander ($-8.0\%$), as the conditions predicted; the
+thickness is $-0.01\%$. The rest is the basis ($+3.9\%$), of the opposite sign,
+so the two partly cancel. The analytical upper bound is
 \begin{equation}
-  |\Delta\hat M-\Delta M|\le5.6\%+1.04\,\delta_\varrho+0.6\%\quad\text{of }|\Delta M|,
+  |\Delta\hat M-\Delta M|\le12.3\%+1.60\,\delta_\varrho+40.3\%\quad\text{of }|\Delta M|,
 \end{equation}
-so the TAG mass is as good as the uniform-density assumption. Every $b_i$
-comes from the DTMs, so it can also be removed instead of quoted: the terrain
-refinement, which puts the sheet on the real surface, takes $\Delta M$ from
-$+5.3\%$ to $+1.1\%$.
+so the TAG mass is limited by the noise first, then by the uniform-density
+assumption. Every $b_i$ comes from the DTMs, so it can also be removed instead
+of quoted; the pipeline's terrain refinement, which puts the sheet on the real
+surface, stops before its first pass here (that pass raises the data residual)
+and leaves $\Delta M$ at $-3.75\%$.
 
 \vspace{4pt}
 {\small [D] G.~Fereoli, \emph{Dissertation, Part~2: Cylindrical Harmonics},
