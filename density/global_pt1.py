@@ -72,9 +72,11 @@ Noise (see NOISE MODEL)
 -----------------------
 ONE back-of-envelope Doppler OD budget for both blocks: σ_v per count of Δt
 turned into acceleration estimates over track segments as long as the altitude.
-SH: OD_HOME_DAYS at the SH_R_HOME_KM home orbit → σ(C̄nm) per degree (diagonal on a
-uniformly covered sphere).  CH: OD_N_PASS low passes 3 km over each cylinder →
-white σ_g on the samples.  Neither depends on the truth.  The analytic
+SH: the tracking time at the SH_R_HOME_KM home orbit → σ(C̄nm) per degree
+(diagonal on a uniformly covered sphere).  CH: OD_N_PASS low passes 3 km over
+each cylinder → white σ_g on the samples.  EQUAL TIME: the SH block is credited
+with OD_HOME_DAYS plus the whole duration of every sortie the CH block flies, so
+SH alone and SH+CH spend the same days tracking.  Neither depends on the truth.  The analytic
 covariance and the Monte-Carlo fits are fed the SAME (A, σ) blocks, so they
 describe one estimator.
 
@@ -109,7 +111,7 @@ Constant-density bulk, unit mass:
 """
 
 from __future__ import annotations
-import os, math, io, time, warnings, unicodedata
+import os, math, io, time, warnings, unicodedata, contextlib
 from dataclasses import dataclass
 import numpy as np
 import matplotlib as mpl
@@ -1142,10 +1144,16 @@ def com_offset(beta, P):
 # and the information of all the estimates is spread evenly over what the
 # block measures.
 #
-#   SH  the home orbit, circular at r_h = SH_R_HOME_KM, tracked OD_HOME_DAYS
-#       (`sh_budget`): h = r_h − R* (the altitude above the Brillouin sphere,
-#       the closest the orbit comes to the mass), v = √(GM/r_h), n_est = D/τ
-#       estimates.  On a uniformly covered sphere least squares is diagonal in
+#   SH  the home orbit, circular at r_h = SH_R_HOME_KM (`sh_budget`), tracked
+#       for D = OD_HOME_DAYS + OD_N_PASS·Σ T_sortie over the cylinders: EQUAL
+#       TIME.  Every low pass is one sortie, an ellipse from the home orbit
+#       down to r_p and back (`sortie_orbit`, period T_sortie), and the CH
+#       block keeps only the 2R/v it spends over its cylinder.  The rest of
+#       the sortie is tracked too and is credited to SH as home-orbit time, so
+#       SH alone and SH+CH cost the same days of tracking (pt1: 7 + 16.7 d;
+#       pt2's six cylinders: 7 + 113 d).  h = r_h − R* (the altitude above the
+#       Brillouin sphere, the closest the orbit comes to the mass),
+#       v = √(GM/r_h), n_est = D/τ estimates.  On a uniformly covered sphere least squares is diagonal in
 #       the fully-normalized C̄nm (`sh_noise`):
 #           σ(C̄nm) = √3 σ_a / (√n_est · a_n),
 #           a_n = (GM/r_h²) (R*/r_h)^n √((n+1)(2n+1)),
@@ -1173,13 +1181,33 @@ def com_offset(beta, P):
 GM_EROS_SI = 4.4621e5  # m³/s² (Miller et al. 2002)
 UGAL = 1.0e-8 / (GM_EROS_SI / (LU_KM * 1e3) ** 2)  # 1 µGal in GLOBAL acceleration units
 SH_R_HOME_KM = 50.0  # home orbit radius: NEAR's 50-km mapping orbit (it also flew 35 km)
-OD_HOME_DAYS = 7.0  # days tracked at the home orbit (the SH data)
+OD_HOME_DAYS = 7.0  # days at the home orbit BEFORE the sorties (SH gets the sortie days too)
 OD_SIGMA_V = 1.0e-4  # m/s, X-band Doppler noise per count
 OD_DT_COUNT = 60.0  # s, Doppler count length
 OD_PERI_H_KM = 3.0  # km, sortie periapsis above the cylinder base
 OD_N_PASS = 30  # low passes over each cylinder
 OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor
 _CH_MODELS = {}
+# the constants a budget sweep may change (`budget_override`); ch_model_for keys
+# its cache on them, since σ_g and the whitening operator depend on every one
+BUDGET_KEYS = ("SH_R_HOME_KM", "OD_HOME_DAYS", "OD_SIGMA_V", "OD_DT_COUNT",
+               "OD_PERI_H_KM", "OD_N_PASS", "OD_SIGMA_SA")
+
+
+@contextlib.contextmanager
+def budget_override(**kw):
+    """Run a block with some OD budget constants changed (BUDGET_KEYS only),
+    restoring them afterwards, also on error."""
+    g = globals()
+    bad = set(kw) - set(BUDGET_KEYS)
+    if bad:
+        raise KeyError(f"not a budget constant: {sorted(bad)}")
+    old = {k: g[k] for k in kw}
+    g.update(kw)
+    try:
+        yield
+    finally:
+        g.update(old)
 
 
 def doppler_accel_sigma(h_m, v):
@@ -1190,13 +1218,28 @@ def doppler_accel_sigma(h_m, v):
     return math.hypot(s_dop, OD_SIGMA_SA), tau, s_dop
 
 
-def sh_budget(Rref):
-    """The home-orbit budget behind the SH σ (see the NOISE MODEL note), SI."""
+def sortie_orbit(cyl):
+    """The ellipse of one low pass over `cyl`: periapsis r_p = |centre| +
+    OD_PERI_H_KM, apoapsis the home orbit.  (r_p, r_a, periapsis speed, period), SI."""
+    r_p = float(np.linalg.norm(cyl.center)) * LU_KM * 1e3 + OD_PERI_H_KM * 1e3
+    r_a = SH_R_HOME_KM * 1e3
+    v_p = math.sqrt(2.0 * GM_EROS_SI * r_a / (r_p * (r_a + r_p)))
+    period = 2.0 * math.pi * math.sqrt((0.5 * (r_p + r_a)) ** 3 / GM_EROS_SI)
+    return r_p, r_a, v_p, period
+
+
+def sh_budget(Rref, cyls):
+    """The home-orbit budget behind the SH σ (see the NOISE MODEL note), SI.
+    EQUAL TIME: the days tracked are OD_HOME_DAYS plus the OD_N_PASS sorties
+    flown over every cylinder in `cyls` (pass [] for the home orbit alone)."""
     r_h, Rs = SH_R_HOME_KM * 1e3, Rref * LU_KM * 1e3
     v = math.sqrt(GM_EROS_SI / r_h)
     s_a, tau, _ = doppler_accel_sigma(r_h - Rs, v)
+    sortie_days = OD_N_PASS * sum(sortie_orbit(c)[3] for c in cyls) / 86400.0
+    days = OD_HOME_DAYS + sortie_days
     return dict(r_h=r_h, R=Rs, h_km=(r_h - Rs) / 1e3, v=v, tau=tau, sigma_a=s_a,
-                sigma_a_ugal=s_a / 1e-8, n_est=OD_HOME_DAYS * 86400.0 / tau)
+                sigma_a_ugal=s_a / 1e-8, days=days, sortie_days=sortie_days,
+                n_cyl=len(cyls), n_est=days * 86400.0 / tau)
 
 
 def sh_degrees(n_coef, Lmin=SH_LMIN):
@@ -1205,10 +1248,11 @@ def sh_degrees(n_coef, Lmin=SH_LMIN):
     return deg[: int(n_coef)]
 
 
-def sh_noise(n_coef, Rref, Lmin=SH_LMIN):
+def sh_noise(n_coef, Rref, *, cyls, Lmin=SH_LMIN):
     """σ of every packed SH coefficient, from the home-orbit Doppler budget:
-    √3 σ_a / (√n_est · a_n) (see the NOISE MODEL note)."""
-    b = sh_budget(Rref)
+    √3 σ_a / (√n_est · a_n) (see the NOISE MODEL note).  `cyls` are the
+    cylinders whose sorties add to the SH tracking time (equal time)."""
+    b = sh_budget(Rref, cyls)
     n = sh_degrees(n_coef, Lmin).astype(float)
     a_n = GM_EROS_SI / b["r_h"] ** 2 * (b["R"] / b["r_h"]) ** n * np.sqrt((n + 1) * (2 * n + 1))
     return math.sqrt(3.0) * b["sigma_a"] / (math.sqrt(b["n_est"]) * a_n)
@@ -1221,10 +1265,8 @@ def od_accel_budget(cyl, n_pts):
     Returns a dict in SI and µGal; 'sigma_g' is in GLOBAL units.
     """
     R = cyl.radius * LU_KM * 1e3
-    r_p = np.linalg.norm(cyl.center) * LU_KM * 1e3 + OD_PERI_H_KM * 1e3
-    r_a = SH_R_HOME_KM * 1e3
+    r_p, _, v, _ = sortie_orbit(cyl)
     h = OD_PERI_H_KM * 1e3
-    v = math.sqrt(2.0 * GM_EROS_SI * r_a / (r_p * (r_a + r_p)))
     s_a, tau, s_dop = doppler_accel_sigma(h, v)
     s_g = s_a * math.sqrt(3.0 * n_pts * h / (2.0 * R * OD_N_PASS))
     return dict(R_km=R / 1e3, r_p_km=r_p / 1e3, h_km=h / 1e3, v=v, tau=tau,
@@ -1238,7 +1280,8 @@ def ch_model_for(cyl, obs):
     coefficients, with the Doppler budget that set σ_g."""
     Rk = None if cyl.R is None else tuple(np.round(np.asarray(cyl.R), 12).ravel())
     key = (tuple(np.round(np.asarray(cyl.center), 12)), cyl.radius, cyl.height, cyl.alpha,
-           Rk, obs.shape, round(float(np.sum(obs)), 12))
+           Rk, obs.shape, round(float(np.sum(obs)), 12),
+           tuple(globals()[k] for k in BUDGET_KEYS))
     if key not in _CH_MODELS:
         bud = od_accel_budget(cyl, len(obs))
         chm = CHN.CHSolution(cyl, obs, bud["sigma_g"], alpha=cyl.alpha)
@@ -1255,11 +1298,13 @@ def _kr_label():
     return ", ".join(lo + [f"{hi[0]:g}…{hi[-1]:g}"])
 
 
-def sh_budget_report(Rref, sig_sh, Lmin, Lmax, indent="  "):
+def sh_budget_report(Rref, sig_sh, Lmin, Lmax, cyls, indent="  "):
     """One paragraph on the SH block: the home-orbit budget and its σ."""
-    b = sh_budget(Rref)
+    b = sh_budget(Rref, cyls)
     print(
-        f"{indent}SH data: {OD_HOME_DAYS:g} days at r_h = {SH_R_HOME_KM:g} km  (Doppler "
+        f"{indent}SH data: {b['days']:.1f} days at r_h = {SH_R_HOME_KM:g} km  "
+        f"(equal time: {OD_HOME_DAYS:g} d home + {b['sortie_days']:.1f} d of the "
+        f"{OD_N_PASS * b['n_cyl']} CH sorties)\n{indent}  (Doppler "
         f"{OD_SIGMA_V * 1e3:g} mm/s per {OD_DT_COUNT:g} s; h = r_h − R* = {b['h_km']:.1f} km, "
         f"v = {b['v']:.2f} m/s, τ = h/v = {b['tau']:.0f} s,\n{indent}  σ_a = "
         f"{b['sigma_a_ugal']:.2f} µGal per segment, {b['n_est']:.0f} segments)  →  "
@@ -1837,7 +1882,8 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
       `sig_sh`/`sig_ch` are fixed (built once from the nominal truth), and a
       linear model with fixed weights has covariance (A^T W A)^-1, which
       contains no truth.  Under the one-Doppler budget (50-km home orbit,
-      7 days) σ = 2.8e-5 (SH), 1.1e-5 (CH), 8.7e-6 (SH+CH) at every grid point.
+      equal time: 7 + 16.7 days) σ = 1.5e-5 (SH), 1.1e-5 (CH), 6.9e-6 (SH+CH)
+      at every grid point.
     * THAT SIGMA IS THE ANALYTIC ONE: the MC markers of fig 2b sit on the
       (A^T W A)^-1 lines over the whole grid.  The floor needs no fitting.
     * SO THE RMS ERROR IS REPORTED, NOT THE MEAN.  The estimator is unbiased —
@@ -2079,7 +2125,7 @@ def truth_mc_masses(
     A_sh = A_stokes_contrast(P, bulk, SH_LMIN, Lmax, Rref)
     A_ch = ch_op @ A_field_contrast(P, bulk, obs)
     # σ comes from the OD budget, not from the truth: one set for every interior
-    blocks = case_blocks(A_sh, sh_noise(A_sh.shape[0], Rref), A_ch, chm.sigma)
+    blocks = case_blocks(A_sh, sh_noise(A_sh.shape[0], Rref, cyls=[cyl]), A_ch, chm.sigma)
     sig = {k: np.empty((n_truth, len(P))) for k in CASES}
     dev = {k: np.empty((n_truth, len(P))) for k in CASES}
     bulk_sig = {k: np.empty(n_truth) for k in CASES}
@@ -2321,7 +2367,7 @@ def truth_mc_position(
     pts = pts_all[:, 0, :]  # the CH target's draws — what fig 3(b) maps
     ch_op = chm.op
     # σ comes from the OD budget, not from the truth: one set for every interior
-    s_sh, s_ch = sh_noise(_sh_count(Lmax), Rref), chm.sigma
+    s_sh, s_ch = sh_noise(_sh_count(Lmax), Rref, cyls=[cyl]), chm.sigma
     axis = cyl.rot() @ np.array([0.0, 0.0, 1.0])
     err = {k: np.empty(n_truth) for k in CASES}
     # …and the SAME error for every anomaly, plus the analytic 1σ that predicts
@@ -2775,10 +2821,9 @@ def results_report(res, tex=True):
     print(
         f"  ⇒ CH alone beats SH alone over {100.0*np.sum(ratio < 1)/ratio.size:.0f}% "
         f"of the cross-section: up to\n    {1.0/ratio.min():.0f}× better under the "
-        f"patch, {_worst_clause(ratio, 'on the far side')}.  The two do "
-        f"not\n    differ in QUALITY, they differ in SHAPE — one flat field of "
-        f"view against one\n    sharp peak — which is why the joint fit is worth "
-        f"making."
+        f"patch, {_worst_clause(ratio, 'on the far side')}.  SH is one flat "
+        f"field of view,\n    CH one sharp peak, which is why the joint fit is "
+        f"worth making."
     )
     # ── TABLE 5b — the same reach, for POSITION ───────────────────────────
     rp = rm["sigma_pos"]
@@ -2932,7 +2977,7 @@ def run_experiment(
     # the measured totals (bulk + anomalies) only feed the spectra.
     y_sh_tot = sh_coefficients_total(beta_true, P, bulk, SH_LMIN, Lmax_sh, Rref)
     y_ch_tot = ch_coefficients_total(beta_true, P, bulk, obs, ch_op)
-    sig_sh = sh_noise(A_sh.shape[0], Rref)
+    sig_sh = sh_noise(A_sh.shape[0], Rref, cyls=[cyl])
     sig_ch = chm.sigma
     blocks = case_blocks(A_sh, sig_sh, A_ch, sig_ch)
     if verbose:
@@ -2946,7 +2991,7 @@ def run_experiment(
             "  [no Σβ=1 row — the mass budget is structural]"
         )
         print("  noise: one Doppler OD budget for both blocks (NOISE MODEL)")
-        sh_budget_report(Rref, sig_sh, SH_LMIN, Lmax_sh)
+        sh_budget_report(Rref, sig_sh, SH_LMIN, Lmax_sh, [cyl])
         ch_model_report(chm)
         print(
             f"  step 1 check: total field predicted at {s1['n_test']} held-out points, "
@@ -5382,7 +5427,7 @@ def sweep_lmax_sh(res, L_values=None, verbose=True):
     # the first `_sh_count(L)` rows ARE the degree-L truncation.
     cs_top = bulk.stokes(SH_LMIN, Ltop, Rref)
     A_sh_top = A_stokes(P, SH_LMIN, Ltop, Rref) - cs_top[:, None]
-    sig_sh_top = sh_noise(len(cs_top), Rref)
+    sig_sh_top = sh_noise(len(cs_top), Rref, cyls=[res["cyl"]])
 
     # The CH block does not depend on L_SH at all — that is the point of the
     # comparison — so it is built once and reused at every degree.  CH-only is
@@ -5613,6 +5658,116 @@ def make_sweep_plots(sw, outdir=FIG_DIR):
 # MAIN
 # ═══════════════════════════════════════════════════════════════════════════
 
+# ═══════════════════════════════════════════════════════════════════════════
+# TABLE 7 — budget regime map: which OD assumptions decide SH vs CH
+# ═══════════════════════════════════════════════════════════════════════════
+# Under EQUAL TIME (NOISE MODEL) every extra pass also lengthens the SH data by
+# one sortie, so tracking MORE or LESS moves both blocks together and the gain
+# saturates at the ratio of their information per sortie hour; home-orbit days
+# only add to SH.  The unmodelled-acceleration floor is different: it is ~40%
+# of the SH segment noise (0.27 µGal, 2.9-h segments at 50 km) and nothing
+# next to the CH one (44 µGal), so it is the lever that can move the DEEP
+# result.  The map is printed so the comparison is read as a regime, not as one
+# tuned point.  Nominal first; one constant changed per row.
+BUDGET_SWEEP = (
+    ("nominal", {}),
+    ("home orbit 0 d", dict(OD_HOME_DAYS=0.0)),
+    ("home orbit 30 d", dict(OD_HOME_DAYS=30.0)),
+    ("home orbit 90 d", dict(OD_HOME_DAYS=90.0)),
+    ("10 passes per cylinder", dict(OD_N_PASS=10)),
+    ("100 passes per cylinder", dict(OD_N_PASS=100)),
+    ("1000 passes per cylinder", dict(OD_N_PASS=1000)),
+    ("floor 3e-9 m/s²", dict(OD_SIGMA_SA=3e-9)),
+    ("floor 1e-8 m/s²", dict(OD_SIGMA_SA=1e-8)),
+    ("floor 3e-8 m/s²", dict(OD_SIGMA_SA=3e-8)),
+)
+
+
+def budget_sweep(res, settings=BUDGET_SWEEP):
+    """
+    Analytic mass and position σ of every anomaly, in all three observation
+    models, at the nominal interior, for each OD budget in `settings`.  The
+    same calls as the L_SH sweep at L = Lmax_sh: step 1 is rebuilt per budget
+    (the cache is keyed on the budget constants), masses with positions known,
+    positions with masses known.
+    """
+    P, beta_true, bulk = res["P"], res["beta_true"], res["bulk"]
+    obs, cyl, Rref, Lmax = res["obs"], res["cyl"], res["Rb"], res["Lmax_sh"]
+    A_sh = A_stokes_contrast(P, bulk, SH_LMIN, Lmax, Rref)
+    A_f = A_field_contrast(P, bulk, obs)
+    rows = []
+    for label, kw in settings:
+        with budget_override(**kw):
+            chm = ch_model_for(cyl, obs)
+            sig_sh = sh_noise(A_sh.shape[0], Rref, cyls=[cyl])
+            blk = case_blocks(A_sh, sig_sh, chm.op @ A_f, chm.sigma)
+            C_pos = position_covariance_joint(
+                P, obs, sig_sh, chm.sigma, Lmax, Rref, chm.op,
+                masses=beta_true, prior_sigma=POS_PRIOR_SIGMA,
+            )
+            rows.append(dict(
+                label=label,
+                changed=next(iter(kw), None),
+                days=sh_budget(Rref, [cyl])["days"],
+                sa_sh=sh_budget(Rref, [cyl])["sigma_a_ugal"],
+                sg_ch=chm.budget["sigma_g_ugal"],
+                mass={k: posterior_sigma(mass_fraction_covariance(
+                    blk[k], prior_sigma=PRIOR_SIGMA)) for k in CASES},
+                pos={k: np.array([posterior_norm(C_pos[k][3*j:3*j+3, 3*j:3*j+3])
+                                  for j in range(len(P))]) for k in CASES},
+            ))
+    return dict(rows=rows, names=res["names"], target=res["target"],
+                cases=(SH_ONLY, CH_ONLY, SH_CH))
+
+
+WIN_MARGIN = 1.1  # a gain within 10% of 1 is a tie, not a win
+
+
+def budget_sweep_report(bs, i_deep=None, ch_label="CH"):
+    """
+    TABLE 7.  Gains against SH alone for the CH target and for one deep
+    anomaly (default: the one CH alone serves worst at the nominal budget),
+    then which budgets let CH alone beat SH on the deep one.  pt2 passes its
+    network cases and its deep anomaly through the same printer.
+    """
+    rows, names, tgt = bs["rows"], bs["names"], bs["target"]
+    sh, ch, jt = bs["cases"]
+    g = lambda r, q, k, j: r[q][sh][j] / r[q][k][j]
+    if i_deep is None:
+        others = [j for j in range(len(names)) if j != tgt]
+        i_deep = min(others, key=lambda j: g(rows[0], "mass", ch, j))
+    print(f"\n{SEP}")
+    print("  TABLE 7 — OD budget regime map: gain vs SH, nominal interior, analytic")
+    print(SEP)
+    print(f"  target = {names[tgt]},  deep = {names[i_deep]};  one constant "
+          f"changed per row, EQUAL TIME throughout")
+    print(f"  (SH gets the home orbit plus every sortie).  Masses with positions "
+          f"known, positions with masses known.")
+    head = (f"  {'budget':26s} {'SH days':>8} {'σ_a SH':>7} {'σ_g CH':>7} |"
+            f"{'mass: target':>15} {'':>7} {'deep':>9} {'':>7} |"
+            f"{'position: target':>17} {'':>7} {'deep':>9} {'':>7}")
+    sub = (f"  {'':26s} {'':>8} {'µGal':>7} {'µGal':>7} |"
+           + f"{jt:>15} {ch_label:>7} {jt:>9} {ch_label:>7} |"
+           + f"{jt:>17} {ch_label:>7} {jt:>9} {ch_label:>7}")
+    print(head); print(sub)
+    for r in rows:
+        cells = []
+        for q, w in (("mass", 15), ("pos", 17)):
+            cells.append(f"{_gain(g(r, q, jt, tgt)):>{w}} {_gain(g(r, q, ch, tgt)):>7} "
+                         f"{_gain(g(r, q, jt, i_deep)):>9} {_gain(g(r, q, ch, i_deep)):>7}")
+        print(f"  {r['label']:26s} {r['days']:8.1f} {r['sa_sh']:7.2f} "
+              f"{r['sg_ch']:7.0f} |" + " |".join(cells))
+    win = [r["label"] for r in rows if g(r, "mass", ch, i_deep) > WIN_MARGIN]
+    print(f"  ⇒ {ch_label} alone beats SH alone on the deep mass ({names[i_deep]}) by more "
+          f"than {100 * (WIN_MARGIN - 1):.0f}% only at:\n    "
+          f"{', '.join(win) if win else 'none of these budgets'}.")
+    for what, keys in (("tracking time (home days, passes)", ("OD_HOME_DAYS", "OD_N_PASS")),
+                       ("unmodelled-acceleration floor", ("OD_SIGMA_SA",))):
+        v = [g(r, "mass", ch, i_deep) for r in rows if r["changed"] in keys or r["changed"] is None]
+        print(f"  ⇒ {what}: deep mass, {ch_label} alone, spans "
+              f"{_gain(min(v))} – {_gain(max(v))} vs SH (nominal included).")
+
+
 if __name__ == "__main__":
     res = run_experiment(
         Lmax_sh=6,  # observable spherical-harmonic degree (tracking limit)
@@ -5626,6 +5781,8 @@ if __name__ == "__main__":
     sw = sweep_lmax_sh(res)
     sweep_report(sw)
     make_sweep_plots(sw, outdir=FIG_DIR)
+    # TABLE 7: printed only, no figure
+    budget_sweep_report(budget_sweep(res))
 
     print(f"\nSaved to {FIG_DIR}/ (one file per panel):")
     for _f in (
@@ -5653,5 +5810,7 @@ if __name__ == "__main__":
         print("  " + _f)
     print("Done.")
     # every figure at once, the sweep ones included: `make_plots` used to
-    # call this itself, before `make_sweep_plots` had drawn anything
-    plt.show()
+    # call this itself, before `make_sweep_plots` had drawn anything.  Skipped
+    # headless (MPLBACKEND=Agg), where it can only warn.
+    if mpl.get_backend().lower() != "agg":
+        plt.show()

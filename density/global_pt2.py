@@ -603,6 +603,9 @@ def case_blocks(pre, A_sh, sig_sh, sig_ch, n_cyl, c0, c1):
     reach map, where SH is a broad flat field and the network a set of sharp
     peaks.
     """
+    # ONE sig_sh for every case: the campaign lasts the same days in all five
+    # (home orbit + every sortie, G NOISE MODEL "equal time"); the cases differ
+    # only in which low passes the CH block keeps.
     base = [(A_sh, sig_sh)]
     ch = [(pre[k]["A"], sig_ch[k]) for k in range(n_cyl)]
     return {
@@ -673,7 +676,8 @@ def truth_mc_masses_net(
     pre = precompute_ch(P, bulk, net)
     # σ comes from the OD budget, not from the truth: one set for every interior
     cases = case_blocks(
-        pre, A_sh, G.sh_noise(A_sh.shape[0], Rref), [q["chm"].sigma for q in pre],
+        pre, A_sh, G.sh_noise(A_sh.shape[0], Rref, cyls=[c["cyl"] for c in net]),
+        [q["chm"].sigma for q in pre],
         n_cyl, c0, c1,
     )
     keys = list(cases)
@@ -755,7 +759,7 @@ def truth_mc_position_net(
     pre = precompute_ch(P, bulk, net)
     op_list = [q["op"] for q in pre]
     # σ comes from the OD budget, not from the truth: one set for every interior
-    sig_sh = G.sh_noise(G._sh_count(Lmax), Rref)
+    sig_sh = G.sh_noise(G._sh_count(Lmax), Rref, cyls=[c["cyl"] for c in net])
     sig_ch = [q["chm"].sigma for q in pre]
     # the same configurations the mass experiment uses
     cfg = case_config(keys, n_cyl)
@@ -917,7 +921,8 @@ def run(
             "per cylinder (LS CH coefficients), step 2 with their full covariance"
         )
         G.sh_budget_report(
-            Rref, G.sh_noise(G._sh_count(Lmax_sh), Rref), G.SH_LMIN, Lmax_sh
+            Rref, G.sh_noise(G._sh_count(Lmax_sh), Rref, cyls=[c["cyl"] for c in net]),
+            G.SH_LMIN, Lmax_sh, [c["cyl"] for c in net],
         )
         print("  CH cylinder sites (farthest-point order; all enter the joint fit):")
         for i_c, c in enumerate(net):
@@ -986,7 +991,7 @@ def run(
     # patch does in pt1.
     pre_ch = precompute_ch(P, bulk, net)
     A_sh_n = G.A_stokes_contrast(P, bulk, G.SH_LMIN, Lmax_sh, Rref)
-    sig_sh_n = G.sh_noise(A_sh_n.shape[0], Rref)
+    sig_sh_n = G.sh_noise(A_sh_n.shape[0], Rref, cyls=[c["cyl"] for c in net])
     A_ch_n = np.vstack([q["A"] for q in pre_ch])
     sig_ch_n = np.concatenate([q["chm"].sigma for q in pre_ch])
     rng_sp = np.random.default_rng(99)
@@ -2071,7 +2076,7 @@ def sweep_lmax_sh(res, L_values=None):
     # degree-L truncation.  See the same note in pt1.
     cs_top = bulk.stokes(G.SH_LMIN, Ltop, Rref)
     A_sh_top = G.A_stokes(P, G.SH_LMIN, Ltop, Rref) - cs_top[:, None]
-    sig_sh_top = G.sh_noise(len(cs_top), Rref)
+    sig_sh_top = G.sh_noise(len(cs_top), Rref, cyls=[c["cyl"] for c in net])
 
     # nothing about the network depends on L_SH — that is the comparison
     pre = precompute_ch(P, bulk, net)
@@ -2305,6 +2310,50 @@ def make_sweep_plots(sw, outdir=FIG_DIR):
     )
 
 
+def budget_sweep_net(res, settings=G.BUDGET_SWEEP):
+    """
+    TABLE 7 for the network (pt1's `budget_sweep`, same settings): analytic
+    mass and position σ at the nominal interior for SH, the network alone and
+    SH + network, each OD budget rebuilding step 1 for every cylinder.  Masses
+    with positions known, positions with masses known, as in the L_SH sweep.
+    """
+    net, P, beta_true, bulk = res["net"], res["P"], res["beta_true"], res["bulk"]
+    n_cyl, Rref, Lmax = res["n_cyl"], res["Rb"], res["Lmax_sh"]
+    keys = list(res["cases"])
+    keys = [keys[0], keys[1], keys[-1]]  # SH, network alone, SH + network
+    cfg = case_config(list(res["cases"]), n_cyl)
+    cyls = [c["cyl"] for c in net]
+    A_sh = G.A_stokes_contrast(P, bulk, G.SH_LMIN, Lmax, Rref)
+    J_sh = _pos_jacobian_net(P, beta_true, Lmax, Rref, [], use_sh=True)[0]
+    rows = []
+    for label, kw in settings:
+        with G.budget_override(**kw):
+            pre = precompute_ch(P, bulk, net)
+            sig_ch = [q["chm"].sigma for q in pre]
+            sig_sh = G.sh_noise(A_sh.shape[0], Rref, cyls=cyls)
+            J_ch = _pos_jacobian_net(
+                P, beta_true, Lmax, Rref, [(q["op"], q["obs"]) for q in pre], use_sh=False
+            )
+            mass, pos = {}, {}
+            for k in keys:
+                idx_k, use_sh_k = cfg[k]
+                blocks = ([(A_sh, sig_sh)] if use_sh_k else []) + [
+                    (pre[c]["A"], sig_ch[c]) for c in idx_k
+                ]
+                mass[k] = G.posterior_sigma(
+                    G.mass_fraction_covariance(blocks, prior_sigma=G.PRIOR_SIGMA)
+                )
+                pos[k] = position_sigma_net(J_sh, J_ch, idx_k, sig_sh, sig_ch, use_sh_k)[0]
+            b = G.sh_budget(Rref, cyls)
+            rows.append(dict(
+                label=label, changed=next(iter(kw), None), days=b["days"],
+                sa_sh=b["sigma_a_ugal"],
+                sg_ch=float(np.median([q["chm"].budget["sigma_g_ugal"] for q in pre])),
+                mass=mass, pos=pos,
+            ))
+    return dict(rows=rows, names=res["names"], target=0, cases=tuple(keys))
+
+
 if __name__ == "__main__":
     res = run(
         Lmax_sh=6,
@@ -2322,6 +2371,10 @@ if __name__ == "__main__":
     sw = sweep_lmax_sh(res)
     sweep_report(sw)
     make_sweep_plots(sw, outdir=FIG_DIR)
+    # TABLE 7: printed only, no figure; σ_g CH is the median over the cylinders
+    G.budget_sweep_report(
+        budget_sweep_net(res), i_deep=len(res["P"]) - 1, ch_label=f"{res['n_cyl']}-CH"
+    )
 
     print(f"\nSaved to {FIG_DIR}/ (one file per panel):")
     for _f in (
@@ -2351,5 +2404,7 @@ if __name__ == "__main__":
         print("  " + _f)
     print("Done.")
     # every figure at once, the sweep ones included: `make_plots` used to
-    # call this itself, before `make_sweep_plots` had drawn anything
-    plt.show()
+    # call this itself, before `make_sweep_plots` had drawn anything.  Skipped
+    # headless (MPLBACKEND=Agg), where it can only warn.
+    if mpl.get_backend().lower() != "agg":
+        plt.show()
