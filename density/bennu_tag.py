@@ -188,7 +188,8 @@ UGAL = 1.0e-8  # 1 µGal = 1e-8 m/s²  (SI only; see ACC_SCALE below)
 # ── TAG Doppler budget (Section 4b, tag_doppler_budget) ────────────────────
 # GLOBAL's rule, unchanged (doppler_accel_sigma): one acceleration estimate
 # per free-fall track segment of length h flown at speed v, τ = h/v,
-#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ the 1e-9 m/s² unmodelled floor),
+#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ GLOBAL's OD_SIGMA_SA unmodelled floor, 1e-8
+#     m/s² = 1 µGal: < 1% of the TAG σ_a, which is Doppler-limited),
 # with σ_v = 0.1 mm/s per 60 s count — the OSIRIS-REx X-band value (1σ,
 # "slightly conservative" against the 0.0733 mm/s radio-science requirement;
 # Lauretta et al. 2017, Space Sci. Rev. 212, 925).  The only passes through

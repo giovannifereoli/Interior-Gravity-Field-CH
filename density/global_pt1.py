@@ -1186,7 +1186,16 @@ OD_SIGMA_V = 1.0e-4  # m/s, X-band Doppler noise per count
 OD_DT_COUNT = 60.0  # s, Doppler count length
 OD_PERI_H_KM = 3.0  # km, sortie periapsis above the cylinder base
 OD_N_PASS = 30  # low passes over each cylinder
-OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor
+OD_SIGMA_SA = 1.0e-8  # m/s² (1e-11 km/s², 1 µGal), unmodelled-acceleration floor;
+# it dominates the 50-km SH segment (Doppler part 0.25 µGal) and is nothing next
+# to a CH low-pass segment (44 µGal) — TABLE 7 shows what the choice decides.
+# Value from flown missions, as the white floor on the 2.9-h SH segment that carries
+# the information of a small-force error correlated over T_c: σ_c √(2 T_c/τ)
+# (σ_c √(T_c/τ) for independent batches).  NEAR (Miller+ 2002): solar pressure
+# 5 % a priori, T_c = 12 h, on 3–10e-8 m/s² (B ≈ 44 kg/m², Scheeres+ 2003)
+# -> 0.5–1.5e-8; its stochastic accelerations, 1e-12 km/s², T_c = 1 d -> 4e-9.
+# OSIRIS-REx (Scheeres+ 2019): 5e-13 km/s² in 12-h batches -> 1e-9 (TABLE 7 row).
+# Hayabusa2 (Yamamoto+ 2020): solar-pressure scale factor 1.13 ± 0.16.
 _CH_MODELS = {}
 # the constants a budget sweep may change (`budget_override`); ch_model_for keys
 # its cache on them, since σ_g and the whitening operator depend on every one
@@ -1882,7 +1891,8 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
       `sig_sh`/`sig_ch` are fixed (built once from the nominal truth), and a
       linear model with fixed weights has covariance (A^T W A)^-1, which
       contains no truth.  Under the one-Doppler budget (50-km home orbit,
-      equal time: 7 + 16.7 days) σ = 1.5e-5 (SH), 1.1e-5 (CH), 6.9e-6 (SH+CH)
+      equal time: 7 + 16.7 days, floor 1e-8 m/s²) σ = 5.8e-5 (SH), 1.1e-5 (CH),
+      1.0e-5 (SH+CH)
       at every grid point.
     * THAT SIGMA IS THE ANALYTIC ONE: the MC markers of fig 2b sit on the
       (A^T W A)^-1 lines over the whole grid.  The floor needs no fitting.
@@ -5664,11 +5674,11 @@ def make_sweep_plots(sw, outdir=FIG_DIR):
 # Under EQUAL TIME (NOISE MODEL) every extra pass also lengthens the SH data by
 # one sortie, so tracking MORE or LESS moves both blocks together and the gain
 # saturates at the ratio of their information per sortie hour; home-orbit days
-# only add to SH.  The unmodelled-acceleration floor is different: it is ~40%
-# of the SH segment noise (0.27 µGal, 2.9-h segments at 50 km) and nothing
-# next to the CH one (44 µGal), so it is the lever that can move the DEEP
-# result.  The map is printed so the comparison is read as a regime, not as one
-# tuned point.  Nominal first; one constant changed per row.
+# only add to SH.  The unmodelled-acceleration floor is different: at the
+# nominal 1e-8 m/s² it is most of the SH segment noise (1.03 µGal, of which
+# Doppler 0.25, on 2.9-h segments at 50 km) and nothing next to the CH one
+# (44 µGal), so it is the lever that moves the DEEP result.  The map is
+# printed so the comparison is read as a regime, not as one tuned point.  Nominal first; one constant changed per row.
 BUDGET_SWEEP = (
     ("nominal", {}),
     ("home orbit 0 d", dict(OD_HOME_DAYS=0.0)),
@@ -5677,8 +5687,8 @@ BUDGET_SWEEP = (
     ("10 passes per cylinder", dict(OD_N_PASS=10)),
     ("100 passes per cylinder", dict(OD_N_PASS=100)),
     ("1000 passes per cylinder", dict(OD_N_PASS=1000)),
+    ("floor 1e-9 (OSIRIS-REx)", dict(OD_SIGMA_SA=1e-9)),
     ("floor 3e-9 m/s²", dict(OD_SIGMA_SA=3e-9)),
-    ("floor 1e-8 m/s²", dict(OD_SIGMA_SA=1e-8)),
     ("floor 3e-8 m/s²", dict(OD_SIGMA_SA=3e-8)),
 )
 
