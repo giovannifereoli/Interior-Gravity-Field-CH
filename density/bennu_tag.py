@@ -158,7 +158,7 @@ from global_pt1 import (
     whitened_group_rms,
     STEP1_TOL,
     doppler_accel_sigma,
-    OD_SIGMA_V,
+    budget_override,
     OD_DT_COUNT,
 )
 
@@ -188,9 +188,10 @@ UGAL = 1.0e-8  # 1 µGal = 1e-8 m/s²  (SI only; see ACC_SCALE below)
 # ── TAG Doppler budget (Section 4b, tag_doppler_budget) ────────────────────
 # GLOBAL's rule, unchanged (doppler_accel_sigma): one acceleration estimate
 # per free-fall track segment of length h flown at speed v, τ = h/v,
-#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ GLOBAL's OD_SIGMA_SA unmodelled floor, 1e-8
-#     m/s² = 1 µGal: < 1% of the TAG σ_a, which is Doppler-limited),
-# with σ_v = 0.1 mm/s per 60 s count — the OSIRIS-REx X-band value (1σ,
+#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ GLOBAL's OD_SIGMA_SA unmodelled floor,
+#     1e-9 m/s²: negligible, the TAG σ_a is Doppler-limited),
+# with σ_v = TAG_SIGMA_V = 0.1 mm/s per 60 s count, set here and not taken from
+# GLOBAL (whose 0.03 mm/s is NEAR's) — the OSIRIS-REx X-band value (1σ,
 # "slightly conservative" against the 0.0733 mm/s radio-science requirement;
 # Lauretta et al. 2017, Space Sci. Rev. 212, 925).  The only passes through
 # the R* × H cylinder are those of the TAG sequence itself (Lauretta et al.
@@ -1410,6 +1411,9 @@ def terrain_refine_map(
 # The analysis thus reduces to writing down f_Δσ and f_ΔM, as done below.
 
 
+TAG_SIGMA_V = 1.0e-4  # m/s per 60-s count, OSIRIS-REx X-band (see the TAG Doppler budget note)
+
+
 def tag_doppler_budget(H, n_pts):
     """
     Per-sample white noise for each epoch from the Doppler rule (see the TAG
@@ -1422,7 +1426,8 @@ def tag_doppler_budget(H, n_pts):
     h = H * L_REF
     out = []
     for name, v, n_pass in zip(("pre", "post"), TAG_V_PASS, TAG_N_PASS):
-        s_a, tau, s_dop = doppler_accel_sigma(h, v)
+        with budget_override(OD_SIGMA_V=TAG_SIGMA_V):
+            s_a, tau, s_dop = doppler_accel_sigma(h, v)
         s_g = s_a * np.sqrt(3.0 * n_pts / n_pass)
         out.append(
             dict(epoch=name, h=h, v=v, tau=tau, n_pass=n_pass,
@@ -1641,7 +1646,7 @@ def covariance_report(cov, res, verbose=True):
         )
         print(
             f"    NOT USED — what OSIRIS-REx itself had: X-band Doppler "
-            f"({1e3 * OD_SIGMA_V:g} mm/s per {OD_DT_COUNT:g} s)\n"
+            f"({1e3 * TAG_SIGMA_V:g} mm/s per {OD_DT_COUNT:g} s)\n"
             f"                      on its one TAG pass per epoch ({pas})\n"
             f"                      would give √Σ_ΔM = {sd * s_dop / s_grv:.3e} {_U['mass']}"
             f" = {sd * s_dop / s_grv / abs(dM):.3g}× |ΔM|: ΔM is invisible to it"

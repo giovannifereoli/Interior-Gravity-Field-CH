@@ -1182,20 +1182,21 @@ GM_EROS_SI = 4.4621e5  # m³/s² (Miller et al. 2002)
 UGAL = 1.0e-8 / (GM_EROS_SI / (LU_KM * 1e3) ** 2)  # 1 µGal in GLOBAL acceleration units
 SH_R_HOME_KM = 50.0  # home orbit radius: NEAR's 50-km mapping orbit (it also flew 35 km)
 OD_HOME_DAYS = 7.0  # days at the home orbit BEFORE the sorties (SH gets the sortie days too)
-OD_SIGMA_V = 1.0e-4  # m/s, X-band Doppler noise per count
+OD_SIGMA_V = 3.0e-5  # m/s per 60-s count: NEAR's X-band Doppler, 0.03 mm/s rms (Miller+ 2002)
 OD_DT_COUNT = 60.0  # s, Doppler count length
 OD_PERI_H_KM = 3.0  # km, sortie periapsis above the cylinder base
 OD_N_PASS = 30  # low passes over each cylinder
-OD_SIGMA_SA = 1.0e-8  # m/s² (1e-11 km/s², 1 µGal), unmodelled-acceleration floor;
-# it dominates the 50-km SH segment (Doppler part 0.25 µGal) and is nothing next
-# to a CH low-pass segment (44 µGal) — TABLE 7 shows what the choice decides.
-# Value from flown missions, as the white floor on the 2.9-h SH segment that carries
-# the information of a small-force error correlated over T_c: σ_c √(2 T_c/τ)
-# (σ_c √(T_c/τ) for independent batches).  NEAR (Miller+ 2002): solar pressure
-# 5 % a priori, T_c = 12 h, on 3–10e-8 m/s² (B ≈ 44 kg/m², Scheeres+ 2003)
-# -> 0.5–1.5e-8; its stochastic accelerations, 1e-12 km/s², T_c = 1 d -> 4e-9.
-# OSIRIS-REx (Scheeres+ 2019): 5e-13 km/s² in 12-h batches -> 1e-9 (TABLE 7 row).
-# Hayabusa2 (Yamamoto+ 2020): solar-pressure scale factor 1.13 ± 0.16.
+OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor: the OSIRIS-REx level.
+# Both values are the best flown, so neither block is handicapped.  On the 50-km
+# SH segment (2.9 h) σ_a = 0.125 µGal (Doppler 0.074, floor 0.1); on a CH low-pass
+# segment 13 µGal, Doppler only.  The floor is the white floor on τ that carries
+# the information of a small-force error correlated over T_c, σ_c √(2 T_c/τ)
+# (σ_c √(T_c/τ) for independent batches): OSIRIS-REx (Scheeres+ 2019),
+# 5e-13 km/s² in 12-h batches -> 1e-9.  NEAR (Miller+ 2002): solar pressure 5 %
+# a priori, T_c = 12 h, on 3–10e-8 m/s² (B ≈ 44 kg/m², Scheeres+ 2003) ->
+# 0.5–1.5e-8 (the TABLE 7 "NEAR SRP" row); its stochastic accelerations,
+# 1e-12 km/s², T_c = 1 d -> 4e-9.  Hayabusa2 (Yamamoto+ 2020): solar-pressure
+# scale factor 1.13 ± 0.16.  Gains depend only on σ_a,SH / σ_a,CH.
 _CH_MODELS = {}
 # the constants a budget sweep may change (`budget_override`); ch_model_for keys
 # its cache on them, since σ_g and the whitening operator depend on every one
@@ -1891,8 +1892,8 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
       `sig_sh`/`sig_ch` are fixed (built once from the nominal truth), and a
       linear model with fixed weights has covariance (A^T W A)^-1, which
       contains no truth.  Under the one-Doppler budget (50-km home orbit,
-      equal time: 7 + 16.7 days, floor 1e-8 m/s²) σ = 5.8e-5 (SH), 1.1e-5 (CH),
-      1.0e-5 (SH+CH)
+      equal time: 7 + 16.7 days, Doppler 0.03 mm/s, floor 1e-9 m/s²) σ = 7.0e-6
+      (SH), 3.4e-6 (CH), 2.5e-6 (SH+CH)
       at every grid point.
     * THAT SIGMA IS THE ANALYTIC ONE: the MC markers of fig 2b sit on the
       (A^T W A)^-1 lines over the whole grid.  The floor needs no fitting.
@@ -5674,11 +5675,13 @@ def make_sweep_plots(sw, outdir=FIG_DIR):
 # Under EQUAL TIME (NOISE MODEL) every extra pass also lengthens the SH data by
 # one sortie, so tracking MORE or LESS moves both blocks together and the gain
 # saturates at the ratio of their information per sortie hour; home-orbit days
-# only add to SH.  The unmodelled-acceleration floor is different: at the
-# nominal 1e-8 m/s² it is most of the SH segment noise (1.03 µGal, of which
-# Doppler 0.25, on 2.9-h segments at 50 km) and nothing next to the CH one
-# (44 µGal), so it is the lever that moves the DEEP result.  The map is
-# printed so the comparison is read as a regime, not as one tuned point.  Nominal first; one constant changed per row.
+# only add to SH.  The unmodelled-acceleration floor is different: it is most
+# of the SH segment noise (nominal 0.125 µGal, Doppler 0.074, on 2.9-h segments
+# at 50 km; 1 µGal at the NEAR solar-pressure level) and nothing next to the CH
+# one (13 µGal), so it is the lever that moves the DEEP result; the Doppler
+# noise does the opposite, all of the CH noise and little of the SH.  The map is
+# printed so the comparison is read as a regime, not as one tuned point.
+# Nominal first; one constant changed per row.
 BUDGET_SWEEP = (
     ("nominal", {}),
     ("home orbit 0 d", dict(OD_HOME_DAYS=0.0)),
@@ -5687,8 +5690,9 @@ BUDGET_SWEEP = (
     ("10 passes per cylinder", dict(OD_N_PASS=10)),
     ("100 passes per cylinder", dict(OD_N_PASS=100)),
     ("1000 passes per cylinder", dict(OD_N_PASS=1000)),
-    ("floor 1e-9 (OSIRIS-REx)", dict(OD_SIGMA_SA=1e-9)),
+    ("Doppler 0.1 mm/s", dict(OD_SIGMA_V=1e-4)),
     ("floor 3e-9 m/s²", dict(OD_SIGMA_SA=3e-9)),
+    ("floor 1e-8 (NEAR SRP)", dict(OD_SIGMA_SA=1e-8)),
     ("floor 3e-8 m/s²", dict(OD_SIGMA_SA=3e-8)),
 )
 
