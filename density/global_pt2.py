@@ -947,6 +947,8 @@ def run(
                       V, F, tm)
         for c in net
     ]
+    ch_sets = [G.ch_set_compare(c["cyl"], c["obs"], beta_true, P, bulk, V, F, tm)
+               for c in net]  # TABLE S1b
 
     # ── EXPERIMENT A — MASS FRACTIONS over TRUTH INTERIORS ──────────────────
     tmm = truth_mc_masses_net(
@@ -1102,6 +1104,7 @@ def run(
         # the same configuration as the tables it extends
         Lmax_sh=Lmax_sh,
         step1=step1,
+        ch_sets=ch_sets,
     )
     if verbose:
         results_report(res)
@@ -1198,6 +1201,7 @@ def results_report(res):
             f"{adm['b_max'][k]:+9.4f}  {v}"
         )
     G.step1_table(res["step1"], [f"C{i}" for i in range(len(res["step1"]))])
+    G.ch_set_table(res["ch_sets"], [f"C{i}" for i in range(len(res["ch_sets"]))])
 
     # ── TABLES 1 and 2 — mass fraction and position, one shape ─────────────
     # `G.perf_table` prints both, and prints them exactly as pt1 does: realized

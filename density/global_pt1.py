@@ -1674,6 +1674,56 @@ def step1_table(checks, labels, title="TABLE S1"):
         )
 
 
+# Candidate step-1 sets for TABLE S1b: (label, M_MAX, KR_SET or None = the adopted one)
+CH_SET_CANDIDATES = (
+    ("m<3, kR = 1…8", 3, (1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0)),
+    ("m<4, KR_SET", 4, None),
+    ("m<5, KR_SET", 5, None),
+    ("m<6, KR_SET (adopted)", 6, None),
+    ("m<6, KR_SET without kR = ¼", 6, tuple(k for k in CHN.KR_SET if k != 0.25)),
+)
+
+
+def ch_set_compare(cyl, obs, beta, P, bulk, V, F, tm, n_test=3000, seed=77):
+    """
+    TABLE S1b: the step-1 check of `step1_check` for every candidate CH set,
+    the same samples and held-out points (drawn like the samples).  One dict
+    per set: n_coef, max and 99th percentile of |Δg|/|g|, condition of Ψ.
+    """
+    f = field_samples_total(beta, P, bulk, obs)
+    test = ch_sample_points(cyl, n=n_test, seed=seed)
+    test = test[~inside_body(tm, V, F, test)]
+    g = field_samples_total(beta, P, bulk, test)[len(test):].reshape(3, -1).T
+    m0, k0 = CHN.M_MAX, CHN.KR_SET
+    rows = []
+    try:
+        for lab, mm, kr in CH_SET_CANDIDATES:
+            CHN.M_MAX, CHN.KR_SET = mm, (k0 if kr is None else kr)
+            chm = CHN.CHSolution(cyl, obs, 1.0, alpha=cyl.alpha)
+            e = np.linalg.norm(chm.accel(chm.coefficients(f), test) - g, axis=1) \
+                / np.linalg.norm(g, axis=1)
+            rows.append(dict(label=lab, n_coef=chm.n_coef, max=float(e.max()),
+                             p99=float(np.percentile(e, 99)), cond=chm.cond))
+    finally:
+        CHN.M_MAX, CHN.KR_SET = m0, k0
+    return rows
+
+
+def ch_set_table(sets, labels):
+    """Print TABLE S1b: per candidate set, the worst cylinder of this script."""
+    print(
+        f"\n  TABLE S1b — candidate CH sets, the step-1 check of TABLE S1 (samples and "
+        f"held-out points where the passes fly), worst of: {', '.join(labels)}"
+    )
+    print(f"  {'set':30s} {'coeffs':>6s} {'max':>8s} {'99th':>8s} {'condition':>10s}")
+    for i, (lab, _, _) in enumerate(CH_SET_CANDIDATES):
+        r = [rows[i] for rows in sets]
+        print(
+            f"  {lab:30s} {r[0]['n_coef']:6d} {max(x['max'] for x in r):8.2%} "
+            f"{max(x['p99'] for x in r):8.2%} {max(x['cond'] for x in r):10.1e}"
+        )
+
+
 def step1_check_plot(checks, labels, path, colors=None):
     """
     Two panels: (a) e = |g_CH − g| / |g| at every held-out point against its
@@ -3006,6 +3056,7 @@ def results_report(res, tex=True):
         "total mass is conserved and positive."
     )
     step1_table([res["step1"]], ["pt1"])
+    ch_set_table([res["ch_sets"]], ["pt1"])
     # TABLES 1 and 2 are the same table twice: one for the mass fractions, one
     # for the positions, both realized-vs-predicted with both gains, because
     # they are two halves of one experiment (every mass redrawn and fitted /
@@ -3065,16 +3116,16 @@ def results_report(res, tex=True):
 
     sp = {
         # `cov` is keyed per case AND per anomaly now; TABLE 4 quotes the target.
-        # A NORM over the plane, not a per-coordinate σ, so this is the same
-        # currency as TABLE 2 — it is the x–z ellipse of figure 3(b), sized.
-        k: np.sqrt(np.trace(tmc["cov"][k][res["target"]][np.ix_([0, 2], [0, 2])]))
+        # The 3-D norm √tr C, not a per-coordinate σ: the currency of TABLES 2
+        # and 6 (figure 3(b) draws its x–z ellipse).
+        k: np.sqrt(np.trace(tmc["cov"][k][res["target"]]))
         for k in CASES
     }
     # Rows are MODELS here, as in TABLES 1-3, so the gain is a column rather
     # than a single end-to-end ratio bolted onto the right edge.
     print(f"\n  TABLE 4 — single nominal interior: detail and detection limit")
     print(
-        f"  {'model':22s} {'1σ on |Δ(x,z)| [LU]':>22} {'gain':>8} "
+        f"  {'model':22s} {'1σ on |Δp| [LU]':>22} {'gain':>8} "
         f"{'detectable β_0':>15} {'gain':>8}"
     )
     for k in CASES:
@@ -3269,6 +3320,7 @@ def run_experiment(
     A_ch = ch_op @ A_field_contrast(P, bulk, obs)
     # is step 1's CH set valid for the TOTAL field in the cylinder?
     s1 = step1_check(chm, obs, beta_true, P, bulk, V, F, tm)
+    ch_sets = ch_set_compare(cyl, obs, beta_true, P, bulk, V, F, tm)  # TABLE S1b
 
     # One σ per datum on both observables, from the OD budget (NOISE MODEL);
     # the measured totals (bulk + anomalies) only feed the spectra.
@@ -3574,6 +3626,7 @@ def run_experiment(
         sig_ch=sig_ch,
         ch_model=chm,
         step1=s1,
+        ch_sets=ch_sets,
     )
     make_plots(res, outdir=outdir)
     if verbose:
