@@ -225,7 +225,7 @@ def build_network(
             alpha=alpha,
             R=rot_z_to(d),
         )
-        obs = G.cylinder_points(cyl, n=n_pts, seed=seed + 1)
+        obs = G.ch_sample_points(cyl, n=n_pts, seed=seed + 1)
         obs = obs[~G.inside_body(tm, V, F, obs)]  # vacuum only
         # `dir` is the cylinder AXIS (drawing, label offsets); `site` is the
         # radius vector of the anchor vertex, which NAMES where the patch sits

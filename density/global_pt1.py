@@ -1130,8 +1130,14 @@ def com_offset(beta, P):
 # ═══════════════════════════════════════════════════════════════════════════
 # NOISE MODEL — one Doppler budget for both blocks
 # ═══════════════════════════════════════════════════════════════════════════
-# Both blocks get their noise from the SAME back-of-envelope OD budget, so the
-# SH-vs-CH comparison is not set by two different noise conventions.  X-band
+# Both blocks get their noise from the SAME OD budget, so the SH-vs-CH
+# comparison is not set by two different noise conventions.
+#
+# NOMINAL, OD_MODEL = "counts" (the COUNTS MODEL note below): every Doppler
+# count is a datum, the velocity accumulated along the simulated track, for SH
+# (2.9-h arcs of the home orbit) and CH (the crossings of the cylinder) alike.
+# The SEGMENT RULE that follows (OD_MODEL = "segments") is the older,
+# back-of-envelope version, kept for comparison: X-band
 # Doppler (σ_v per count of Δt) is turned into acceleration estimates, one per
 # segment of track of length h, the altitude above the mass: the field at
 # altitude h carries no structure much shorter than h, so the acceleration is
@@ -1161,26 +1167,34 @@ def com_offset(beta, P):
 #       a_n the RMS acceleration of a unit C̄nm over the sphere (radial (n+1)²,
 #       tangential n(n+1)).
 #   CH  OD_N_PASS low passes over each cylinder on sorties from the home orbit
-#       (`od_accel_budget`): periapsis r_p = cylinder base radius +
-#       OD_PERI_H_KM, apoapsis r_h, h = OD_PERI_H_KM, v the periapsis speed
-#       √(2GM r_h / (r_p (r_h + r_p))).  Each pass crosses the cylinder (2R) in
-#       2R/ℓ segments of length ℓ = min(h, 2R): h, the scale of the signal at
-#       that height, unless the cylinder is narrower, when the one segment the
-#       pass spends inside it is all the cylinder gets (a segment of length h
-#       would reach outside it, where the expansion does not hold).  Their
-#       information is spread over the 3N sample components as white noise,
-#           σ_g = σ_a(ℓ) √(3 N ℓ / (2 R N_pass)),
+#       (`od_accel_budget`).  As SH has many orbits at one distance, the
+#       spacecraft here flies at every height: the same number of passes at
+#       each periapsis height h between CH_H_MIN_KM and the cylinder top H
+#       above its base (`pass_heights`).  A pass at h: periapsis
+#       r_p = cylinder base radius + h, apoapsis r_h, v the periapsis speed
+#       √(2GM r_h / (r_p (r_h + r_p))); it crosses the cylinder (2R) in 2R/ℓ
+#       segments of length ℓ = min(h, 2R): h, the scale of the signal at that
+#       height, unless the cylinder is narrower, when the one segment the pass
+#       spends inside it is all the cylinder gets.  Its information is
+#           I(h) = (2R/ℓ) / σ_a(ℓ/v)²   (`pass_information`, ~h² below 2R),
+#       and the passes together give N_pass ⟨I⟩, ⟨⟩ the mean over h.  The
+#       samples are drawn uniformly over the cross-section and in height with
+#       density ∝ I(h) (`ch_sample_points`): not uniform in the volume, but
+#       each carries the same share, so one white noise holds for all 3N
+#       components (the same information as uniform heights, each with the
+#       noise of its own passes),
+#           σ_g = √(3 N / (N_pass ⟨I⟩)),
 #       so the total does not depend on N.  STEP 1 (ch_normalized.CHSolution)
 #       turns the samples into least-squares normalized CH coefficients (α =
 #       100, m < 6, kR = ¼, ½, 1…8: 110 coefficients, which fit the TOTAL field
-#       to < 1% everywhere in the cylinder — `step1_check`, TABLE S1) with their
+#       to < 1% where the data are — `step1_check`, TABLE S1) with their
 #       full covariance Σ_c = σ_g² (BᵀB)⁻¹.  STEP 2 fits the mascons to them
 #       with Σ_c, through the whitened coefficients (unit covariance), so every
 #       σ below is a full-covariance one.  On pt1's cylinder step 2 gives the
 #       same mass σ as a fit to the samples themselves.
 #
-# The SH budget assumes uniform coverage of the sphere; the CH one that the
-# passes recover all three components and cover the cylinder evenly.  Landmarks
+# The SH budget assumes uniform coverage of the sphere at one distance; the CH
+# one passes at every height above CH_H_MIN_KM, both with all three components.  Landmarks
 # and ranging are left out.  Neither σ depends on the truth.
 GM_EROS_SI = 4.4621e5  # m³/s² (Miller et al. 2002)
 UGAL = 1.0e-8 / (GM_EROS_SI / (LU_KM * 1e3) ** 2)  # 1 µGal in GLOBAL acceleration units
@@ -1188,7 +1202,8 @@ SH_R_HOME_KM = 50.0  # home orbit radius: NEAR's 50-km mapping orbit (it also fl
 OD_HOME_DAYS = 7.0  # days at the home orbit BEFORE the sorties (SH gets the sortie days too)
 OD_SIGMA_V = 3.0e-5  # m/s per 60-s count: NEAR's X-band Doppler, 0.03 mm/s rms (Miller+ 2002)
 OD_DT_COUNT = 60.0  # s, Doppler count length
-OD_PERI_H_KM = 3.0  # km, sortie periapsis above the cylinder base
+N_PASS_HEIGHTS = 400  # quadrature nodes over the periapsis heights [CH_H_MIN_KM, H]
+CH_H_MIN_KM = 1.0  # lowest pass, km above the cylinder base (OSIRIS-REx Recon flew 0.25–1 km)
 OD_N_PASS = 30  # low passes over each cylinder
 OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor: the OSIRIS-REx level.
 # Both values are the best flown, so neither block is handicapped.  On the 50-km
@@ -1201,11 +1216,27 @@ OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor: the OSIRIS-REx lev
 # 0.4–1.4e-8 (the TABLE 7 "NEAR SRP" row); its stochastic accelerations,
 # 1e-12 km/s², T_c = 1 d -> 4e-9.  Hayabusa2 (Yamamoto+ 2020): solar-pressure
 # scale factor 1.13 ± 0.16.  Gains depend only on σ_a,SH / σ_a,CH.
+# COUNTS MODEL (OD_MODEL = "counts", the nominal): no segments.  Every Doppler count is a
+# datum: the velocity the arc has accumulated, δv(t) = ∫ g dt along the
+# simulated track (body rotation included), with a free velocity offset and a
+# constant unmodelled acceleration (prior OD_SIGMA_SA) per arc; the linear
+# information of the coefficients after marginalizing both.  The arcs are as
+# long as the kinematic (no orbit feedback) approximation allows,
+# (GM/r³) T²/2 ≤ ARC_FEEDBACK: 2.9 h on the 50-km orbit (SH, random orbit
+# planes, uniform coverage); the whole crossing of the cylinder (CH).  For a
+# field constant over an arc it reduces to the segment rule with τ = T.
+OD_MODEL = "counts"  # or "segments", the rule of the NOISE MODEL note
+OMEGA_EROS = 2.0 * np.pi / (5.270 * 3600.0)  # rad/s, spin about +z
+ARC_FEEDBACK = 0.2  # largest (GM/r³) T²/2 of an arc
+N_SIM_PASSES = 600  # simulated passes per cylinder, scaled to OD_N_PASS
+N_SIM_ARCS_SH = 200  # simulated home-orbit arcs, scaled to the days tracked
+DT_SUB_CH = 5.0  # s, integration step along a pass
 _CH_MODELS = {}
+_COUNT_PARTS = {}
 # the constants a budget sweep may change (`budget_override`); ch_model_for keys
 # its cache on them, since σ_g and the whitening operator depend on every one
 BUDGET_KEYS = ("SH_R_HOME_KM", "OD_HOME_DAYS", "OD_SIGMA_V", "OD_DT_COUNT",
-               "OD_PERI_H_KM", "OD_N_PASS", "OD_SIGMA_SA")
+               "OD_N_PASS", "OD_SIGMA_SA", "CH_H_MIN_KM", "OD_MODEL")
 
 
 @contextlib.contextmanager
@@ -1232,14 +1263,52 @@ def doppler_accel_sigma(h_m, v):
     return math.hypot(s_dop, OD_SIGMA_SA), tau, s_dop
 
 
-def sortie_orbit(cyl):
-    """The ellipse of one low pass over `cyl`: periapsis r_p = |centre| +
-    OD_PERI_H_KM, apoapsis the home orbit.  (r_p, r_a, periapsis speed, period), SI."""
-    r_p = float(np.linalg.norm(cyl.center)) * LU_KM * 1e3 + OD_PERI_H_KM * 1e3
+def pass_heights(cyl):
+    """Periapsis heights above the cylinder base [m] the low passes fly at:
+    midpoint nodes over [CH_H_MIN_KM, H]."""
+    h0, H = CH_H_MIN_KM * 1e3, cyl.height * LU_KM * 1e3
+    return h0 + (H - h0) * (np.arange(N_PASS_HEIGHTS) + 0.5) / N_PASS_HEIGHTS
+
+
+def sortie_orbit(cyl, h):
+    """The ellipse of a low pass over `cyl` with periapsis height h [m] above its
+    base: periapsis r_p = |centre| + h, apoapsis the home orbit.
+    (r_p, r_a, periapsis speed, period), SI; h may be an array."""
+    r_p = float(np.linalg.norm(cyl.center)) * LU_KM * 1e3 + np.asarray(h, float)
     r_a = SH_R_HOME_KM * 1e3
-    v_p = math.sqrt(2.0 * GM_EROS_SI * r_a / (r_p * (r_a + r_p)))
-    period = 2.0 * math.pi * math.sqrt((0.5 * (r_p + r_a)) ** 3 / GM_EROS_SI)
+    v_p = np.sqrt(2.0 * GM_EROS_SI * r_a / (r_p * (r_a + r_p)))
+    period = 2.0 * np.pi * np.sqrt((0.5 * (r_p + r_a)) ** 3 / GM_EROS_SI)
     return r_p, r_a, v_p, period
+
+
+def pass_information(cyl, h):
+    """Acceleration information one pass at periapsis height h [m] gives the
+    cylinder: its 2R/ℓ segments, ℓ = min(h, 2R), each with σ_a at τ = ℓ/v."""
+    R = cyl.radius * LU_KM * 1e3
+    _, _, v, _ = sortie_orbit(cyl, h)
+    seg = np.minimum(h, 2.0 * R)
+    s_dop = math.sqrt(12.0) * OD_SIGMA_V * math.sqrt(OD_DT_COUNT) / (seg / v) ** 1.5
+    return (2.0 * R / seg) / (s_dop**2 + OD_SIGMA_SA**2)
+
+
+def ch_sample_points(cyl, n=500, seed=3):
+    """Step 1's samples: uniform over the cross-section, and in height with the
+    density of the passes' information (`pass_information`) over CH_H_MIN_KM…H,
+    so each carries the same share and one σ_g holds (see the NOISE MODEL note).
+    Counts model: uniform in height instead, as the passes are."""
+    rng = np.random.default_rng(seed)
+    th = rng.uniform(0, 2 * np.pi, n)
+    rr = np.sqrt(rng.uniform(0, cyl.radius**2, n))
+    h = pass_heights(cyl)
+    w = pass_information(cyl, h)
+    cdf = np.concatenate([[0.0], np.cumsum(w) / np.sum(w)])
+    h0, H = CH_H_MIN_KM / LU_KM, cyl.height  # LU
+    edges = h0 + (H - h0) * np.arange(len(h) + 1) / len(h)
+    u = rng.uniform(0, 1, n)
+    # counts model: the passes cover every height alike, so the samples do too
+    zz = h0 + (H - h0) * u if OD_MODEL == "counts" else np.interp(u, cdf, edges)
+    loc = np.column_stack([rr * np.cos(th), rr * np.sin(th), zz])
+    return loc @ cyl.rot().T + cyl.center
 
 
 def sh_budget(Rref, cyls):
@@ -1249,7 +1318,8 @@ def sh_budget(Rref, cyls):
     r_h, Rs = SH_R_HOME_KM * 1e3, Rref * LU_KM * 1e3
     v = math.sqrt(GM_EROS_SI / r_h)
     s_a, tau, _ = doppler_accel_sigma(r_h - Rs, v)
-    sortie_days = OD_N_PASS * sum(sortie_orbit(c)[3] for c in cyls) / 86400.0
+    sortie_days = OD_N_PASS * sum(float(np.mean(sortie_orbit(c, pass_heights(c))[3]))
+                                  for c in cyls) / 86400.0
     days = OD_HOME_DAYS + sortie_days
     return dict(r_h=r_h, R=Rs, h_km=(r_h - Rs) / 1e3, v=v, tau=tau, sigma_a=s_a,
                 sigma_a_ugal=s_a / 1e-8, days=days, sortie_days=sortie_days,
@@ -1266,6 +1336,8 @@ def sh_noise(n_coef, Rref, *, cyls, Lmin=SH_LMIN):
     """σ of every packed SH coefficient, from the home-orbit Doppler budget:
     √3 σ_a / (√n_est · a_n) (see the NOISE MODEL note).  `cyls` are the
     cylinders whose sorties add to the SH tracking time (equal time)."""
+    if OD_MODEL == "counts":
+        return sh_noise_counts(n_coef, Rref, cyls=cyls, Lmin=Lmin)
     b = sh_budget(Rref, cyls)
     n = sh_degrees(n_coef, Lmin).astype(float)
     a_n = GM_EROS_SI / b["r_h"] ** 2 * (b["R"] / b["r_h"]) ** n * np.sqrt((n + 1) * (2 * n + 1))
@@ -1279,14 +1351,16 @@ def od_accel_budget(cyl, n_pts):
     Returns a dict in SI and µGal; 'sigma_g' is in GLOBAL units.
     """
     R = cyl.radius * LU_KM * 1e3
-    r_p, _, v, _ = sortie_orbit(cyl)
-    h = OD_PERI_H_KM * 1e3
-    seg = min(h, 2.0 * R)  # a segment never reaches outside the cylinder
-    s_a, tau, s_dop = doppler_accel_sigma(seg, v)
-    s_g = s_a * math.sqrt(3.0 * n_pts * seg / (2.0 * R * OD_N_PASS))
-    return dict(R_km=R / 1e3, r_p_km=r_p / 1e3, h_km=h / 1e3, seg_km=seg / 1e3,
-                n_seg=2.0 * R / seg, v=v, tau=tau,
-                sigma_dop_ugal=s_dop / 1e-8, sigma_a_ugal=s_a / 1e-8,
+    h = pass_heights(cyl)
+    r_p, _, v, period = sortie_orbit(cyl, h)
+    info = pass_information(cyl, h)  # per pass, at each height (same number at each)
+    s_g = math.sqrt(3.0 * n_pts / (OD_N_PASS * float(np.mean(info))))
+    return dict(R_km=R / 1e3, H_km=cyl.height * LU_KM, h_min_km=CH_H_MIN_KM,
+                r_p_km=(float(r_p[0]) / 1e3, float(r_p[-1]) / 1e3),
+                v=(float(v[0]), float(v[-1])),
+                period_h=float(np.mean(period)) / 3600.0,
+                cap_km=2.0 * R / 1e3,
+                info_cap_frac=float(np.sum(info[h >= 2.0 * R]) / np.sum(info)),
                 sigma_g_ugal=s_g / 1e-8, n_pts=int(n_pts), n_pass=OD_N_PASS,
                 sigma_g=s_g / 1e-8 * UGAL)
 
@@ -1302,8 +1376,198 @@ def ch_model_for(cyl, obs):
         bud = od_accel_budget(cyl, len(obs))
         chm = CHN.CHSolution(cyl, obs, bud["sigma_g"], alpha=cyl.alpha)
         chm.budget = bud
+        if OD_MODEL == "counts":
+            counts_whiten(chm, ch_counts_fisher(cyl))
         _CH_MODELS[key] = chm
     return _CH_MODELS[key]
+
+
+def _rz(theta):
+    """Rotations about +z by the angles theta, (S, 3, 3)."""
+    c, s = np.cos(theta), np.sin(theta)
+    R = np.zeros((len(theta), 3, 3))
+    R[:, 0, 0], R[:, 0, 1], R[:, 1, 0], R[:, 1, 1], R[:, 2, 2] = c, -s, s, c, 1.0
+    return R
+
+
+def arc_seconds(r_m):
+    """Longest arc of the counts model at distance r_m [m]: (GM/r³) T²/2 = ARC_FEEDBACK."""
+    return math.sqrt(2.0 * ARC_FEEDBACK * r_m**3 / GM_EROS_SI)
+
+
+def _arc_parts(G_in, t):
+    """One arc: inertial partials G_in (S, 3, n) [m/s² per coefficient] at the
+    uniform times t (S,).  The counts every OD_DT_COUNT measure δv = ∫ g dt; the
+    nuisance is a velocity offset (3) and a constant acceleration (3).  Returns
+    (HcᵀHc, HcᵀHn, HnᵀHn), unweighted."""
+    dt = t[1] - t[0]
+    V = np.concatenate([np.zeros((1,) + G_in.shape[1:]),
+                        np.cumsum(0.5 * (G_in[1:] + G_in[:-1]) * dt, axis=0)])
+    idx = np.arange(0, len(t), max(1, int(round(OD_DT_COUNT / dt))))
+    Hc = V[idx].reshape(-1, G_in.shape[2])
+    Hn = np.zeros((len(idx), 3, 6))
+    for j in range(3):
+        Hn[:, j, j], Hn[:, j, 3 + j] = 1.0, t[idx] - t[0]
+    Hn = Hn.reshape(-1, 6)
+    return Hc.T @ Hc, Hc.T @ Hn, Hn.T @ Hn
+
+
+def _counts_fisher(parts, scale):
+    """Information of the coefficients from the arcs' parts, nuisance
+    marginalized, at the current OD_SIGMA_V / OD_SIGMA_SA, times `scale`."""
+    A, Bs, Cs = parts
+    if OD_SIGMA_SA > 0:
+        Pn = np.diag([0.0] * 3 + [(OD_SIGMA_V / OD_SIGMA_SA) ** 2] * 3)
+        X = np.linalg.solve(Cs + Pn, np.transpose(Bs, (0, 2, 1)))
+        F = A - np.einsum("kni,kij->nj", Bs, X)
+    else:  # no floor: the constant acceleration is known (zero)
+        X = np.linalg.solve(Cs[:, :3, :3], np.transpose(Bs[:, :, :3], (0, 2, 1)))
+        F = A - np.einsum("kni,kij->nj", Bs[:, :, :3], X)
+    return scale * 0.5 * (F + F.T) / OD_SIGMA_V**2
+
+
+def _collect(arcs):
+    A, Bs, Cs = None, [], []
+    for a, b, c in arcs:
+        A = a if A is None else A + a
+        Bs.append(b)
+        Cs.append(c)
+    return A, np.array(Bs), np.array(Cs)
+
+
+def sh_potential_basis(x, Lmin, Lmax, R):
+    """Potential [m²/s²] of every packed unit Stokes coefficient at x [m], (N, n)."""
+    r = np.linalg.norm(x, axis=1)
+    lam = np.arctan2(x[:, 1], x[:, 0])
+    Pb = fully_normalized_legendre_v(Lmax, x[:, 2] / r)
+    ml = np.arange(Lmax + 1)[:, None] * lam[None, :]
+    cosm, sinm = np.cos(ml), np.sin(ml)
+    out = np.empty((len(r), _sh_count(Lmax, Lmin)))
+    k = 0
+    for n in range(Lmin, Lmax + 1):
+        rr = GM_EROS_SI / r * (R / r) ** n
+        for m in range(n + 1):
+            out[:, k], out[:, k + 1] = rr * Pb[n, m] * cosm[m], rr * Pb[n, m] * sinm[m]
+            k += 2
+    return out
+
+
+def sh_accel_basis(x, Lmin, Lmax, R, eps=5.0):
+    """Acceleration [m/s²] of every packed unit Stokes coefficient at x [m],
+    (N, 3, n), by central differences of the potential."""
+    cols = []
+    for j in range(3):
+        e = np.zeros(3)
+        e[j] = eps
+        cols.append((sh_potential_basis(x + e, Lmin, Lmax, R)
+                     - sh_potential_basis(x - e, Lmin, Lmax, R)) / (2 * eps))
+    return np.stack(cols, axis=1)
+
+
+def _sh_parts(Lmax, Rref, Lmin):
+    key = ("sh", Lmax, Lmin, round(float(Rref), 12), SH_R_HOME_KM, OD_DT_COUNT, ARC_FEEDBACK)
+    if key not in _COUNT_PARTS:
+        for k, v in list(_COUNT_PARTS.items()):  # a larger L holds it
+            if k[0] == "sh" and k[1] > Lmax and k[2:] == key[2:]:
+                n = _sh_count(Lmax, Lmin)
+                _COUNT_PARTS[key] = (v[0][:n, :n], v[1][:, :n], v[2])
+                return _COUNT_PARTS[key]
+        r = SH_R_HOME_KM * 1e3
+        R = Rref * LU_KM * 1e3
+        nmot = math.sqrt(GM_EROS_SI / r**3)
+        t = np.arange(0.0, arc_seconds(r) + 0.5 * OD_DT_COUNT, OD_DT_COUNT)
+        rng = np.random.default_rng(21)
+        arcs = []
+        for _ in range(N_SIM_ARCS_SH):
+            nh = rng.normal(size=3)
+            nh /= np.linalg.norm(nh)
+            e1 = np.cross(nh, rng.normal(size=3))
+            e1 /= np.linalg.norm(e1)
+            e2 = np.cross(nh, e1)
+            ph, th0 = rng.uniform(0, 2 * np.pi, 2)
+            ri = r * (np.cos(nmot * t + ph)[:, None] * e1 + np.sin(nmot * t + ph)[:, None] * e2)
+            th = th0 + OMEGA_EROS * t
+            rb = np.einsum("sij,sj->si", _rz(-th), ri)
+            Gi = np.einsum("sij,sjn->sin", _rz(th), sh_accel_basis(rb, Lmin, Lmax, R))
+            arcs.append(_arc_parts(Gi, t))
+        _COUNT_PARTS[key] = _collect(arcs)
+    return _COUNT_PARTS[key]
+
+
+def sh_counts_fisher(n_coef, Rref, cyls, Lmin=SH_LMIN):
+    """SH information of the counts model over the days `sh_budget` credits."""
+    L = int(sh_degrees(n_coef, Lmin).max())
+    days = sh_budget(Rref, cyls)["days"]
+    n_arcs = days * 86400.0 / arc_seconds(SH_R_HOME_KM * 1e3)
+    return _counts_fisher(_sh_parts(L, Rref, Lmin), n_arcs / N_SIM_ARCS_SH)[:n_coef, :n_coef]
+
+
+def sh_noise_counts(n_coef, Rref, *, cyls, Lmin=SH_LMIN):
+    """σ of every packed SH coefficient, counts model: the marginal σ of the
+    full SH covariance (its correlations are small, TABLE printout).  S̄n0,
+    identically zero, takes the σ of C̄n0."""
+    F = sh_counts_fisher(n_coef, Rref, cyls, Lmin)
+    live = np.diag(F) > 0
+    s = np.zeros(n_coef)
+    s[live] = np.sqrt(np.diag(np.linalg.inv(F[np.ix_(live, live)])))
+    for i in np.flatnonzero(~live):
+        s[i] = s[i - 1]
+    return s
+
+
+def _ch_parts(cyl):
+    key = ("ch", tuple(np.round(np.asarray(cyl.center), 12)), cyl.radius, cyl.height, cyl.alpha,
+           None if cyl.R is None else tuple(np.round(np.asarray(cyl.R), 12).ravel()),
+           CH_H_MIN_KM, SH_R_HOME_KM, OD_DT_COUNT)
+    if key not in _COUNT_PARTS:
+        LU = LU_KM * 1e3
+        rot, c0 = cyl.rot(), np.asarray(cyl.center, float) * LU
+        Rm, Hm = cyl.radius * LU, cyl.height * LU
+        rng = np.random.default_rng(31)
+        arcs, step = [], max(1, int(round(OD_DT_COUNT / DT_SUB_CH)))
+        for _ in range(N_SIM_PASSES):
+            h = rng.uniform(CH_H_MIN_KM * 1e3, Hm)
+            b, az = rng.uniform(-Rm, Rm), rng.uniform(0, 2 * np.pi)
+            d = rot @ np.array([np.cos(az), np.sin(az), 0.0])
+            r0 = c0 + rot @ np.array([-b * np.sin(az), b * np.cos(az), h])
+            v = float(sortie_orbit(cyl, h)[2])
+            t = np.arange(-3 * Rm / v, 3 * Rm / v + 0.5 * DT_SUB_CH, DT_SUB_CH)
+            rb = np.einsum("sij,sj->si", _rz(-OMEGA_EROS * t), r0 + np.outer(t, v * d))
+            loc = (rb / LU - cyl.center) @ rot
+            ins = (np.hypot(loc[:, 0], loc[:, 1]) <= cyl.radius) & (loc[:, 2] >= 0) \
+                & (loc[:, 2] <= cyl.height)
+            i0 = int(np.argmin(np.abs(t)))
+            lo, hi = i0, i0
+            while lo > 0 and ins[lo - 1]:
+                lo -= 1
+            while hi < len(t) - 1 and ins[hi + 1]:
+                hi += 1
+            if hi - lo < 2 * step:  # under two counts: no information past the offset
+                continue
+            sl = slice(lo, hi + 1)
+            B = CHN.design(cyl, rb[sl] / LU, cyl.alpha)[0]
+            Gb = B.reshape(3, hi - lo + 1, -1).transpose(1, 0, 2) * (GM_EROS_SI / LU**2)
+            Gi = np.einsum("sij,sjn->sin", _rz(OMEGA_EROS * t[sl]), Gb)
+            arcs.append(_arc_parts(Gi, t[sl]))
+        _COUNT_PARTS[key] = _collect(arcs)
+    return _COUNT_PARTS[key]
+
+
+def ch_counts_fisher(cyl):
+    """CH information of the counts model: OD_N_PASS passes over `cyl`."""
+    return _counts_fisher(_ch_parts(cyl), OD_N_PASS / N_SIM_PASSES)
+
+
+def counts_whiten(chm, F):
+    """Give step 1's solution the counts-model covariance F⁻¹: the whitened
+    data w = Λ^½ Qᵀ ĉ (F = Q Λ Qᵀ), ĉ the noise-free fit at the samples."""
+    lam, Q = np.linalg.eigh(F)
+    lam = np.clip(lam, lam.max() * 1e-15, None)
+    c_op = chm.to_coef @ chm.op
+    chm.op = (np.sqrt(lam)[:, None] * Q.T) @ c_op
+    chm.to_coef = Q / np.sqrt(lam)[None, :]
+    chm.coef_sigma = np.sqrt(np.einsum("ij,j,ij->i", Q, 1.0 / lam, Q))
+    chm.fisher = F
 
 
 def _kr_label():
@@ -1326,6 +1590,16 @@ def sh_budget_report(Rref, sig_sh, Lmin, Lmax, cyls, indent="  "):
         f"{b['sigma_a_ugal']:.2f} µGal per segment, {b['n_est']:.0f} segments)  →  "
         f"σ(C̄) = {sig_sh[0]:.1e} at degree {Lmin} … {sig_sh[-1]:.1e} at degree {Lmax}"
     )
+    if OD_MODEL == "counts":
+        T = arc_seconds(SH_R_HOME_KM * 1e3)
+        F = sh_counts_fisher(len(sig_sh), Rref, cyls, Lmin)
+        live = np.diag(F) > 0
+        S = np.linalg.inv(F[np.ix_(live, live)])
+        d = np.sqrt(np.diag(S))
+        rho = np.abs(S / np.outer(d, d) - np.eye(len(d)))
+        print(f"{indent}  COUNTS MODEL (no segments, σ above): every {OD_DT_COUNT:g}-s count, "
+              f"{b['days'] * 86400 / T:.0f} arcs of {T / 3600:.1f} h, offset + constant "
+              f"acceleration per arc; SH max |ρ| {rho.max():.2f} (marginal σ used)")
 
 
 def ch_model_report(chm, indent="  "):
@@ -1334,31 +1608,37 @@ def ch_model_report(chm, indent="  "):
     print(
         f"{indent}CH data: g at {b['n_pts']} points, white σ_g = {b['sigma_g_ugal']:.0f} µGal "
         f"per component  (Doppler {OD_SIGMA_V * 1e3:g} mm/s per {OD_DT_COUNT:g} s, "
-        f"{b['n_pass']} passes, periapsis r_p = {b['r_p_km']:.2f} km, apoapsis "
-        f"{SH_R_HOME_KM:g} km:\n{indent}  v = {b['v']:.2f} m/s, τ = ℓ/v = {b['tau']:.0f} s "
-        f"(h = {b['h_km']:g} km, R = {b['R_km']:.2f} km, ℓ = min(h, 2R) = {b['seg_km']:.2f} km, "
-        f"{b['n_seg']:.2f} segments per pass), σ_a = {b['sigma_a_ugal']:.1f} µGal per segment)\n"
-        f"{indent}  step 1 (OD): {chm.n_coef} normalized CH coefficients (α = {chm.alpha:g}, "
+        f"{b['n_pass']} passes, as many at every height from {b['h_min_km']:g} km to the "
+        f"{b['H_km']:.2f}-km top:\n"
+        f"{indent}  r_p = {b['r_p_km'][0]:.2f}–{b['r_p_km'][1]:.2f} km, apoapsis {SH_R_HOME_KM:g} km, "
+        f"v = {b['v'][0]:.2f}–{b['v'][1]:.2f} m/s, mean sortie {b['period_h']:.1f} h; segments "
+        f"ℓ = min(h, 2R), 2R = {b['cap_km']:.2f} km; {100 * b['info_cap_frac']:.0f}% of the "
+        f"information from passes above 2R; samples ∝ information in height)\n"
+        + (f"{indent}  COUNTS MODEL (σ_g above unused): every {OD_DT_COUNT:g}-s count of each "
+           f"pass a datum, δv along the track, offset + constant acceleration per pass "
+           f"({N_SIM_PASSES} simulated passes scaled to {OD_N_PASS})\n"
+           if OD_MODEL == "counts" else "")
+        + f"{indent}  step 1 (OD): {chm.n_coef} normalized CH coefficients (α = {chm.alpha:g}, "
         f"m < {CHN.M_MAX}, kR = {_kr_label()}), least squares, "
         f"condition {chm.cond:.1e}; step 2 fits them with their full covariance"
     )
 
 
-STEP1_TOL = 0.01  # step 1 must fit the total acceleration to < 1% of |g| everywhere
+STEP1_TOL = 0.01  # step 1 must fit the total acceleration to < 1% of |g| wherever the passes fly
 
 
 def step1_check(chm, obs, beta, P, bulk, V, F, tm, n_test=3000, seed=77):
     """
     Is step 1's CH set valid for the field OD actually sees?  Fit the noise-free
     TOTAL field (body + anomalies) at the samples exactly as step 1 does, then
-    predict the acceleration at n_test held-out points in the cylinder (vacuum
-    only) and compare with the truth there:  e = |g_CH − g| / |g|.  Also the RMS
+    predict the acceleration at n_test held-out points drawn like the samples,
+    where the data are (vacuum only) and compare with the truth there:  e = |g_CH − g| / |g|.  Also the RMS
     field the fit leaves at the samples, total and anomaly-only, in σ_g.
     """
     cyl, n = chm.cyl, len(obs)
     f = field_samples_total(beta, P, bulk, obs)
     c = chm.coefficients(f)
-    test = cylinder_points(cyl, n=n_test, seed=seed)
+    test = ch_sample_points(cyl, n=n_test, seed=seed)  # drawn like the samples
     test = test[~inside_body(tm, V, F, test)]
     g = field_samples_total(beta, P, bulk, test)[len(test):].reshape(3, -1).T
     e = np.linalg.norm(chm.accel(c, test) - g, axis=1) / np.linalg.norm(g, axis=1)
@@ -2968,7 +3248,7 @@ def run_experiment(
         radius=cyl_radius,
         height=cyl_height,
     )
-    obs = cylinder_points(cyl, n=n_cyl_pts)
+    obs = ch_sample_points(cyl, n=n_cyl_pts)
     obs = obs[~inside_body(tm, V, F, obs)]
     r_obs = np.linalg.norm(obs, axis=1)
 
