@@ -1115,10 +1115,11 @@ def posterior_norm(C):
 # the interior can be: 13 m (Konopliv et al. 2002, along z) to 52 m (Thomas et
 # al. 2002), with Miller et al. 2002 at ~30 m.  The bulk centroid is the origin,
 # so the anomalies' dipole Σ β_j p_j IS that offset, and an interior we call
-# Eros-like must keep it under the upper value.  1 LU = 21.5 km (the mesh's
-# 1.6 LU long axis is Eros' 34.4 km).
-LU_KM = 21.5
-COM_COF_MAX = 0.052 / LU_KM  # LU  (= 2.4e-3)
+# Eros-like must keep it under the upper value.  1 LU = 20.413 km, the
+# normalization of the mesh: R_B = 0.860 LU is its 17.6-km largest radius and
+# V = 0.2913 LU³ its 2.5e3 km³ (meshes/Eros_50k.obj, in km).
+LU_KM = 20.413
+COM_COF_MAX = 0.052 / LU_KM  # LU  (= 2.5e-3)
 
 
 def com_offset(beta, P):
@@ -1150,8 +1151,8 @@ def com_offset(beta, P):
 #       down to r_p and back (`sortie_orbit`, period T_sortie), and the CH
 #       block keeps only the 2R/v it spends over its cylinder.  The rest of
 #       the sortie is tracked too and is credited to SH as home-orbit time, so
-#       SH alone and SH+CH cost the same days of tracking (pt1: 7 + 16.7 d;
-#       pt2's six cylinders: 7 + 113 d).  h = r_h − R* (the altitude above the
+#       SH alone and SH+CH cost the same days of tracking (pt1: 7 + 16.5 d;
+#       pt2's six cylinders: 7 + 111.5 d).  h = r_h − R* (the altitude above the
 #       Brillouin sphere, the closest the orbit comes to the mass),
 #       v = √(GM/r_h), n_est = D/τ estimates.  On a uniformly covered sphere least squares is diagonal in
 #       the fully-normalized C̄nm (`sh_noise`):
@@ -1163,9 +1164,12 @@ def com_offset(beta, P):
 #       (`od_accel_budget`): periapsis r_p = cylinder base radius +
 #       OD_PERI_H_KM, apoapsis r_h, h = OD_PERI_H_KM, v the periapsis speed
 #       √(2GM r_h / (r_p (r_h + r_p))).  Each pass crosses the cylinder (2R) in
-#       2R/h segments; their information is spread over the 3N sample
-#       components as white noise,
-#           σ_g = σ_a √(3 N h / (2 R N_pass)),
+#       2R/ℓ segments of length ℓ = min(h, 2R): h, the scale of the signal at
+#       that height, unless the cylinder is narrower, when the one segment the
+#       pass spends inside it is all the cylinder gets (a segment of length h
+#       would reach outside it, where the expansion does not hold).  Their
+#       information is spread over the 3N sample components as white noise,
+#           σ_g = σ_a(ℓ) √(3 N ℓ / (2 R N_pass)),
 #       so the total does not depend on N.  STEP 1 (ch_normalized.CHSolution)
 #       turns the samples into least-squares normalized CH coefficients (α =
 #       100, m < 6, kR = ¼, ½, 1…8: 110 coefficients, which fit the TOTAL field
@@ -1188,13 +1192,13 @@ OD_PERI_H_KM = 3.0  # km, sortie periapsis above the cylinder base
 OD_N_PASS = 30  # low passes over each cylinder
 OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor: the OSIRIS-REx level.
 # Both values are the best flown, so neither block is handicapped.  On the 50-km
-# SH segment (2.9 h) σ_a = 0.125 µGal (Doppler 0.074, floor 0.1); on a CH low-pass
-# segment 13 µGal, Doppler only.  The floor is the white floor on τ that carries
+# SH segment (3.0 h) σ_a = 0.123 µGal (Doppler 0.071, floor 0.1); on a CH low-pass
+# segment 7.5–14 µGal, Doppler only.  The floor is the white floor on τ that carries
 # the information of a small-force error correlated over T_c, σ_c √(2 T_c/τ)
 # (σ_c √(T_c/τ) for independent batches): OSIRIS-REx (Scheeres+ 2019),
 # 5e-13 km/s² in 12-h batches -> 1e-9.  NEAR (Miller+ 2002): solar pressure 5 %
 # a priori, T_c = 12 h, on 3–10e-8 m/s² (B ≈ 44 kg/m², Scheeres+ 2003) ->
-# 0.5–1.5e-8 (the TABLE 7 "NEAR SRP" row); its stochastic accelerations,
+# 0.4–1.4e-8 (the TABLE 7 "NEAR SRP" row); its stochastic accelerations,
 # 1e-12 km/s², T_c = 1 d -> 4e-9.  Hayabusa2 (Yamamoto+ 2020): solar-pressure
 # scale factor 1.13 ± 0.16.  Gains depend only on σ_a,SH / σ_a,CH.
 _CH_MODELS = {}
@@ -1277,9 +1281,11 @@ def od_accel_budget(cyl, n_pts):
     R = cyl.radius * LU_KM * 1e3
     r_p, _, v, _ = sortie_orbit(cyl)
     h = OD_PERI_H_KM * 1e3
-    s_a, tau, s_dop = doppler_accel_sigma(h, v)
-    s_g = s_a * math.sqrt(3.0 * n_pts * h / (2.0 * R * OD_N_PASS))
-    return dict(R_km=R / 1e3, r_p_km=r_p / 1e3, h_km=h / 1e3, v=v, tau=tau,
+    seg = min(h, 2.0 * R)  # a segment never reaches outside the cylinder
+    s_a, tau, s_dop = doppler_accel_sigma(seg, v)
+    s_g = s_a * math.sqrt(3.0 * n_pts * seg / (2.0 * R * OD_N_PASS))
+    return dict(R_km=R / 1e3, r_p_km=r_p / 1e3, h_km=h / 1e3, seg_km=seg / 1e3,
+                n_seg=2.0 * R / seg, v=v, tau=tau,
                 sigma_dop_ugal=s_dop / 1e-8, sigma_a_ugal=s_a / 1e-8,
                 sigma_g_ugal=s_g / 1e-8, n_pts=int(n_pts), n_pass=OD_N_PASS,
                 sigma_g=s_g / 1e-8 * UGAL)
@@ -1329,9 +1335,9 @@ def ch_model_report(chm, indent="  "):
         f"{indent}CH data: g at {b['n_pts']} points, white σ_g = {b['sigma_g_ugal']:.0f} µGal "
         f"per component  (Doppler {OD_SIGMA_V * 1e3:g} mm/s per {OD_DT_COUNT:g} s, "
         f"{b['n_pass']} passes, periapsis r_p = {b['r_p_km']:.2f} km, apoapsis "
-        f"{SH_R_HOME_KM:g} km:\n{indent}  v = {b['v']:.2f} m/s, τ = h/v = {b['tau']:.0f} s "
-        f"(h = {b['h_km']:g} km, R = {b['R_km']:.2f} km), σ_a = {b['sigma_a_ugal']:.1f} µGal "
-        f"per segment)\n"
+        f"{SH_R_HOME_KM:g} km:\n{indent}  v = {b['v']:.2f} m/s, τ = ℓ/v = {b['tau']:.0f} s "
+        f"(h = {b['h_km']:g} km, R = {b['R_km']:.2f} km, ℓ = min(h, 2R) = {b['seg_km']:.2f} km, "
+        f"{b['n_seg']:.2f} segments per pass), σ_a = {b['sigma_a_ugal']:.1f} µGal per segment)\n"
         f"{indent}  step 1 (OD): {chm.n_coef} normalized CH coefficients (α = {chm.alpha:g}, "
         f"m < {CHN.M_MAX}, kR = {_kr_label()}), least squares, "
         f"condition {chm.cond:.1e}; step 2 fits them with their full covariance"
@@ -1892,8 +1898,8 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
       `sig_sh`/`sig_ch` are fixed (built once from the nominal truth), and a
       linear model with fixed weights has covariance (A^T W A)^-1, which
       contains no truth.  Under the one-Doppler budget (50-km home orbit,
-      equal time: 7 + 16.7 days, Doppler 0.03 mm/s, floor 1e-9 m/s²) σ = 7.0e-6
-      (SH), 3.4e-6 (CH), 2.5e-6 (SH+CH)
+      equal time: 7 + 16.5 days, Doppler 0.03 mm/s, floor 1e-9 m/s²) σ = 7.4e-6
+      (SH), 3.2e-6 (CH), 2.5e-6 (SH+CH)
       at every grid point.
     * THAT SIGMA IS THE ANALYTIC ONE: the MC markers of fig 2b sit on the
       (A^T W A)^-1 lines over the whole grid.  The floor needs no fitting.
@@ -5676,9 +5682,9 @@ def make_sweep_plots(sw, outdir=FIG_DIR):
 # one sortie, so tracking MORE or LESS moves both blocks together and the gain
 # saturates at the ratio of their information per sortie hour; home-orbit days
 # only add to SH.  The unmodelled-acceleration floor is different: it is most
-# of the SH segment noise (nominal 0.125 µGal, Doppler 0.074, on 2.9-h segments
+# of the SH segment noise (nominal 0.123 µGal, Doppler 0.071, on 3.0-h segments
 # at 50 km; 1 µGal at the NEAR solar-pressure level) and nothing next to the CH
-# one (13 µGal), so it is the lever that moves the DEEP result; the Doppler
+# one (7.5–14 µGal), so it is the lever that moves the DEEP result; the Doppler
 # noise does the opposite, all of the CH noise and little of the SH.  The map is
 # printed so the comparison is read as a regime, not as one tuned point.
 # Nominal first; one constant changed per row.
