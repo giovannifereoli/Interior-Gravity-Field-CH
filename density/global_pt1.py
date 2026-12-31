@@ -1205,9 +1205,10 @@ OD_DT_COUNT = 60.0  # s, Doppler count length
 N_PASS_HEIGHTS = 400  # quadrature nodes over the periapsis heights [CH_H_MIN_KM, H]
 CH_H_MIN_KM = 1.0  # lowest pass, km above the cylinder base (OSIRIS-REx Recon flew 0.25–1 km)
 OD_N_PASS = 30  # low passes over each cylinder
-OD_SIGMA_SA = 1.0e-9  # m/s², unmodelled-acceleration floor: the OSIRIS-REx level.
-# Both values are the best flown, so neither block is handicapped.  On the 50-km
-# SH segment (3.0 h) σ_a = 0.123 µGal (Doppler 0.071, floor 0.1); on a CH low-pass
+OD_SIGMA_SA = 1.0e-8  # m/s², unmodelled-acceleration floor: NEAR's small-force level.
+# One mission, NEAR at Eros: its 50-km orbit, its Doppler and its small-force
+# level (OSIRIS-REx's 1e-9, the best flown, is a TABLE 7 row).  On the 50-km SH
+# segment (3.0 h) σ_a = 1.0 µGal (Doppler 0.071, floor 1.0); on a CH low-pass
 # segment 7.5–14 µGal, Doppler only.  The floor is the white floor on τ that carries
 # the information of a small-force error correlated over T_c, σ_c √(2 T_c/τ)
 # (σ_c √(T_c/τ) for independent batches): OSIRIS-REx (Scheeres+ 2019),
@@ -2228,9 +2229,8 @@ def detection_sweep(A_sh, sig_sh, A_ch, sig_ch, f_base, mu_grid, n_mc=1000, seed
       `sig_sh`/`sig_ch` are fixed (built once from the nominal truth), and a
       linear model with fixed weights has covariance (A^T W A)^-1, which
       contains no truth.  Under the one-Doppler budget (50-km home orbit,
-      equal time: 7 + 16.5 days, Doppler 0.03 mm/s, floor 1e-9 m/s²) σ = 7.4e-6
-      (SH), 3.2e-6 (CH), 2.5e-6 (SH+CH)
-      at every grid point.
+      equal time, Doppler 0.03 mm/s, floor 1e-8 m/s²) σ is the TABLE 4
+      value of each model at every grid point.
     * THAT SIGMA IS THE ANALYTIC ONE: the MC markers of fig 2b sit on the
       (A^T W A)^-1 lines over the whole grid.  The floor needs no fitting.
     * SO THE RMS ERROR IS REPORTED, NOT THE MEAN.  The estimator is unbiased —
@@ -6030,8 +6030,8 @@ BUDGET_SWEEP = (
     ("100 passes per cylinder", dict(OD_N_PASS=100)),
     ("1000 passes per cylinder", dict(OD_N_PASS=1000)),
     ("Doppler 0.1 mm/s", dict(OD_SIGMA_V=1e-4)),
+    ("floor 1e-9 (OSIRIS-REx)", dict(OD_SIGMA_SA=1e-9)),
     ("floor 3e-9 m/s²", dict(OD_SIGMA_SA=3e-9)),
-    ("floor 1e-8 (NEAR SRP)", dict(OD_SIGMA_SA=1e-8)),
     ("floor 3e-8 m/s²", dict(OD_SIGMA_SA=3e-8)),
 )
 

@@ -188,8 +188,9 @@ UGAL = 1.0e-8  # 1 µGal = 1e-8 m/s²  (SI only; see ACC_SCALE below)
 # ── TAG Doppler budget (Section 4b, tag_doppler_budget) ────────────────────
 # GLOBAL's rule, unchanged (doppler_accel_sigma): one acceleration estimate
 # per free-fall track segment of length h flown at speed v, τ = h/v,
-#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ GLOBAL's OD_SIGMA_SA unmodelled floor,
-#     1e-9 m/s²: negligible, the TAG σ_a is Doppler-limited),
+#     σ_a = √12 σ_v √Δt / τ^1.5   (⊕ the unmodelled floor TAG_SIGMA_SA,
+#     OSIRIS-REx's 1e-9 m/s², pinned here since GLOBAL's nominal is NEAR's
+#     1e-8: negligible either way, the TAG σ_a is Doppler-limited),
 # with σ_v = TAG_SIGMA_V = 0.1 mm/s per 60 s count, set here and not taken from
 # GLOBAL (whose 0.03 mm/s is NEAR's) — the OSIRIS-REx X-band value (1σ,
 # "slightly conservative" against the 0.0733 mm/s radio-science requirement;
@@ -1412,6 +1413,7 @@ def terrain_refine_map(
 
 
 TAG_SIGMA_V = 1.0e-4  # m/s per 60-s count, OSIRIS-REx X-band (see the TAG Doppler budget note)
+TAG_SIGMA_SA = 1.0e-9  # m/s², OSIRIS-REx unmodelled-acceleration floor (Scheeres+ 2019)
 
 
 def tag_doppler_budget(H, n_pts):
@@ -1426,7 +1428,7 @@ def tag_doppler_budget(H, n_pts):
     h = H * L_REF
     out = []
     for name, v, n_pass in zip(("pre", "post"), TAG_V_PASS, TAG_N_PASS):
-        with budget_override(OD_SIGMA_V=TAG_SIGMA_V):
+        with budget_override(OD_SIGMA_V=TAG_SIGMA_V, OD_SIGMA_SA=TAG_SIGMA_SA):
             s_a, tau, s_dop = doppler_accel_sigma(h, v)
         s_g = s_a * np.sqrt(3.0 * n_pts / n_pass)
         out.append(
