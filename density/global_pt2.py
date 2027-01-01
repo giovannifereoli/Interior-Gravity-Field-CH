@@ -433,7 +433,7 @@ def position_mc_net(
     bounds=None,
     n_mc=240,
     seed=13,
-    start_jitter=0.02,
+    start_offset=0.03,
     op_list=None,
     use_sh=True,
     return_status=False,
@@ -452,8 +452,9 @@ def position_mc_net(
     What moves where.  The TRUTH is `P`, and it is the caller that moves it:
     `truth_mc_position_net` redraws every anomaly inside a ball about its
     nominal site before calling this.  In here the truth is fixed; each draw
-    adds noise to its data and fits.  `start_jitter` is only the solver's
-    INITIAL GUESS, truth + U(±start_jitter) per coordinate: the position
+    adds noise to its data and fits.  `start_offset` is only the solver's
+    INITIAL GUESS, truth + start_offset in every coordinate, pt1's rule
+    (`G.truth_mc_position`, the same 0.03 LU): the position
     problem is nonlinear, so an iterative solver needs somewhere to start, and
     starting exactly on the truth would flatter it.  The mass problem has no
     such knob because it is LINEAR — its least squares is solved in closed
@@ -498,7 +499,7 @@ def position_mc_net(
     is refitted from the POS_GRID_STARTS lowest-cost nodes of a grid laid over
     the anomaly nearest the CH samples of this case (all of the network's for
     SH only), the others held at their start.  The grid is centred on the
-    start and spans ±POS_GRID_HALF start jitters, so it knows no more than the
+    start and spans ±POS_GRID_HALF start offsets, so it knows no more than the
     start does; the lowest cost is kept.  `tm, V, F` drop nodes outside the
     body.  Label matching then runs on that fit.
 
@@ -560,7 +561,7 @@ def position_mc_net(
         if ch_data
         else np.vstack([c["obs"] for c in net])
     )
-    ax = start_jitter * np.arange(
+    ax = start_offset * np.arange(
         -G.POS_GRID_HALF, G.POS_GRID_HALF + 0.5 * G.POS_GRID_STEP, G.POS_GRID_STEP
     )
     grid = np.stack(np.meshgrid(ax, ax, ax, indexing="ij"), -1).reshape(-1, 3)
@@ -612,7 +613,7 @@ def position_mc_net(
     out, status, fit_status = [], [], []
     for _ in range(n_mc):
         data = [t + rng.normal(0, s, size=t.shape) for t, s in zip(truth, sig_blocks)]
-        p0 = (p_true + rng.uniform(-start_jitter, start_jitter, p_true.shape)).ravel()
+        p0 = (p_true + start_offset).ravel()
         sol, fs = gated_fit(feasible(p0), data)
         fit_status.append(fs)
         # label matching (see the docstring)
