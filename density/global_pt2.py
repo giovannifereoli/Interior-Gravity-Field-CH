@@ -1161,6 +1161,63 @@ def run(
         p_hat=x_p,
         ch_m=ch_m,
     )
+    # ── fig 5d: the mass AND position fits of EVERY model ──────────────────
+    # Fig 5 shows SH + the whole network only.  The same measured coefficients
+    # are fitted here in all five models, for the masses (linear, as TABLE 1)
+    # and for the positions (as TABLE 2, from the same start, through the same
+    # χ² gate).  The pre-fit curves do not depend on the model.  A post-fit
+    # residual exists only in the blocks the model fits: `model_case` holds the
+    # fitted model per case, and `cyl_case` which cylinders a case's CH curve
+    # pools (the others are not fitted by it and are left out of its groups).
+    # The CH residuals are kept as full pooled vectors, zero on the cylinders
+    # a case does not fit, so `cat` and the pooled T apply unchanged.
+    cfg = case_config(list(tmm["cases"]), n_cyl)
+    sl = [slice(a, b) for a, b in zip(cuts[:-1], cuts[1:])]
+    sp_sh_case, sp_ch_case, pos_sh_case, pos_ch_case = {}, {}, {}, {}
+    cyl_case, pos_status = {}, {}
+    start = P + POS_START_OFFSET
+    for k, (sub, use_sh) in cfg.items():
+        # mass: whitened least squares on this model's blocks
+        As = ([A_sh_n] if use_sh else []) + [pre_ch[c]["A"] for c in sub]
+        ys = ([dat_sh] if use_sh else []) + [dat_ch[sl[c]] for c in sub]
+        ss = ([sig_sh_n] if use_sh else []) + [pre_ch[c]["chm"].sigma for c in sub]
+        Awk = np.vstack([A / s[:, None] for A, s in zip(As, ss)])
+        ywk = np.concatenate([y / s for y, s in zip(ys, ss)])
+        b_k = np.linalg.lstsq(Awk, ywk, rcond=None)[0]
+        if use_sh:
+            sp_sh_case[k] = A_sh_n @ b_k
+        if sub:
+            cyl_case[k] = list(sub)
+            sp_ch_case[k] = cat(A_ch_n @ b_k)
+        # positions: the network fit restricted to this model's blocks
+        meas_k = ([meas_p[0]] if use_sh else []) + [meas_p[1 + c] for c in sub]
+        x_k, _, st_k = position_mc_net(
+            P, beta_true, net, Lmax_sh, Rref, sig_sh_n,
+            [q["chm"].sigma for q in pre_ch], list(sub), bulk,
+            bounds=pos_bounds, n_mc=1, op_list=op_list, use_sh=use_sh,
+            tm=tm, V=V, F=F, data_given=meas_k, return_status=True,
+        )
+        pos_status[k] = int(st_k[0])
+        ch_k, _ = _ch_data(net, list(sub), op_list)
+        f1 = _pos_forward_net(x_k[0], beta_true, bulk, Lmax_sh, Rref, ch_k, use_sh)
+        f0 = _pos_forward_net(start, beta_true, bulk, Lmax_sh, Rref, ch_k, use_sh)
+        r1_k = [m - f for m, f in zip(meas_k, f1)]
+        r0_k = [m - f for m, f in zip(meas_k, f0)]
+        if use_sh:
+            pos_sh_case[k] = r0_k[0] - r1_k[0]
+            r1_k, r0_k = r1_k[1:], r0_k[1:]
+        if sub:
+            full = [np.zeros(b - a) for a, b in zip(cuts[:-1], cuts[1:])]
+            for c, r0c, r1c in zip(sub, r0_k, r1_k):
+                full[c] = r0c - r1c
+            pos_ch_case[k] = cat(np.concatenate(full))
+    spectra["sh"]["model_case"] = sp_sh_case
+    spectra["ch"]["model_case"] = sp_ch_case
+    spectra["ch"]["cyl_case"] = cyl_case
+    spectra_pos["sh"]["model_case"] = pos_sh_case
+    spectra_pos["ch"]["model_case"] = pos_ch_case
+    spectra_pos["ch"]["cyl_case"] = cyl_case
+    spectra_pos["status"] = pos_status
 
     # ── REACH: where each model can see an anomaly at all ─────────────────
     # `G.reach_map` takes LISTS, so the whole network goes in as-is and the
@@ -2058,6 +2115,47 @@ def make_plots(res, outdir=FIG_DIR):
             G.coefficient_panel(
                 xs, wr(pre), wr(post), xlab,
                 os.path.join(outdir, f"global_pt2_{stem}_{key}.pdf"),
+            )
+
+    # ---- FIG 5d: fig 5 for EVERY observation model (pt1's fig 4d) ---------
+    # Ten fits: five models × (mass, position).  The SH panel carries the four
+    # models with the SH block, the CH panel the four with CH, each model's CH
+    # curve pooled over the cylinders that model fits (SH+1 its one, SH+2 its
+    # two); the pre-fit curve pools all six.
+    cases = list(res["cases"])
+    n_cyl = sp["n_cyl"]
+    short = dict(zip(cases, ("SH", f"{n_cyl}-CH", "SH+1", "SH+2", f"SH+{n_cyl}-CH")))
+    colmap = dict(zip(cases, CASE_COLORS))
+    mk = dict(zip(cases, ("o", "D", "^", "v", "s")))
+    n_per = len(sp["ch_m"]) // n_cyl  # every cylinder carries the same mode layout
+    assert n_per * n_cyl == len(sp["ch_m"])
+    for sp_k, stem in ((sp, "fig5d_coefficients_mass"),
+                       (res["spectra_pos"], "fig5d_coefficients_position")):
+        for key, xlab in fig4_keys:
+            d = sp_k[key]
+            xs, gr = _groups(key)
+            if key == "sh":
+                gr = [g[sh_ok[g]] for g in gr]
+                pre = G.whitened_group_rms(d["data"], gr, sigma=d["sigma"])
+            else:
+                pre = G.whitened_group_rms(d["data"], gr, T=d["T"])
+            posts = []
+            for k in cases:
+                if k not in d["model_case"]:
+                    continue
+                res_k = d["data"] - d["model_case"][k]
+                if key == "sh":
+                    y = G.whitened_group_rms(res_k, gr, sigma=d["sigma"])
+                else:  # only the rows of the cylinders this model fits
+                    rows = np.concatenate(
+                        [np.arange(c * n_per, (c + 1) * n_per) for c in d["cyl_case"][k]]
+                    )
+                    gk = [np.intersect1d(g, rows) for g in gr]
+                    y = G.whitened_group_rms(res_k, gk, T=d["T"])
+                posts.append((short[k], y, colmap[k], mk[k]))
+            G.coefficient_panel_cases(
+                xs, pre, posts, xlab,
+                os.path.join(outdir, f"global_pt2_{stem}_{key}.pdf"), ncol=2,
             )
 
     # ---- FIG 5b: power spectrum of the MEASURED field, and its uncertainty ----

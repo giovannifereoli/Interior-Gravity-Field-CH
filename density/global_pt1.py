@@ -3570,26 +3570,70 @@ def run_experiment(
         # order m of every CH coefficient (fig 4 groups on it)
         ch_m=chm.m,
     )
+    # ── the same mass fit in EVERY observation model (fig 4d) ──────────────
+    # Fig 4 shows the SH + CH fit only.  The same measured coefficients (the
+    # same noise draw) are fitted here by SH alone and by CH alone too.  The
+    # pre-fit discrepancy does not depend on the model; a post-fit residual
+    # exists only in the blocks the model fits, so SH only has no CH curve and
+    # CH only no SH curve: `model_case` holds the fitted model per case.
+    def _ls_case(As, ys, ss):
+        Awk = np.vstack([A / s[:, None] for A, s in zip(As, ss)])
+        ywk = np.concatenate([y / s for y, s in zip(ys, ss)])
+        return np.linalg.lstsq(Awk, ywk, rcond=None)[0]
+
+    beta_case = {
+        SH_ONLY: _ls_case([A_sh], [dat_sh], [sig_sh]),
+        CH_ONLY: _ls_case([A_ch], [dat_ch], [sig_ch]),
+        SH_CH: beta_hat,
+    }
+    spectra["sh"]["model_case"] = {k: A_sh @ beta_case[k] for k in (SH_ONLY, SH_CH)}
+    spectra["ch"]["model_case"] = {
+        k: cmap @ (A_ch @ beta_case[k]) for k in (CH_ONLY, SH_CH)
+    }
     # ── the same spectra for the POSITION fit (masses at truth) ────────────
     # The measured coefficients above (homogeneous + discrepancy + the same
-    # noise), fitted for every anomaly position at once on SH + CH, from the
-    # offset start and through the χ² gate TABLE 2 uses (`fit_positions_joint`):
-    #     PRE-fit  = measured − model at the start (truth + pos_start_offset)
+    # noise), fitted for every anomaly position at once, from the offset start
+    # and through the χ² gate TABLE 2 uses (`fit_positions_joint`), in every
+    # observation model:
+    #     PRE-fit  = measured − model at the start (truth + pos_start_offset),
+    #                the same start, hence the same curve, in every model
     #     POST-fit = measured − model at the fitted positions
-    # Stored as fig 4 reads them: pre = data, post = data − model.
+    # Stored as fig 4 reads them: pre = data, post = data − model; `model` is
+    # the SH + CH fit (fig 4), `model_case` every model's (fig 4d).
     n_a = len(P)
     bnd_p = (np.tile(V.min(axis=0), n_a), np.tile(V.max(axis=0), n_a))
     meas_p = [bulk.stokes(SH_LMIN, Lmax_sh, Rref) + dat_sh, ch_op @ bulk.field(obs) + dat_ch]
+    sig_p = [sig_sh, sig_ch]
     x0_p = np.clip((P + pos_start_offset).ravel(), bnd_p[0], bnd_p[1])
-    args_p = (meas_p, [sig_sh, sig_ch], beta_true, bulk, Lmax_sh, Rref, obs, ch_op, SH_CH)
-    x_p, _ = fit_positions_joint(x0_p, args_p, bnd_p, V, F, tm, pos_start_offset)
-    fwd = lambda x: _pos_forward_joint(x, beta_true, bulk, Lmax_sh, Rref, obs, ch_op, SH_CH)
-    r0 = [m - f for m, f in zip(meas_p, fwd(x0_p))]  # at the start
-    r1 = [m - f for m, f in zip(meas_p, fwd(x_p))]  # at the fit
+    pick = {SH_ONLY: [0], CH_ONLY: [1], SH_CH: [0, 1]}  # blocks of each model
+    r0, r1_case, x_case, status_case = None, {}, {}, {}
+    for k in CASES:
+        args_k = (
+            [meas_p[i] for i in pick[k]], [sig_p[i] for i in pick[k]],
+            beta_true, bulk, Lmax_sh, Rref, obs, ch_op, k,
+        )
+        x_k, status_case[k] = fit_positions_joint(
+            x0_p, args_k, bnd_p, V, F, tm, pos_start_offset
+        )
+        fwd_k = lambda x: _pos_forward_joint(x, beta_true, bulk, Lmax_sh, Rref, obs, ch_op, k)
+        r1_case[k] = dict(zip(pick[k], [m - f for m, f in zip(args_k[0], fwd_k(x_k))]))
+        x_case[k] = x_k
+        if k == SH_CH:  # the start residual, the same in every model
+            r0 = [m - f for m, f in zip(meas_p, fwd_k(x0_p))]
+    x_p = x_case[SH_CH]
+    r1 = [r1_case[SH_CH][0], r1_case[SH_CH][1]]
     spectra_pos = dict(
-        sh=dict(sigma=sig_sh, data=r0[0], model=r0[0] - r1[0]),
-        ch=dict(sigma=csig, T=cmap, data=cmap @ r0[1], model=cmap @ (r0[1] - r1[1])),
+        sh=dict(
+            sigma=sig_sh, data=r0[0], model=r0[0] - r1[0],
+            model_case={k: r0[0] - r1_case[k][0] for k in (SH_ONLY, SH_CH)},
+        ),
+        ch=dict(
+            sigma=csig, T=cmap, data=cmap @ r0[1], model=cmap @ (r0[1] - r1[1]),
+            model_case={k: cmap @ (r0[1] - r1_case[k][1]) for k in (CH_ONLY, SH_CH)},
+        ),
         p_hat=x_p.reshape(-1, 3),
+        # 0 = passed the χ² gate from the start, 1 = rescued, 2 = still fails
+        status=status_case,
         Lmin=SH_LMIN,
         Lmax=Lmax_sh,
         ch_m=chm.m,
@@ -4395,6 +4439,41 @@ def coefficient_panel(xs, y_pre, y_post, xlab, path, xticks=None, xticklabels=No
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
     FIG.legend_above(ax, ncol=1, fontsize=FIG.FS_NOTE)
+    _savefig(fig, path, fit=True, bbox_inches="tight")
+    return fig
+
+
+PRE_FIT_COLOR = "0.25"  # fig 4d: the pre-fit curve, apart from the models' colours
+
+
+def coefficient_panel_cases(xs, y_pre, posts, xlab, path, xticks=None, xticklabels=None,
+                            ncol=2):
+    """
+    `coefficient_panel` with one post-fit curve per observation model (pt1 fig
+    4d, pt2 fig 5d): the pre-fit curve in dark grey, then `posts`, a list of
+    (label, y, colour, marker), each model in its own colour.  The pre-fit
+    curve is one because the pre-fit discrepancy does not depend on the model.
+    """
+    fig, ax = plt.subplots(figsize=(W_HALF, 2.5))
+    sigma_bands(ax, xs, np.ones(len(xs)))
+    ax.plot(xs, y_pre, "-o", lw=0.9, ms=4.0, zorder=5,
+            label="Pre-Fit", **FIG.marker(PRE_FIT_COLOR))
+    ymin = min(1.0, np.min(y_pre))
+    for rank, (lab, y, col, mk) in enumerate(posts):
+        y = np.asarray(y, float)
+        ax.plot(xs, y, "-", marker=mk, lw=0.9, ms=3.6, zorder=6 + rank,
+                label=f"Post-Fit, {lab}", **FIG.marker(col))
+        ymin = min(ymin, y.min())
+    ax.set_xticks(xs if xticks is None else xticks)
+    if xticklabels is not None:
+        ax.set_xticklabels(xticklabels)
+    ax.set_xlabel(xlab)
+    ax.set_ylabel(r"RMS Whitened Coefficient  [$\sigma$]")
+    ax.set_yscale("log")
+    ax.set_ylim(0.4 * ymin, 2.5 * max(3.0, np.max(y_pre)))
+    ax.grid(True, axis="y")
+    ax.set_axisbelow(True)
+    FIG.legend_above(ax, ncol=ncol, fontsize=FIG.FS_NOTE)
     _savefig(fig, path, fit=True, bbox_inches="tight")
     return fig
 
@@ -5707,6 +5786,31 @@ def make_plots(res, outdir=FIG_DIR):
                 os.path.join(outdir, f"{PREFIX}{stem}_{key}.pdf"),
             )
 
+    # ---- FIG 4d: fig 4 for EVERY observation model ------------------------
+    # One panel per experiment and block: the pre-fit curve (the same in every
+    # model) and one post-fit curve per model that fits that block, so the SH
+    # panel carries SH and SH + CH, the CH panel CH and SH + CH.  Six fits in
+    # all: three models × (mass, position).
+    label_case = {SH_ONLY: "SH", CH_ONLY: "CH", SH_CH: "SH+CH"}
+    for sp_k, stem in ((sp, "fig4d_coefficients_mass"),
+                       (res["spectra_pos"], "fig4d_coefficients_position")):
+        for key, xlab in fig4_keys:
+            d = sp_k[key]
+            xs, gr = _groups(key)
+            if key == "sh":
+                gr = [g[sh_ok[g]] for g in gr]
+                wr = lambda v: whitened_group_rms(v, gr, sigma=d["sigma"])
+            else:
+                wr = lambda v: whitened_group_rms(v, gr, T=d["T"])
+            posts = [
+                (label_case[k], wr(d["data"] - m), CASE_COLOR[k], CASE_MARKER[k])
+                for k, m in d["model_case"].items()
+            ]
+            coefficient_panel_cases(
+                xs, wr(d["data"]), posts, xlab,
+                os.path.join(outdir, f"{PREFIX}{stem}_{key}.pdf"), ncol=1,
+            )
+
     # ---- FIG 4b: power spectrum of the MEASURED field, and its uncertainty ----
     # Fig 4's groups, but the whole measured coefficients (body + anomalies +
     # noise) rather than their discrepancy from the homogeneous model, and
@@ -6184,6 +6288,10 @@ if __name__ == "__main__":
         PREFIX + "fig4_coefficients_ch.pdf",
         PREFIX + "fig4_coefficients_position_sh.pdf",
         PREFIX + "fig4_coefficients_position_ch.pdf",
+        PREFIX + "fig4d_coefficients_mass_sh.pdf",
+        PREFIX + "fig4d_coefficients_mass_ch.pdf",
+        PREFIX + "fig4d_coefficients_position_sh.pdf",
+        PREFIX + "fig4d_coefficients_position_ch.pdf",
         PREFIX + "fig4b_psd_sh.pdf",
         PREFIX + "fig4b_psd_ch.pdf",
         PREFIX + "fig4c_step1_check.pdf",
