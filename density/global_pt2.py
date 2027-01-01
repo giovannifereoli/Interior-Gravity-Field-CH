@@ -437,6 +437,9 @@ def position_mc_net(
     op_list=None,
     use_sh=True,
     return_status=False,
+    tm=None,
+    V=None,
+    F=None,
 ):
     """
     Monte-Carlo NONLINEAR least-squares (scipy TRF) recovery of ALL anomaly
@@ -468,7 +471,7 @@ def position_mc_net(
     (lower in 183) — the data cannot say which is which.  TRF from its start
     near the truth keeps the labels almost always, but under an earlier noise
     rule it once ended exchanged, a 0.14 LU "error" that alone set the Upper
-    Face RMS/1σ to 1.85.  pt1's χ² gate cannot see it, and refitting from every
+    Face RMS/1σ to 1.85.  The χ² gate below cannot see it, and refitting from every
     exchange and keeping the lower cost makes it worse (the labels become a
     coin flip).  So the fit is left as it is, and only the LABELS are matched:
     a pair is relabelled when exchanging labels lowers the pair's summed squared
@@ -490,8 +493,18 @@ def position_mc_net(
     noise rule and has not been redone with the Doppler budget.)  Keeping the
     best exchange instead ("exchange restarts") was tried and rejected: it
     replaced most SH + 1 CH fits with a wrong interior.
+    χ² gate and grid rescue, as in pt1 (`G.fit_positions_joint`, same
+    settings).  A fit whose cost fails the gate, 2·cost > dof + γ√(2·dof),
+    is refitted from the POS_GRID_STARTS lowest-cost nodes of a grid laid over
+    the anomaly nearest the CH samples of this case (all of the network's for
+    SH only), the others held at their start.  The grid is centred on the
+    start and spans ±POS_GRID_HALF start jitters, so it knows no more than the
+    start does; the lowest cost is kept.  `tm, V, F` drop nodes outside the
+    body.  Label matching then runs on that fit.
+
     `return_status` also returns, per draw, 1 if any pair was relabelled,
-    else 0.
+    else 0, and the fit status: 0 = passed the gate from the start,
+    1 = rescued by the grid, 2 = still fails the gate (its lowest cost kept).
     """
     ch_data, idx = _ch_data(net, use_net, op_list)
     sig_blocks = ([sig_sh] if use_sh else []) + [sig_ch_list[k] for k in idx]
@@ -537,12 +550,71 @@ def position_mc_net(
             max_nfev=2000,
         )
 
+    def chi2_ok(sol):
+        dof = max(sol.fun.size - sol.x.size, 1)
+        return 2.0 * sol.cost <= dof + G.POS_GATE_SIGMA * math.sqrt(2.0 * dof)
+
+    # the anomaly the grid searches: nearest the samples of this case
+    obs_near = (
+        np.vstack([o for _, o in ch_data])
+        if ch_data
+        else np.vstack([c["obs"] for c in net])
+    )
+    ax = start_jitter * np.arange(
+        -G.POS_GRID_HALF, G.POS_GRID_HALF + 0.5 * G.POS_GRID_STEP, G.POS_GRID_STEP
+    )
+    grid = np.stack(np.meshgrid(ax, ax, ax, indexing="ij"), -1).reshape(-1, 3)
+    lo_b = np.broadcast_to(bounds[0], (3 * n,))
+    hi_b = np.broadcast_to(bounds[1], (3 * n,))
+
+    def grid_starts(x0, data):
+        # pt1's `_pos_grid_starts`: the anomaly enters linearly in its unit
+        # field, so every node costs one column and no residual call
+        pos = x0.reshape(n, 3)
+        j = int(np.argmin([np.linalg.norm(obs_near - q, axis=1).min() for q in pos]))
+        nodes = pos[j] + grid
+        lo, hi = lo_b[3 * j : 3 * j + 3], hi_b[3 * j : 3 * j + 3]
+        nodes = nodes[np.all((nodes > lo) & (nodes < hi), axis=1)]
+        if tm is not None and len(nodes):
+            nodes = nodes[G.inside_body(tm, V, F, nodes)]
+        if not len(nodes):
+            return j, nodes
+        base = _pos_forward_net(pos, beta_true, bulk, Lmax, Rref, ch_data, use_sh)
+        both = np.vstack([pos[j], nodes])
+        mj = beta_true[j]
+        shift = []
+        if use_sh:
+            S = G.sh_stokes_basis(both, G.SH_LMIN, Lmax, Rref)
+            shift.append(mj * (S[1:] - S[0]).T)
+        for ch_op, obs in ch_data:
+            A = ch_op @ G.A_field(both, obs)
+            shift.append(mj * (A[:, 1:] - A[:, :1]))
+        cost = np.zeros(len(nodes))
+        for b, d, da, sg in zip(base, shift, data, sig_blocks):
+            cost += np.sum((((b - da)[:, None] + d) / sg[:, None]) ** 2, axis=0)
+        return j, nodes[np.argsort(cost)[: G.POS_GRID_STARTS]]
+
+    def gated_fit(x0, data):
+        sol = fit(x0, data)
+        if chi2_ok(sol):
+            return sol, 0
+        j, nodes = grid_starts(x0, data)
+        best = sol
+        for node in nodes:
+            xs = x0.copy()
+            xs[3 * j : 3 * j + 3] = node
+            s2 = fit(feasible(xs), data)
+            if s2.cost < best.cost:
+                best = s2
+        return best, (1 if chi2_ok(best) else 2)
+
     rng = np.random.default_rng(seed)
-    out, status = [], []
+    out, status, fit_status = [], [], []
     for _ in range(n_mc):
         data = [t + rng.normal(0, s, size=t.shape) for t, s in zip(truth, sig_blocks)]
         p0 = (p_true + rng.uniform(-start_jitter, start_jitter, p_true.shape)).ravel()
-        sol = fit(feasible(p0), data)
+        sol, fs = gated_fit(feasible(p0), data)
+        fit_status.append(fs)
         # label matching (see the docstring)
         x = sol.x.reshape(n, 3).copy()
         relabelled = 0
@@ -562,7 +634,7 @@ def position_mc_net(
         out.append(x)
         status.append(relabelled)
     if return_status:
-        return np.asarray(out), np.asarray(status)
+        return np.asarray(out), np.asarray(status), np.asarray(fit_status)
     return np.asarray(out)
 
 
@@ -748,7 +820,8 @@ def truth_mc_position_net(
 
     Returns ({case: (n_truth, n_anom)} realized position error [LU],
     {case: (n_truth, n_anom)} the JOINT Fisher's prediction of it, ...,
-    {case: number of fits whose labels were matched}) — the first two
+    {case: number of fits whose labels were matched},
+    {case: [passed the χ² gate, rescued by the grid, unresolved]}) — the first two
     columns `G.perf_table` puts side by side, so the position table reads like
     the mass one instead of quoting a different statistic — and
     {case: (3 n_anom, 3 n_anom)} the correlation matrix of that same joint
@@ -767,6 +840,7 @@ def truth_mc_position_net(
     sig = {k: np.empty((n_truth, len(P))) for k in keys}
     cor = {k: np.empty((n_truth, 3 * len(P), 3 * len(P))) for k in keys}
     swaps = {k: 0 for k in keys}
+    fits = {k: [0, 0, 0] for k in keys}
     ch_all, _ = _ch_data(net, True, op_list)
     for i in range(n_truth):
         # moving the anomalies moves the COM too: keep it inside NEAR's 52 m
@@ -791,7 +865,7 @@ def truth_mc_position_net(
             ]
             d = np.sqrt(np.diag(C))
             cor[k][i] = C / np.outer(d, d)
-            c, st = position_mc_net(
+            c, st, fs = position_mc_net(
                 Pi,
                 beta_true,
                 net,
@@ -807,10 +881,14 @@ def truth_mc_position_net(
                 op_list=op_list,
                 use_sh=use_sh_k,
                 return_status=True,
+                tm=tm,
+                V=V,
+                F=F,
             )
             swaps[k] += int(st[0])
+            fits[k][int(fs[0])] += 1
             err[k][i] = np.linalg.norm(c[0] - Pi, axis=1)
-    return err, sig, {k: np.median(cor[k], axis=0) for k in keys}, swaps
+    return err, sig, {k: np.median(cor[k], axis=0) for k in keys}, swaps, fits
 
 
 def reach_position_joint(reach, P, beta, pre, sig_sh, sig_ch, Lmax, Rref):
@@ -967,7 +1045,7 @@ def run(
 
     # ── EXPERIMENT B — POSITIONS over TRUTH INTERIORS ───────────────────────
     pos_bounds = (V.min(0) - 0.05, V.max(0) + 0.05)  # keep the solver on the body
-    pos_err, pos_sig, pos_corr, pos_swaps = truth_mc_position_net(
+    pos_err, pos_sig, pos_corr, pos_swaps, pos_fits = truth_mc_position_net(
         P,
         beta_true,
         bulk,
@@ -1095,6 +1173,7 @@ def run(
         pos_sig=pos_sig,
         pos_corr=pos_corr,
         pos_swaps=pos_swaps,
+        pos_fits=pos_fits,
         pos_spread=pos_spread,
         spectra=spectra,
         reach=reach,
@@ -1238,6 +1317,7 @@ def results_report(res):
         + ";  ".join(f"{k} {res['pos_swaps'][k]}" for k in cases)
         + f"  of {len(pe[cases[0]])}"
     )
+    print(G.fit_counts_line(res["pos_fits"]))
     print(
         "  (the predicted column carries the isotropic position prior the fits'"
         " box\n  stands in for, so a model that cannot see an anomaly saturates"
