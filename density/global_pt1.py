@@ -4438,7 +4438,7 @@ def coefficient_panel(xs, y_pre, y_post, xlab, path, xticks=None, xticklabels=No
     ax.set_ylim(0.4 * min(1.0, y_post.min(), y_pre.min()), 2.5 * max(3.0, y_pre.max()))
     ax.grid(True, axis="y")
     ax.set_axisbelow(True)
-    FIG.legend_above(ax, ncol=1, fontsize=FIG.FS_NOTE)
+    FIG.legend_above(ax, ncol=2, fontsize=FIG.FS_NOTE)  # one row: Pre-Fit, Post-Fit
     _savefig(fig, path, fit=True, bbox_inches="tight")
     return fig
 
@@ -4447,7 +4447,7 @@ PRE_FIT_COLOR = "0.25"  # fig 4d: the pre-fit curve, apart from the models' colo
 
 
 def coefficient_panel_cases(xs, y_pre, posts, xlab, path, xticks=None, xticklabels=None,
-                            ncol=2):
+                            ncol=3):
     """
     `coefficient_panel` with one post-fit curve per observation model (pt1 fig
     4d, pt2 fig 5d): the pre-fit curve in dark grey, then `posts`, a list of
@@ -5808,7 +5808,7 @@ def make_plots(res, outdir=FIG_DIR):
             ]
             coefficient_panel_cases(
                 xs, wr(d["data"]), posts, xlab,
-                os.path.join(outdir, f"{PREFIX}{stem}_{key}.pdf"), ncol=1,
+                os.path.join(outdir, f"{PREFIX}{stem}_{key}.pdf"), ncol=3,
             )
 
     # ---- FIG 4b: power spectrum of the MEASURED field, and its uncertainty ----

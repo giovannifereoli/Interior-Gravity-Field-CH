@@ -2155,7 +2155,7 @@ def make_plots(res, outdir=FIG_DIR):
                 posts.append((short[k], y, colmap[k], mk[k]))
             G.coefficient_panel_cases(
                 xs, pre, posts, xlab,
-                os.path.join(outdir, f"global_pt2_{stem}_{key}.pdf"), ncol=2,
+                os.path.join(outdir, f"global_pt2_{stem}_{key}.pdf"), ncol=3,
             )
 
     # ---- FIG 5b: power spectrum of the MEASURED field, and its uncertainty ----
