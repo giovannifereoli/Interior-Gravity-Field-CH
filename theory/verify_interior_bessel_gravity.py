@@ -1038,7 +1038,7 @@ def fig5(tab):
             mfc="none",
             mew=0.85,
             zorder=2,
-            label=r"series, $\check{R}^{*}_{e}=%.2f$" % Rs,
+            label=r"Series, $\check{R}^{*}_{e}=%.2f$" % Rs,
         )
     tag(ax, a_body / 2, 0.06, r"inside the mass", ha="center", color="0.35")
     ax.set_xlim(0, 1.62)

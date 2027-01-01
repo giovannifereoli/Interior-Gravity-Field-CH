@@ -418,6 +418,9 @@ def _ch_data(net, use_net, op_list):
 # Two labels the data cannot order: a refit from the exchanged pair within this
 # Δχ² of the fit (1σ for one degree of freedom).  See `position_mc_net`.
 LABEL_DCHI2 = 1.0
+# How far every position fit starts from the truth, per coordinate: pt1's rule
+# (`G.truth_mc_position`, the same 0.03 LU).
+POS_START_OFFSET = 0.03
 
 
 def position_mc_net(
@@ -433,13 +436,14 @@ def position_mc_net(
     bounds=None,
     n_mc=240,
     seed=13,
-    start_offset=0.03,
+    start_offset=POS_START_OFFSET,
     op_list=None,
     use_sh=True,
     return_status=False,
     tm=None,
     V=None,
     F=None,
+    data_given=None,
 ):
     """
     Monte-Carlo NONLINEAR least-squares (scipy TRF) recovery of ALL anomaly
@@ -502,6 +506,10 @@ def position_mc_net(
     start and spans ±POS_GRID_HALF start offsets, so it knows no more than the
     start does; the lowest cost is kept.  `tm, V, F` drop nodes outside the
     body.  Label matching then runs on that fit.
+
+    `data_given` (a list of blocks in the forward model's order) is fitted in
+    place of a fresh noise draw, for every one of the n_mc draws; the pre/post
+    fit spectra pass the measured coefficients of the mass fit this way.
 
     `return_status` also returns, per draw, 1 if any pair was relabelled,
     else 0, and the fit status: 0 = passed the gate from the start,
@@ -612,7 +620,10 @@ def position_mc_net(
     rng = np.random.default_rng(seed)
     out, status, fit_status = [], [], []
     for _ in range(n_mc):
-        data = [t + rng.normal(0, s, size=t.shape) for t, s in zip(truth, sig_blocks)]
+        if data_given is not None:
+            data = data_given
+        else:
+            data = [t + rng.normal(0, s, size=t.shape) for t, s in zip(truth, sig_blocks)]
         p0 = (p_true + start_offset).ravel()
         sol, fs = gated_fit(feasible(p0), data)
         fit_status.append(fs)
@@ -1118,6 +1129,38 @@ def run(
         # order as ch_sp
         ch_m=ch_m,
     )
+    # ── the same spectra for the POSITION fit (masses at truth) ────────────
+    # The measured coefficients above (homogeneous + discrepancy + the same
+    # noise), fitted for all 3N coordinates on SH + the network by
+    # `position_mc_net`, from the start and through the χ² gate TABLE 2 uses:
+    #     PRE-fit  = measured − model at the start (truth + POS_START_OFFSET)
+    #     POST-fit = measured − model at the fitted positions
+    # Stored as fig 5 reads them: pre = data, post = data − model.
+    op_list = [q["op"] for q in pre_ch]
+    ch_data_all, _ = _ch_data(net, True, op_list)
+    meas_p = [spectra["sh"]["homog"] + dat_sh] + [
+        q["op"] @ bulk.field(q["obs"]) + dat_ch[a:b]
+        for q, a, b in zip(pre_ch, cuts[:-1], cuts[1:])
+    ]
+    x_p = position_mc_net(
+        P, beta_true, net, Lmax_sh, Rref, sig_sh_n,
+        [q["chm"].sigma for q in pre_ch], True, bulk,
+        bounds=pos_bounds, n_mc=1, op_list=op_list, use_sh=True,
+        tm=tm, V=V, F=F, data_given=meas_p,
+    )[0]
+    fwd = lambda x: _pos_forward_net(x, beta_true, bulk, Lmax_sh, Rref, ch_data_all, True)
+    r0 = [m - f for m, f in zip(meas_p, fwd(P + POS_START_OFFSET))]  # at the start
+    r1 = [m - f for m, f in zip(meas_p, fwd(x_p))]  # at the fit
+    r0_ch, r1_ch = np.concatenate(r0[1:]), np.concatenate(r1[1:])
+    spectra_pos = dict(
+        Lmin=G.SH_LMIN,
+        Lmax=Lmax_sh,
+        n_cyl=n_cyl,
+        sh=dict(sigma=sig_sh_n, data=r0[0], model=r0[0] - r1[0]),
+        ch=dict(sigma=ch_sp["sigma"], T=ch_sp["T"], data=cat(r0_ch), model=cat(r0_ch - r1_ch)),
+        p_hat=x_p,
+        ch_m=ch_m,
+    )
 
     # ── REACH: where each model can see an anomaly at all ─────────────────
     # `G.reach_map` takes LISTS, so the whole network goes in as-is and the
@@ -1177,6 +1220,7 @@ def run(
         pos_fits=pos_fits,
         pos_spread=pos_spread,
         spectra=spectra,
+        spectra_pos=spectra_pos,
         reach=reach,
         coupling=coupling,
         adm=dict(a_min=a_min, d_surf=d_surf, d_obs=d_obs, b_max=b_max),
@@ -1993,25 +2037,28 @@ def make_plots(res, outdir=FIG_DIR):
         return np.array(xs), gr
 
     fig4_keys = [
-        ("sh", r"SH degree $n$  [-]"),
-        ("ch", r"CH azimuthal order $m$  [-]"),
+        ("sh", r"SH Degree $n$  [-]"),
+        ("ch", r"CH Azimuthal Order $m$  [-]"),
     ]
     # SH by degree and CH by order only, here and in fig 5b: per kR, PRE = POST
     # even whitened (pt1's fig 4 says why)
-    for key, xlab in fig4_keys:
-        d = sp[key]
-        pre, post = d["data"], d["data"] - d["model"]
-        xs, gr = _groups(key)
-        if key == "sh":  # the S̄_n0 slots are not coefficients
-            gr = [g[sh_ok[g]] for g in gr]
-            wr = lambda v: G.whitened_group_rms(v, gr, sigma=d["sigma"])
-        else:
-            wr = lambda v: G.whitened_group_rms(v, gr, T=d["T"])
-        # drawn exactly as pt1 draws it (`G.coefficient_panel`)
-        G.coefficient_panel(
-            xs, wr(pre), wr(post), xlab,
-            os.path.join(outdir, f"global_pt2_fig5_coefficients_{key}.pdf"),
-        )
+    # the MASS fit and the POSITION fit on the same measured coefficients, as
+    # in pt1's fig 4
+    for sp_k, stem in ((sp, "fig5_coefficients"), (res["spectra_pos"], "fig5_coefficients_position")):
+        for key, xlab in fig4_keys:
+            d = sp_k[key]
+            pre, post = d["data"], d["data"] - d["model"]
+            xs, gr = _groups(key)
+            if key == "sh":  # the S̄_n0 slots are not coefficients
+                gr = [g[sh_ok[g]] for g in gr]
+                wr = lambda v: G.whitened_group_rms(v, gr, sigma=d["sigma"])
+            else:
+                wr = lambda v: G.whitened_group_rms(v, gr, T=d["T"])
+            # drawn exactly as pt1 draws it (`G.coefficient_panel`)
+            G.coefficient_panel(
+                xs, wr(pre), wr(post), xlab,
+                os.path.join(outdir, f"global_pt2_{stem}_{key}.pdf"),
+            )
 
     # ---- FIG 5b: power spectrum of the MEASURED field, and its uncertainty ----
     # pt1's fig 4b (`G.power_spectrum_plot`): the whole measured coefficients
@@ -2038,9 +2085,9 @@ def make_plots(res, outdir=FIG_DIR):
             os.path.join(outdir, f"global_pt2_fig5b_psd_{key}.pdf"),
             scale=1.0 if key == "sh" else 1.0 / sp["n_cyl"],
             meas_label=(
-                "Measured: body + anomalies + noise"
+                "Measured: Body + Anomalies + Noise"
                 if key == "sh"
-                else f"Measured: body + anomalies + noise, mean over {sp['n_cyl']} patches"
+                else f"Measured: Body + Anomalies + Noise, Mean over {sp['n_cyl']} Patches"
             ),
         )
 
@@ -2480,6 +2527,8 @@ if __name__ == "__main__":
         "global_pt2_fig4b_separability_position_net.pdf",
         "global_pt2_fig5_coefficients_sh.pdf",
         "global_pt2_fig5_coefficients_ch.pdf",
+        "global_pt2_fig5_coefficients_position_sh.pdf",
+        "global_pt2_fig5_coefficients_position_ch.pdf",
         "global_pt2_fig5b_psd_sh.pdf",
         "global_pt2_fig5b_psd_ch.pdf",
         "global_pt2_fig5c_step1_check.pdf",

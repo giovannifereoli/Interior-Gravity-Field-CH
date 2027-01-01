@@ -1742,11 +1742,11 @@ def step1_check_plot(checks, labels, path, colors=None):
     a2.set_xscale("log")
     a1.axhline(100 * STEP1_TOL, color=FIG.DARK, ls="--", lw=0.8)
     a2.axvline(100 * STEP1_TOL, color=FIG.DARK, ls="--", lw=0.8)
-    a1.set_xlabel(r"Height above the cylinder base $z/R$  [-]")
+    a1.set_xlabel(r"Height Above the Cylinder Base $z/R$  [-]")
     pct = r"[$\%$]" if USE_TEX else "[%]"
     a1.set_ylabel(r"$|\Delta g| / |g|$  " + pct)
     a2.set_xlabel(r"$|\Delta g| / |g|$  " + pct)
-    a2.set_ylabel("Fraction of points  [-]")
+    a2.set_ylabel("Fraction of Points  [-]")
     a2.set_ylim(0, 1.0)
     if len(checks) > 1:
         a2.legend(loc="lower right", fontsize=FIG.FS_NOTE, frameon=False)
@@ -3570,6 +3570,30 @@ def run_experiment(
         # order m of every CH coefficient (fig 4 groups on it)
         ch_m=chm.m,
     )
+    # ── the same spectra for the POSITION fit (masses at truth) ────────────
+    # The measured coefficients above (homogeneous + discrepancy + the same
+    # noise), fitted for every anomaly position at once on SH + CH, from the
+    # offset start and through the χ² gate TABLE 2 uses (`fit_positions_joint`):
+    #     PRE-fit  = measured − model at the start (truth + pos_start_offset)
+    #     POST-fit = measured − model at the fitted positions
+    # Stored as fig 4 reads them: pre = data, post = data − model.
+    n_a = len(P)
+    bnd_p = (np.tile(V.min(axis=0), n_a), np.tile(V.max(axis=0), n_a))
+    meas_p = [bulk.stokes(SH_LMIN, Lmax_sh, Rref) + dat_sh, ch_op @ bulk.field(obs) + dat_ch]
+    x0_p = np.clip((P + pos_start_offset).ravel(), bnd_p[0], bnd_p[1])
+    args_p = (meas_p, [sig_sh, sig_ch], beta_true, bulk, Lmax_sh, Rref, obs, ch_op, SH_CH)
+    x_p, _ = fit_positions_joint(x0_p, args_p, bnd_p, V, F, tm, pos_start_offset)
+    fwd = lambda x: _pos_forward_joint(x, beta_true, bulk, Lmax_sh, Rref, obs, ch_op, SH_CH)
+    r0 = [m - f for m, f in zip(meas_p, fwd(x0_p))]  # at the start
+    r1 = [m - f for m, f in zip(meas_p, fwd(x_p))]  # at the fit
+    spectra_pos = dict(
+        sh=dict(sigma=sig_sh, data=r0[0], model=r0[0] - r1[0]),
+        ch=dict(sigma=csig, T=cmap, data=cmap @ r0[1], model=cmap @ (r0[1] - r1[1])),
+        p_hat=x_p.reshape(-1, 3),
+        Lmin=SH_LMIN,
+        Lmax=Lmax_sh,
+        ch_m=chm.m,
+    )
     # smallest detectable anomaly (part of Experiment 1: positions fixed)
     f_base = beta_true.copy()
     mu_grid = np.logspace(*det_range, det_n)  # swept truth mass fraction beta_0
@@ -3621,6 +3645,7 @@ def run_experiment(
         pos_spread=pos_spread,
         truth_mc=dict(**tmm, **tp),
         spectra=spectra,
+        spectra_pos=spectra_pos,
         Lmax_sh=Lmax_sh,
         sig_sh=sig_sh,
         sig_ch=sig_ch,
@@ -4353,10 +4378,9 @@ def coefficient_panel(xs, y_pre, y_post, xlab, path, xticks=None, xticklabels=No
     fig, ax = plt.subplots(figsize=(W_HALF, 2.3))
     sigma_bands(ax, xs, np.ones(len(xs)))
     ax.plot(xs, y_pre, "-o", lw=0.9, ms=4.0, zorder=5,
-            label=r"PRE-Fit: Measured $-$ Homogeneous", **FIG.marker(COLOR[2]))
+            label="Pre-Fit", **FIG.marker(COLOR[2]))
     ax.plot(xs, y_post, "-s", lw=0.9, ms=3.6, zorder=6,
-            label=r"POST-Fit: Measured $-$ (Homog. $+$ A$\hat\beta$)",
-            **FIG.marker(COLOR[0]))
+            label="Post-Fit", **FIG.marker(COLOR[0]))
     ax.set_xticks(xs if xticks is None else xticks)
     if xticklabels is not None:
         ax.set_xticklabels(xticklabels)
@@ -4457,7 +4481,7 @@ def lognormal_overlay(ax, v, bins, color, ls="-", name="", npts=400):
         * np.exp(-0.5 * ((np.log(x) - mu) / sd) ** 2)
     )
     med, fac = math.exp(mu), math.exp(sd)
-    lab = f"{name} Log-normal fit: {lognormal_text(med, fac)}".lstrip()
+    lab = f"{name} Log-Normal Fit: {lognormal_text(med, fac)}".lstrip()
     ax.plot(x, y, color=color, lw=1.0, ls=ls, zorder=7, label=lab)
     return med, fac
 
@@ -5657,27 +5681,31 @@ def make_plots(res, outdir=FIG_DIR):
         return np.array(xs), gr
 
     fig4_keys = [
-        ("sh", "SH degree $n$  [-]"),
-        ("ch", "CH azimuthal order $m$  [-]"),
+        ("sh", "SH Degree $n$  [-]"),
+        ("ch", "CH Azimuthal Order $m$  [-]"),
     ]
     # SH by degree and CH by order only.  No per-kR panels (fig 4 nor 4b): even
     # whitened, PRE = POST ≈ 1.2σ at every kR, because the anomaly's signal is
     # a combination ACROSS kR within one order, which a group of one kR per
     # order splits.
-    for key, xlab in fig4_keys:
-        d = sp[key]
-        pre = d["data"]  # measured − homogeneous
-        post = d["data"] - d["model"]  # measured − fitted
-        xs, gr = _groups(key)
-        if key == "sh":  # the S̄_n0 slots are not coefficients (`sh_real_mask`)
-            gr = [g[sh_ok[g]] for g in gr]
-            wr = lambda v: whitened_group_rms(v, gr, sigma=d["sigma"])
-        else:  # Σ_c = T Tᵀ, T = step 1's `to_coef`
-            wr = lambda v: whitened_group_rms(v, gr, T=d["T"])
-        coefficient_panel(
-            xs, wr(pre), wr(post), xlab,
-            os.path.join(outdir, f"{PREFIX}fig4_coefficients_{key}.pdf"),
-        )
+    # The same figure twice: the MASS fit (positions at truth; PRE = measured −
+    # homogeneous) and the POSITION fit (masses at truth; PRE = measured − model
+    # at the start), on the same measured coefficients.
+    for sp_k, stem in ((sp, "fig4_coefficients"), (res["spectra_pos"], "fig4_coefficients_position")):
+        for key, xlab in fig4_keys:
+            d = sp_k[key]
+            pre = d["data"]  # measured − reference (homogeneous, or the start)
+            post = d["data"] - d["model"]  # measured − fitted
+            xs, gr = _groups(key)
+            if key == "sh":  # the S̄_n0 slots are not coefficients (`sh_real_mask`)
+                gr = [g[sh_ok[g]] for g in gr]
+                wr = lambda v: whitened_group_rms(v, gr, sigma=d["sigma"])
+            else:  # Σ_c = T Tᵀ, T = step 1's `to_coef`
+                wr = lambda v: whitened_group_rms(v, gr, T=d["T"])
+            coefficient_panel(
+                xs, wr(pre), wr(post), xlab,
+                os.path.join(outdir, f"{PREFIX}{stem}_{key}.pdf"),
+            )
 
     # ---- FIG 4b: power spectrum of the MEASURED field, and its uncertainty ----
     # Fig 4's groups, but the whole measured coefficients (body + anomalies +
@@ -5702,7 +5730,7 @@ def make_plots(res, outdir=FIG_DIR):
             xlab,
             psd_ylab[key],
             os.path.join(outdir, f"{PREFIX}fig4b_psd_{key}.pdf"),
-            meas_label="Measured: body + anomalies + noise",
+            meas_label="Measured: Body + Anomalies + Noise",
         )
 
     # ---- FIG 4c: is step 1's CH set valid for the total field? ------------
@@ -6154,6 +6182,8 @@ if __name__ == "__main__":
         PREFIX + "fig3b_reach_map_position.pdf",
         PREFIX + "fig4_coefficients_sh.pdf",
         PREFIX + "fig4_coefficients_ch.pdf",
+        PREFIX + "fig4_coefficients_position_sh.pdf",
+        PREFIX + "fig4_coefficients_position_ch.pdf",
         PREFIX + "fig4b_psd_sh.pdf",
         PREFIX + "fig4b_psd_ch.pdf",
         PREFIX + "fig4c_step1_check.pdf",
