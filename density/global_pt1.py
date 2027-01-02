@@ -1504,7 +1504,13 @@ def sh_noise_counts(n_coef, Rref, *, cyls, Lmin=SH_LMIN):
     """σ of every packed SH coefficient, counts model: the marginal σ of the
     full SH covariance (its correlations are small, TABLE printout).  S̄n0,
     identically zero, takes the σ of C̄n0."""
-    F = sh_counts_fisher(n_coef, Rref, cyls, Lmin)
+    return _sh_marginal_sigma(sh_counts_fisher(n_coef, Rref, cyls, Lmin))
+
+
+def _sh_marginal_sigma(F):
+    """Marginal σ of every packed SH coefficient from their information F; the
+    S̄n0 rows (no information) take the σ of the C̄n0 before them."""
+    n_coef = len(F)
     live = np.diag(F) > 0
     s = np.zeros(n_coef)
     s[live] = np.sqrt(np.diag(np.linalg.inv(F[np.ix_(live, live)])))
@@ -5922,6 +5928,245 @@ def budget_sweep_report(bs, i_deep=None, ch_label="CH"):
               f"{_gain(min(v))} – {_gain(max(v))} vs SH (nominal included).")
 
 
+# ═══════════════════════════════════════════════════════════════════════════
+# TABLE 7 / FIG 5 — how good does SH have to be?  The SH tracking sweep
+# ═══════════════════════════════════════════════════════════════════════════
+# The SH degree does not limit the global field: the gains have converged by
+# Lmax_sh (checked at the best SH budget swept, with SH_SWEEP_DL more degrees).
+# What limits it is the information the home orbit collects: how long it is
+# tracked and how close it flies.  This sweep gives the SH block more of both
+# and holds the CH block at its nominal budget (σ_g, passes, sorties from the
+# SH_R_HOME_KM orbit), so the gains can only fall; the question is how fast.
+# It breaks EQUAL TIME on purpose.  The days are home-orbit days alone, at ONE
+# radius per curve, no sortie credited; the nominal point is the nominal SH
+# block (OD_HOME_DAYS + the sorties, at SH_R_HOME_KM).  The SH information is
+# linear in the days, so σ_SH ∝ D^-½ and the CH-alone gain falls with slope -½
+# in log-log.  The radius acts on degree n as (R*/r_h)^n: the stronger lever.
+# NEAR_TRACKING is what NEAR flew (Miller+ 2002, Table I; the gravity came
+# mostly from the 35-km days).  Through this model it gives σ 4-5× below what
+# NEAR achieved at degrees 3-4 (the NEAR calibration check), so that point is
+# an idealized NEAR; the nominal point is about NEAR's achieved field.
+# Every anomaly gets its own panel and its own TABLE 7 rows: no median.
+SH_SWEEP_RADII_KM = (35.0, 50.0, 100.0)
+SH_SWEEP_DAYS = np.geomspace(1.0, 1000.0, 13)
+SH_SWEEP_DL = 4  # degree check: the gains at Lmax_sh + SH_SWEEP_DL, best SH budget
+NEAR_TRACKING = ((35.0, 10.6), (50.0, 99.0))  # (r_h [km], days): Miller+ 2002, Table I
+
+
+def sh_tracking_sigma(n_coef, Rref, tracking, Lmin=SH_LMIN):
+    """σ of every packed SH coefficient from home-orbit tracking alone (no CH
+    sortie credited): `tracking` = [(r_h [km], days), ...], every entry adding
+    its information.  Either OD model."""
+    F = np.zeros((n_coef, n_coef))
+    for r_h, days in tracking:
+        with budget_override(SH_R_HOME_KM=r_h, OD_HOME_DAYS=days):
+            if OD_MODEL == "counts":
+                F += sh_counts_fisher(n_coef, Rref, [], Lmin)
+            else:
+                F += np.diag(sh_noise(n_coef, Rref, cyls=[], Lmin=Lmin) ** -2.0)
+    return _sh_marginal_sigma(F)
+
+
+def sh_tracking_sweep(make_point, Lmax, Rref, D_nom, names, cases,
+                      radii=SH_SWEEP_RADII_KM, days=SH_SWEEP_DAYS):
+    """
+    The SH tracking sweep, for pt1 and pt2 alike.  `make_point(L)` returns a
+    function of the SH σ (degrees SH_LMIN..L) that gives every anomaly's mass
+    and position σ in each of `cases` (SH, CH alone, SH + CH), with the CH
+    block held at the nominal budget.  Grid: every radius × every day count;
+    plus the nominal SH block (SH_R_HOME_KM, D_nom days), NEAR_TRACKING, and the
+    degree check at the best SH budget (smallest radius, most days).
+    """
+    point = make_point(Lmax)
+    n = _sh_count(Lmax)
+    at = lambda tr: point(sh_tracking_sigma(n, Rref, tr))
+    grid = {r: [at([(r, D)]) for D in days] for r in radii}
+    best = [(min(radii), float(max(days)))]
+    hi = make_point(Lmax + SH_SWEEP_DL)(
+        sh_tracking_sigma(_sh_count(Lmax + SH_SWEEP_DL), Rref, best))
+    lo = grid[min(radii)][-1]
+    sh = cases[0]
+    dl = max(float(np.max(np.abs((hi[q][sh] / hi[q][k]) / (lo[q][sh] / lo[q][k]) - 1.0)))
+             for q in ("mass", "pos") for k in cases[1:])
+    return dict(
+        radii=tuple(radii), days=np.asarray(days, float), grid=grid,
+        nominal=at([(SH_R_HOME_KM, D_nom)]), D_nom=D_nom, r_nom=SH_R_HOME_KM,
+        near=at(NEAR_TRACKING), near_days=sum(d for _, d in NEAR_TRACKING),
+        L=Lmax, dL=SH_SWEEP_DL, dl_change=dl, best=best[0],
+        names=list(names), cases=tuple(cases),
+    )
+
+
+def sh_tracking_sweep_pt1(res):
+    """TABLE 7 / FIG 5 for the single cylinder (`sh_tracking_sweep`): masses
+    with positions known, positions with masses known, as in TABLE 6."""
+    P, beta_true, bulk = res["P"], res["beta_true"], res["bulk"]
+    obs, cyl, Rref = res["obs"], res["cyl"], res["Rb"]
+    chm = ch_model_for(cyl, obs)  # the nominal budget: held through the sweep
+    A_ch = chm.op @ A_field_contrast(P, bulk, obs)
+
+    def make_point(L):
+        A_sh = A_stokes_contrast(P, bulk, SH_LMIN, L, Rref)
+
+        def point(sig_sh):
+            blk = case_blocks(A_sh, sig_sh, A_ch, chm.sigma)
+            C_pos = position_covariance_joint(
+                P, obs, sig_sh, chm.sigma, L, Rref, chm.op,
+                masses=beta_true, prior_sigma=POS_PRIOR_SIGMA,
+            )
+            return dict(
+                mass={k: posterior_sigma(mass_fraction_covariance(
+                    blk[k], prior_sigma=PRIOR_SIGMA)) for k in CASES},
+                pos={k: np.array([posterior_norm(C_pos[k][3*j:3*j+3, 3*j:3*j+3])
+                                  for j in range(len(P))]) for k in CASES},
+            )
+        return point
+
+    return sh_tracking_sweep(make_point, res["Lmax_sh"], Rref,
+                             sh_budget(Rref, [cyl])["days"], res["names"], CASES)
+
+
+def _sweep_gain(pt, q, k, sh):
+    """Gain of case k against SH alone at one sweep point, every anomaly."""
+    return pt[q][sh] / pt[q][k]
+
+
+def _days_to(days, g, level):
+    """Tracking time at which a falling gain g(days) first reaches `level`,
+    log-log interpolated: 0 if it starts there, inf if it never gets there."""
+    hit = np.flatnonzero(g <= level)
+    if not len(hit):
+        return np.inf
+    i = hit[0]
+    if i == 0:
+        return 0.0
+    x, y = np.log(days[i - 1 : i + 1]), np.log(g[i - 1 : i + 1])
+    return float(np.exp(x[0] + (math.log(level) - y[0]) * (x[1] - x[0]) / (y[1] - y[0])))
+
+
+def _days_txt(d, days):
+    """A `_days_to` value as a table cell."""
+    if d == 0.0:
+        return f"<{days[0]:g}"
+    return f">{days[-1]:g}" if np.isinf(d) else f"{d:.0f}"
+
+
+def sh_tracking_report(sw, ch_label="CH"):
+    """
+    TABLE 7, one row per anomaly.  Per home radius, the SH tracking time at
+    which the CH-alone gain falls to 1× and the SH + CH gain to 2×; then the
+    gains at the nominal SH block and at the idealized NEAR tracking, and the
+    degree check.
+    """
+    sh, ch, jt = sw["cases"]
+    days, names = sw["days"], sw["names"]
+    wn = max(len(n) for n in names)
+    hd = (f"{ch_label} 1×", f"{jt} 2×")
+    w = max(len(x) for x in hd) + 1
+    print(f"\n{SEP}")
+    print("  TABLE 7 — SH tracking sweep: gain vs SH as the SH data improve, analytic")
+    print(SEP)
+    print(f"  CH held at its nominal budget; SH tracked D days at ONE home radius, no "
+          f"sortie credited\n  (D = {days[0]:g}…{days[-1]:g} d).  Cells: the days D at "
+          f"which {ch_label} alone has fallen to 1× and {jt}\n  to 2×.  Masses with "
+          f"positions known, positions with masses known.")
+    for q, qn in (("mass", "MASS"), ("pos", "POSITION")):
+        print(f"  {qn:{wn}s} |" + "|".join(f"{f'r_h = {r:g} km':^{2 * w}}" for r in sw["radii"]))
+        print(f"  {'':{wn}s} |" + "|".join(f"{hd[0]:>{w}}{hd[1]:>{w}}" for _ in sw["radii"]))
+        for j, nm in enumerate(names):
+            cells = []
+            for r in sw["radii"]:
+                g = lambda k: np.array([_sweep_gain(p, q, k, sh)[j] for p in sw["grid"][r]])
+                cells.append(f"{_days_txt(_days_to(days, g(ch), 1.0), days):>{w}}"
+                             f"{_days_txt(_days_to(days, g(jt), 2.0), days):>{w}}")
+            print(f"  {nm:{wn}s} |" + "|".join(cells))
+    near_txt = " + ".join(f"{d:g} d at {r:g} km" for r, d in NEAR_TRACKING)
+    print(f"  Gains vs SH at the nominal SH block ({sw['D_nom']:.1f} d at {sw['r_nom']:g} km) "
+          f"and at the idealized\n  NEAR tracking ({near_txt}):")
+    cols = [(pt, q, k) for pt in (sw["nominal"], sw["near"]) for q in ("mass", "pos")
+            for k in (jt, ch)]
+    wc = max(len(jt), len(ch_label)) + 2
+    print(f"  {'':{wn}s} |" + "|".join(f"{t:^{4 * wc + 1}}" for t in ("nominal", "NEAR, idealized")))
+    print(f"  {'':{wn}s} |" + "|".join(f"{t:^{2 * wc}}" for t in ("mass", "position") * 2))
+    print(f"  {'':{wn}s} |" + "|".join(f"{jt:>{wc}}{ch_label:>{wc}}" for _ in range(4)))
+    for j, nm in enumerate(names):
+        g = [_gain(_sweep_gain(pt, q, k, sh)[j]) for pt, q, k in cols]
+        print(f"  {nm:{wn}s} |" + "|".join(f"{g[2 * i]:>{wc}}{g[2 * i + 1]:>{wc}}"
+                                          for i in range(4)))
+    print(f"  ⇒ degree check: L_SH {sw['L']} → {sw['L'] + sw['dL']} at the best SH budget "
+          f"({sw['best'][1]:g} d at {sw['best'][0]:g} km) moves every gain by "
+          f"≤ {100 * sw['dl_change']:.1f}%.")
+
+
+def sh_tracking_plots(sw, outdir, stem, ch_label="CH"):
+    """
+    FIG 5, one file per quantity (<stem>_sh_tracking_<mass|position>.pdf), one
+    panel per anomaly: the gain against SH alone of SH + CH and of CH alone
+    against the SH tracking time, one colour per home radius; the nominal SH
+    block and the idealized NEAR tracking as markers.  Shared axes.
+    """
+    from matplotlib.lines import Line2D
+
+    sh, ch, jt = sw["cases"]
+    days, radii, names = sw["days"], sw["radii"], sw["names"]
+    n = len(names)
+    ncol = min(3, n)
+    nrow = -(-n // ncol)
+    cmap = mpl.colormaps[FIG.CMAP_SEQ]
+    rcol = {r: cmap(v) for r, v in zip(radii, np.linspace(0.05, 0.72, len(radii)))}
+    lab = {jt: jt, ch: f"{ch_label} Alone"}
+    ls = {jt: CASE_LS[SH_CH], ch: CASE_LS[CH_ONLY]}
+    nom_mk = dict(marker="o", ms=3.5, mfc="w", mec="k", mew=0.8)
+    near_mk = dict(marker="D", ms=3.0, mfc="k", mec="w", mew=0.4)
+    for q, qn, qf in (("mass", "Mass", "mass"), ("pos", "Position", "position")):
+        g = lambda pt, k, j: float(_sweep_gain(pt, q, k, sh)[j])
+        vals = [g(p, k, j) for r in radii for p in sw["grid"][r] for k in (jt, ch)
+                for j in range(n)]
+        ylo, yhi = min(min(vals) / 1.5, 0.5), max(vals) * 1.5  # the band always shows
+        fig, axs = plt.subplots(nrow, ncol, figsize=(FIG.TXT_W, 1.85 * nrow + 0.2),
+                                sharex=True, sharey=True, squeeze=False)
+        for j, ax in enumerate(axs.flat):
+            if j >= n:
+                ax.set_visible(False)
+                continue
+            for r in radii:
+                for k in (jt, ch):
+                    ax.plot(days, [g(p, k, j) for p in sw["grid"][r]], color=rcol[r],
+                            ls=ls[k], lw=1.0, zorder=3)
+            for k in (jt, ch):
+                ax.plot(sw["D_nom"], g(sw["nominal"], k, j), ls="none", zorder=5, **nom_mk)
+                ax.plot(sw["near_days"], g(sw["near"], k, j), ls="none", zorder=5, **near_mk)
+            ax.set_xscale("log")
+            ax.set_yscale("log")
+            ax.set_xlim(days[0], days[-1])
+            ax.set_ylim(ylo, yhi)
+            ax.axhspan(ylo, 1.0, color=FIG.SPAN, lw=0, zorder=1)
+            ax.axhline(1.0, color="0.35", lw=0.7, zorder=2)
+            ax.set_title(names[j], fontsize=FIG.FS_TEXT, pad=3)
+            ax.grid(True, which="major")
+            ax.set_axisbelow(True)
+            if j == 0:
+                ax.text(days[0] * 1.3, 0.93, "SH Alone Better", fontsize=FIG.FS_NOTE,
+                        color=FIG.DARK, va="top", zorder=6)
+        for ax in axs[-1]:
+            ax.set_xlabel("SH Tracking Time  [d]")
+        for ax in axs[:, 0]:
+            ax.set_ylabel(f"{qn} Gain vs SH Alone  [-]")
+        # column-major order for 4 columns: the radii and NEAR on the first row,
+        # the two models and the nominal marker on the second
+        hr = [(Line2D([], [], color=rcol[r], lw=1.0), f"Home Orbit {r:g} km") for r in radii]
+        hc = [(Line2D([], [], color="k", ls=ls[k], lw=1.0), lab[k]) for k in (jt, ch)]
+        hc += [(Line2D([], [], ls="none", **nom_mk), "Nominal")]
+        hn = [(Line2D([], [], ls="none", **near_mk), "NEAR Tracking, Idealized")]
+        H, L = zip(*([x for pair in zip(hr, hc) for x in pair] + hr[len(hc):] + hc[len(hr):]
+                     + hn))
+        fig.tight_layout()
+        fig.legend(H, L, loc="lower center", bbox_to_anchor=(0.5, 1.0), ncol=4,
+                   frameon=False, fontsize=FIG.FS_NOTE, handlelength=1.6,
+                   handletextpad=0.5, columnspacing=1.1, borderaxespad=0.2)
+        _save(fig, outdir, f"{stem}_sh_tracking_{qf}.pdf")
+
+
 if __name__ == "__main__":
     res = run_experiment(
         Lmax_sh=6,  # observable spherical-harmonic degree (tracking limit)
@@ -5932,6 +6177,10 @@ if __name__ == "__main__":
     )
     # TABLE 6: printed only, no figure
     budget_sweep_report(budget_sweep(res))
+    # TABLE 7 + FIG 5: the SH tracking sweep, the CH block held at its nominal budget
+    _sw = sh_tracking_sweep_pt1(res)
+    sh_tracking_report(_sw)
+    sh_tracking_plots(_sw, FIG_DIR, PREFIX + "fig5")
 
     print(f"\nSaved to {FIG_DIR}/ (one file per panel):")
     for _f in (
@@ -5959,6 +6208,8 @@ if __name__ == "__main__":
         PREFIX + "fig4b_psd_sh.pdf",
         PREFIX + "fig4b_psd_ch.pdf",
         PREFIX + "fig4c_step1_check.pdf",
+        PREFIX + "fig5_sh_tracking_mass.pdf",
+        PREFIX + "fig5_sh_tracking_position.pdf",
     ):
         print("  " + _f)
     print("Done.")

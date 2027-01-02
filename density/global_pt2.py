@@ -2297,6 +2297,47 @@ def budget_sweep_net(res, settings=G.BUDGET_SWEEP):
     return dict(rows=rows, names=res["names"], target=0, cases=tuple(keys))
 
 
+def sh_tracking_sweep_net(res):
+    """
+    TABLE 7 / FIG 6 for the network (pt1's `G.sh_tracking_sweep`): SH, the
+    network alone and SH + network, with the SH tracking swept and every
+    cylinder held at the nominal budget.  Masses with positions known,
+    positions with masses known, as in TABLE 6.
+    """
+    net, P, beta_true, bulk = res["net"], res["P"], res["beta_true"], res["bulk"]
+    n_cyl, Rref = res["n_cyl"], res["Rb"]
+    keys = list(res["cases"])
+    keys = [keys[0], keys[1], keys[-1]]  # SH, network alone, SH + network
+    cfg = case_config(list(res["cases"]), n_cyl)
+    cyls = [c["cyl"] for c in net]
+    pre = precompute_ch(P, bulk, net)  # the nominal budget: held through the sweep
+    sig_ch = [q["chm"].sigma for q in pre]
+    J_ch = _pos_jacobian_net(
+        P, beta_true, res["Lmax_sh"], Rref, [(q["op"], q["obs"]) for q in pre], use_sh=False
+    )
+
+    def make_point(L):
+        A_sh = G.A_stokes_contrast(P, bulk, G.SH_LMIN, L, Rref)
+        J_sh = _pos_jacobian_net(P, beta_true, L, Rref, [], use_sh=True)[0]
+
+        def point(sig_sh):
+            mass, pos = {}, {}
+            for k in keys:
+                idx_k, use_sh_k = cfg[k]
+                blocks = ([(A_sh, sig_sh)] if use_sh_k else []) + [
+                    (pre[c]["A"], sig_ch[c]) for c in idx_k
+                ]
+                mass[k] = G.posterior_sigma(
+                    G.mass_fraction_covariance(blocks, prior_sigma=G.PRIOR_SIGMA)
+                )
+                pos[k] = position_sigma_net(J_sh, J_ch, idx_k, sig_sh, sig_ch, use_sh_k)
+            return dict(mass=mass, pos=pos)
+        return point
+
+    return G.sh_tracking_sweep(make_point, res["Lmax_sh"], Rref,
+                               G.sh_budget(Rref, cyls)["days"], res["names"], tuple(keys))
+
+
 if __name__ == "__main__":
     res = run(
         Lmax_sh=6,
@@ -2313,6 +2354,11 @@ if __name__ == "__main__":
     G.budget_sweep_report(
         budget_sweep_net(res), i_deep=len(res["P"]) - 1, ch_label=f"{res['n_cyl']}-CH"
     )
+    # TABLE 7 + FIG 6: the SH tracking sweep, every cylinder held at its nominal
+    # budget; one row and one panel per anomaly
+    _sw = sh_tracking_sweep_net(res)
+    G.sh_tracking_report(_sw, ch_label=f"{res['n_cyl']}-CH")
+    G.sh_tracking_plots(_sw, FIG_DIR, "global_pt2_fig6", ch_label=f"{res['n_cyl']}-CH")
 
     print(f"\nSaved to {FIG_DIR}/ (one file per panel):")
     for _f in (
@@ -2338,6 +2384,8 @@ if __name__ == "__main__":
         "global_pt2_fig5b_psd_sh.pdf",
         "global_pt2_fig5b_psd_ch.pdf",
         "global_pt2_fig5c_step1_check.pdf",
+        "global_pt2_fig6_sh_tracking_mass.pdf",
+        "global_pt2_fig6_sh_tracking_position.pdf",
     ):
         print("  " + _f)
     print("Done.")
