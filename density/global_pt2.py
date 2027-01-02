@@ -1851,7 +1851,7 @@ def make_plots(res, outdir=FIG_DIR):
         ax,
         real,
         pred,
-        r"Mass-fraction Error  [-]  (MC)",
+        r"Mass-Fraction RMS Error  [-]  (MC)",
         "Each added patch constrains the anomalies it covers",
     )
     _save(fig, outdir, "global_pt2_fig2_massratio_bars.pdf")
@@ -1865,7 +1865,7 @@ def make_plots(res, outdir=FIG_DIR):
     _hist_panel(
         per_truth,
         hist_show,
-        r"Mass-fraction Error  [-]",
+        r"Mass-Fraction Error $|\Delta\beta|$  [-]",
         "global_pt2_fig2_massratio_hist.pdf",
     )
 
@@ -1886,7 +1886,7 @@ def make_plots(res, outdir=FIG_DIR):
     _hist_panel(
         pe,
         hist_show,
-        "Position Error  [LU]",
+        r"Position Error $|\Delta\mathbf{p}|$  [LU]",
         "global_pt2_fig3_position_hist.pdf",
     )
 
@@ -1911,7 +1911,7 @@ def make_plots(res, outdir=FIG_DIR):
             rm["sigma"],
             G.REACH_LEVELS_MASS,
             G.PRIOR_SIGMA,
-            r"Mass-fraction 1$\sigma$  [-]",
+            r"Mass-Fraction 1$\sigma$  [-]",
             "global_pt2_fig3b_reach_map.pdf",
         ),
         (

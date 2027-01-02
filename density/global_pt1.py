@@ -2811,10 +2811,12 @@ def truth_mc_position(
             acc = np.asarray(acc)  # (n_draw, n_a, 3)
             # The CH TARGET's component of the joint fit, so this histogram and
             # the mass-fraction one report the same anomaly out of experiments
-            # that redrew and estimated the same things.
-            err_all[case][i] = np.sqrt(
-                np.mean(np.sum((acc - Pi) ** 2, axis=2), axis=0)
-            )
+            # that redrew and estimated the same things.  ONE fit per interior,
+            # as in the mass experiment: at i_rep that is the cloud's first
+            # draw, the same noise `r` would have given with n_draw = 1, not the
+            # RMS over the cloud (which made one of the n_truth entries an
+            # average and broke "One Fit per Truth Interior").
+            err_all[case][i] = np.linalg.norm(acc[0] - Pi, axis=1)
             err[case][i] = err_all[case][i, 0]
             if i == i_rep:
                 for j in range(n_a):
@@ -5405,7 +5407,7 @@ def make_plots(res, outdir=FIG_DIR):
     case_hist(
         ax,
         m_err,
-        r"Mass-fraction Error, One Fit per Truth Interior,  $\beta_0$  [-]",
+        r"Mass-Fraction Error $|\Delta\beta_0|$, One Fit per Truth Interior  [-]",
         len(m_err[SH_ONLY]),
     )
     _save(fig, outdir, PREFIX + "fig2a_massfraction_hist.pdf")
@@ -5557,7 +5559,7 @@ def make_plots(res, outdir=FIG_DIR):
         ax,
         pe,
         # two lines: the panel prints at 0.32 \textwidth
-        "Position Error, One Fit per\n" + r"Truth Interior,  $\mathbf{p}_0$  [LU]",
+        r"Position Error $|\Delta\mathbf{p}_0|$," + "\nOne Fit per Truth Interior  [LU]",
         len(pe[SH_ONLY]),
     )
     _save(fig, outdir, PREFIX + "fig3_position_hist.pdf")
@@ -5729,7 +5731,7 @@ def make_plots(res, outdir=FIG_DIR):
         titles,
         REACH_LEVELS_MASS,
         PRIOR_SIGMA,
-        r"Mass-fraction 1$\sigma$  [-]",
+        r"Mass-Fraction 1$\sigma$  [-]",
         os.path.join(outdir, PREFIX + "fig3b_reach_map.pdf"),
     )
     reach_panels(
