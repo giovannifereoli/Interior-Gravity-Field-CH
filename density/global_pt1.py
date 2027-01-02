@@ -4704,13 +4704,23 @@ def cloud_cases(ax, clouds, covs, order, lw=0.9, bins=30, zorder=2, smooth=1.6):
         )
 
 
+class _Overlay(tuple):
+    """Legend handle whose parts are drawn on top of one another, each over the
+    whole handle length (`CLOUD_LEGEND` maps it to HandlerTuple(ndivide=1))."""
+
+
 def cloud_handles(cases):
-    """Key of `cloud_cases`: one entry per case (tints + ellipse), the truth, a title."""
+    """Key of `cloud_cases`: one entry per case (tints + ellipse), the truth, a title.
+
+    The ellipse line runs over the three tints, the whole handle long, as the
+    ellipse lies over its cloud.  Side by side with the tints it would get a
+    quarter of the handle, shorter than one period of the CH dash-dot, and
+    print as a solid line, like SH's."""
     from matplotlib.lines import Line2D
 
     h = [
-        FIG.hpd_handle(CASE_COLOR[c])
-        + (Line2D([], [], color=ellipse_color(c), lw=0.9, ls=LS_OF_CASE[c]),)
+        _Overlay((FIG.hpd_handle(CASE_COLOR[c]),
+                  Line2D([], [], color=ellipse_color(c), lw=0.9, ls=LS_OF_CASE[c])))
         for c in cases
     ]
     h.append(Line2D([], [], ls="none", marker="*", ms=7, mfc="w", mec="k", mew=0.6))
@@ -4721,7 +4731,13 @@ def cloud_handles(cases):
     return h, list(cases) + ["Truth"], title
 
 
-CLOUD_LEGEND = dict(fontsize=FIG.FS_NOTE, title_fontsize=FIG.FS_NOTE, handlelength=3.6)
+CLOUD_LEGEND = dict(
+    fontsize=FIG.FS_NOTE, title_fontsize=FIG.FS_NOTE, handlelength=3.6,
+    handler_map={
+        tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.0),  # the tints
+        _Overlay: mpl.legend_handler.HandlerTuple(ndivide=1, pad=0.0),  # line over them
+    },
+)
 
 
 def draw_silhouette(ax, V, F, i, j, color="0.88", edge="0.6", zorder=0):
@@ -5692,8 +5708,7 @@ def make_plots(res, outdir=FIG_DIR):
     h, lab_, title = cloud_handles(CASES)
     fig.legend(
         h, lab_, loc="outside upper center", ncol=len(lab_), title=title,
-        frameon=False, handler_map={tuple: mpl.legend_handler.HandlerTuple(ndivide=None, pad=0.0)},
-        **CLOUD_LEGEND,
+        frameon=False, **CLOUD_LEGEND,
     )
     _savefig(fig, os.path.join(outdir, PREFIX + "fig3_position_cov.pdf"), fit=True, bbox_inches="tight")
 
