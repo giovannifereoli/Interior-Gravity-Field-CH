@@ -188,8 +188,8 @@ def case_blocks(A_sh, sig_sh, A_ch, sig_ch):
     """
     The three observation models, as the (design, sigma) block lists every
     estimator in this file consumes.  One definition, so the mass fit, the
-    position fit, the detection sweep and the L_SH sweep cannot drift apart on
-    what "CH only" means.
+    position fit and the detection sweep cannot drift apart on what "CH only"
+    means.
     """
     return {
         SH_ONLY: [(A_sh, sig_sh)],
@@ -1062,15 +1062,13 @@ def posterior_sigma(C):
 
 
 # `fisher_mass_fractions` seeds its information with I/prior_sigma², so an
-# under-determined case still inverts.  This names that seed so the L_SH sweep
-# can ask how far a posterior has moved off it: R = sigma / PRIOR_SIGMA.
+# under-determined case still inverts.  This names that seed.
 PRIOR_SIGMA = 1.0
 
 # The position twin of PRIOR_SIGMA — a weak Gaussian seed on every coordinate,
-# about the body's half-length — and the R at or above which a sigma counts as
-# prior-dominated.  Same values as pt2, so the two sweeps flag on one rule.
-# It seeds every position covariance that is REPORTED (TABLE 2, PART 2, the
-# sweep): the fits are boxed to the body and this is that box's Gaussian
+# about the body's half-length, the same value as pt2.
+# It seeds every position covariance that is REPORTED (TABLE 2, PART 2): the
+# fits are boxed to the body and this is that box's Gaussian
 # stand-in, so prediction and realization describe the same estimator.
 POS_PRIOR_SIGMA = 1.0  # LU
 # The same prior as a 3-D DISTANCE.  Every position sigma this study REPORTS is
@@ -1078,7 +1076,6 @@ POS_PRIOR_SIGMA = 1.0  # LU
 # against the per-coordinate prior it would read sqrt(3) too small and flag
 # prior-dominated cases as informative ones.
 POS_PRIOR_NORM = math.sqrt(3.0) * POS_PRIOR_SIGMA
-PRIOR_RATIO_THRESHOLD = 0.95  # flag less than or equal to 5% sigma reduction
 
 
 def posterior_rms(C):
@@ -1207,14 +1204,14 @@ CH_H_MIN_KM = 1.0  # lowest pass, km above the cylinder base (OSIRIS-REx Recon f
 OD_N_PASS = 30  # low passes over each cylinder
 OD_SIGMA_SA = 1.0e-8  # m/s², unmodelled-acceleration floor: NEAR's small-force level.
 # One mission, NEAR at Eros: its 50-km orbit, its Doppler and its small-force
-# level (OSIRIS-REx's 1e-9, the best flown, is a TABLE 7 row).  On the 50-km SH
+# level (OSIRIS-REx's 1e-9, the best flown, is a TABLE 6 row).  On the 50-km SH
 # segment (3.0 h) σ_a = 1.0 µGal (Doppler 0.071, floor 1.0); on a CH low-pass
 # segment 7.5–14 µGal, Doppler only.  The floor is the white floor on τ that carries
 # the information of a small-force error correlated over T_c, σ_c √(2 T_c/τ)
 # (σ_c √(T_c/τ) for independent batches): OSIRIS-REx (Scheeres+ 2019),
 # 5e-13 km/s² in 12-h batches -> 1e-9.  NEAR (Miller+ 2002): solar pressure 5 %
 # a priori, T_c = 12 h, on 3–10e-8 m/s² (B ≈ 44 kg/m², Scheeres+ 2003) ->
-# 0.4–1.4e-8 (the TABLE 7 "NEAR SRP" row); its stochastic accelerations,
+# 0.4–1.4e-8 (the TABLE 6 "NEAR SRP" row); its stochastic accelerations,
 # 1e-12 km/s², T_c = 1 d -> 4e-9.  Hayabusa2 (Yamamoto+ 2020): solar-pressure
 # scale factor 1.13 ± 0.16.  Gains depend only on σ_a,SH / σ_a,CH.
 # COUNTS MODEL (OD_MODEL = "counts", the nominal): no segments.  Every Doppler count is a
@@ -2883,7 +2880,7 @@ def _gain(g):
     exactly the cases worth seeing — a model 30× WORSE reads the same as one
     300× worse — so anything below 1 keeps two significant figures instead.
     Above 1000 the decimal goes too: "16460.7×" is eight columns and overran
-    the sweep's seven-wide gain field, printing "7.31e-041207.1×" with the
+    a seven-wide gain field, printing "7.31e-041207.1×" with the
     value and its gain fused.  Nothing is lost — a four-digit gain is a
     statement that the weaker model saw nothing, not a precise measurement —
     and every output of this function is now at most six columns.
@@ -4480,63 +4477,6 @@ def coefficient_panel_cases(xs, y_pre, posts, xlab, path, xticks=None, xticklabe
     return fig
 
 
-def lsh_ratio_grid(L, Ln, names, keys, colmap, markers, hollow, getter, flags,
-                   ylab, path, ylim, thr, ncol_legend=None):
-    """
-    The L_SH sweep figure (pt1 fig 5, pt2 fig 6): one cell per anomaly, every
-    model in each, posterior/prior ratio R on a log axis.  `hollow` (CH-only)
-    draws as a ring so a filled marker inside it reads as two coincident series;
-    a cross marks the degrees where R >= `thr` (prior-dominated).
-    """
-    from matplotlib.lines import Line2D
-
-    n = len(names)
-    ncols = 3
-    nrows = int(np.ceil(n / ncols))
-    fig, axs = plt.subplots(
-        nrows, ncols, figsize=(PAGE_W, 0.45 + 1.45 * nrows), sharex=True, sharey=True,
-        layout="constrained",
-    )
-    axs = np.atleast_2d(axs)
-    any_flag = False
-    for j, (ax, nm) in enumerate(zip(axs.ravel(), names)):
-        for rank, k in enumerate(keys):
-            y = np.asarray(getter(k, j), float)
-            if k == hollow:
-                ax.plot(L, y, "-", color=colmap[k], marker=markers[k], ms=6.0,
-                        mfc="none", mec=colmap[k], mew=0.9, lw=0.9, label=k,
-                        zorder=3 + rank)
-            else:
-                ax.plot(L, y, "-", marker=markers[k], ms=3.6, lw=0.9, label=k,
-                        zorder=3 + rank, **FIG.marker(colmap[k]))
-            fl = np.asarray(flags(k, j), bool)
-            any_flag |= bool(fl.any())
-            ax.plot(L[fl], y[fl], ls="none", marker="x", ms=4.5, color="0.15",
-                    mew=0.7, zorder=10 + rank)
-        ax.axhline(1.0, color="0.35", lw=0.6, zorder=1, label=r"Prior $R = 1$")
-        ax.axvline(Ln, color="0.55", lw=0.6, ls=":", zorder=1)
-        ax.set_title(nm, fontsize=FIG.FS_TEXT, loc="left")
-        ax.set_yscale("log")
-        ax.grid(True, axis="y")
-        ax.set_axisbelow(True)
-    for ax in axs.ravel()[n:]:
-        ax.set_visible(False)
-    for ax in axs[-1]:
-        ax.set_xlabel(r"SH Maximum Degree $L_{\mathrm{SH}}$  [-]")
-    fig.supylabel(ylab, fontsize=FIG.FS_LABEL)
-    axs[0, 0].set_xlim(L[0] - 0.4, L[-1] + 0.4)
-    axs[0, 0].set_xticks(L[:: max(1, len(L) // 6)])
-    axs[0, 0].set_ylim(*ylim)
-    handles, labels = axs[0, 0].get_legend_handles_labels()
-    if any_flag:
-        handles.append(Line2D([], [], ls="none", marker="x", ms=4.5, color="0.15", mew=0.7))
-        labels.append(rf"Prior-Dominated ($R \geq {thr:.2f}$)")
-    fig.legend(handles, labels, loc="outside upper center",
-               ncol=ncol_legend or len(handles), fontsize=FIG.FS_NOTE, frameon=False)
-    _savefig(fig, path, fit=True, bbox_inches="tight")
-    return fig
-
-
 def lognormal_overlay(ax, v, bins, color, ls="-", name="", npts=400):
     """
     Fit a LOG-normal to a positive, log-binned series and draw it in counts.
@@ -5861,296 +5801,9 @@ def make_plots(res, outdir=FIG_DIR):
     )
 
 
-# ═══════════════════════════════════════════════════════════════════════════
-# SECTION 7 — HOW GOOD WOULD THE GLOBAL FIELD HAVE TO BE?  (L_SH SWEEP)
-# ═══════════════════════════════════════════════════════════════════════════
-# Everything above compares one near-surface patch against a global field
-# truncated at ONE degree.  That is the comparison a mission actually faces,
-# but it invites the obvious objection: the patch is winning only because the
-# global solution was cut short.  The SH series is complete and the CH patch is
-# finite, so more degrees MUST close the gap.  The question is whether it closes
-# at a degree anyone will ever have.
-#
-# The sweep answers it directly: hold the cylinder, the anomalies and the
-# precision fixed, and walk L_SH up.  Everything here is ANALYTIC — the Fisher
-# covariances of TABLE 1 and TABLE 4, not a Monte-Carlo per degree — so the
-# whole curve costs about what one extra figure costs.
-#
-# THE NOISE.  The OD budget sets each degree's σ (`sh_noise`): it depends on the
-# tracking, not on where the expansion is cut, so walking L up adds degrees at
-# their own fixed precision and the sweep passes through TABLE 4 at L = Lmax_sh.
-
-
 def _sh_count(L, Lmin=SH_LMIN):
     """How many packed coefficients degrees Lmin..L occupy."""
     return sum(2 * (n + 1) for n in range(Lmin, L + 1))
-
-
-def _first_reach(L_values, curve, level):
-    """
-    Smallest degree in `L_values` at which `curve` first drops to `level`, by
-    linear interpolation in log(sigma) between the bracketing degrees; None if
-    it never gets there.  This is the number the sweep exists to produce: the
-    degree a GLOBAL solution needs to match what one LOCAL patch already gives.
-    """
-    c = np.asarray(curve, float)
-    for i in range(len(c)):
-        if c[i] <= level:
-            if i == 0:
-                return float(L_values[0])
-            y0, y1 = np.log(c[i - 1]), np.log(c[i])
-            t = (np.log(level) - y0) / (y1 - y0)
-            return float(L_values[i - 1] + t * (L_values[i] - L_values[i - 1]))
-    return None
-
-
-def sweep_lmax_sh(res, L_values=None, verbose=True):
-    """
-    Mass-fraction and position 1-sigma for every case and EVERY anomaly as L_SH
-    walks up, with their posterior/prior ratios R and the R >=
-    PRIOR_RATIO_THRESHOLD flags — pt2's sweep, for this experiment.  Reads its
-    geometry out of `res` so the sweep and the tables describe one experiment.
-    """
-    P, beta_true, bulk = res["P"], res["beta_true"], res["bulk"]
-    obs = res["obs"]
-    Rref, target = res["Rb"], res["target"]
-    names = res["names"]
-    # 2..9 by default: the curves have settled by then, and `Bulk.stokes` is a
-    # tetrahedral quadrature whose Gauss order grows with Lmax (20 s at 14,
-    # 35 s at 16, two minutes at 22).
-    L_values = list(range(2, 10)) if L_values is None else list(L_values)
-    Ltop = max(L_values)
-
-    # ONE quadrature at the top degree, then SLICED.  The packing runs
-    # [C10,S10,C11,S11,C20,S20,...] from SH_LMIN, strictly degree by degree, so
-    # the first `_sh_count(L)` rows ARE the degree-L truncation.
-    cs_top = bulk.stokes(SH_LMIN, Ltop, Rref)
-    A_sh_top = A_stokes(P, SH_LMIN, Ltop, Rref) - cs_top[:, None]
-    sig_sh_top = sh_noise(len(cs_top), Rref, cyls=[res["cyl"]])
-
-    # The CH block does not depend on L_SH at all — that is the point of the
-    # comparison — so it is built once and reused at every degree.  CH-only is
-    # therefore a FLAT LINE across the sweep: the level the global field is
-    # trying to reach.
-    chm = res["ch_model"]
-    ch_op = chm.op
-    A_ch = ch_op @ A_field_contrast(P, bulk, obs)
-    sig_ch = chm.sigma
-
-    mass = {k: [] for k in CASES}
-    mass_prior = {k: [] for k in CASES}
-    pos = {k: [] for k in CASES}
-    pos_prior = {k: [] for k in CASES}
-    ncf = []
-    for L in L_values:
-        nk = _sh_count(L)
-        A_sh, sig_sh = A_sh_top[:nk], sig_sh_top[:nk]
-        blk = case_blocks(A_sh, sig_sh, A_ch, sig_ch)
-        # EVERY anomaly's position, all of them FREE at once — the same
-        # experiment TABLE 2 and fig 3 run.  Seeded with POS_PRIOR_SIGMA so
-        # that R is defined where the data see nothing.
-        C_pos = position_covariance_joint(
-            P,
-            obs,
-            sig_sh,
-            sig_ch,
-            L,
-            Rref,
-            ch_op,
-            masses=beta_true,
-            prior_sigma=POS_PRIOR_SIGMA,
-        )
-        for k in CASES:
-            m_sig = posterior_sigma(
-                mass_fraction_covariance(blk[k], prior_sigma=PRIOR_SIGMA)
-            )
-            mass[k].append(m_sig)
-            mass_prior[k].append(m_sig / PRIOR_SIGMA >= PRIOR_RATIO_THRESHOLD)
-            # a NORM per anomaly, from its marginal 3x3 diagonal block
-            p_sig = np.array(
-                [
-                    posterior_norm(C_pos[k][3 * j : 3 * j + 3, 3 * j : 3 * j + 3])
-                    for j in range(len(P))
-                ]
-            )
-            pos[k].append(p_sig)
-            pos_prior[k].append(p_sig / POS_PRIOR_NORM >= PRIOR_RATIO_THRESHOLD)
-        ncf.append(nk)
-    return dict(
-        L=np.array(L_values),
-        mass={k: np.array(v) for k, v in mass.items()},  # (n_L, n_anom)
-        # Marginal uncertainty reduction: R near one is flagged "prior".
-        mass_prior_ratio={k: np.array(v) / PRIOR_SIGMA for k, v in mass.items()},
-        mass_prior={k: np.array(v) for k, v in mass_prior.items()},
-        pos={k: np.array(v) for k, v in pos.items()},  # (n_L, n_anom)
-        pos_prior_ratio={k: np.array(v) / POS_PRIOR_NORM for k, v in pos.items()},
-        pos_prior={k: np.array(v) for k, v in pos_prior.items()},
-        n_coef=np.array(ncf),
-        target=target,
-        names=names,
-        L_nominal=res["Lmax_sh"],
-        prior_ratio_threshold=PRIOR_RATIO_THRESHOLD,
-    )
-
-
-def sweep_report(sw):
-    """The sweep's numbers, in the same voice as `results_report`."""
-    L, tgt, names = sw["L"], sw["target"], sw["names"]
-    Ln = sw["L_nominal"]
-    i_nom = int(np.argmin(np.abs(L - Ln)))
-    print(f"\n{SEP}")
-    print("  TABLE 6 — L_SH sweep: does the near-surface patch survive a")
-    print("            better global field?")
-    print(SEP)
-    print(
-        f"  target anomaly: {names[tgt]} | CH normalized, step 1 LS | "
-        "σ from the Doppler OD budget"
-    )
-    print(
-        f"  Prior-dominated: R = posterior sigma / prior sigma >= "
-        f"{sw['prior_ratio_threshold']:.2f}."
-    )
-    print(
-        "  The position sigma below is TABLE 2's statistic — a 3-D norm on |Δp| from"
-        "\n  the joint fit, all anomalies free.  It is ONE nominal interior, where"
-        "\n  TABLE 2 is an RMS over the whole truth sample, so read the two for"
-        "\n  agreement in scale and in ordering, not digit for digit."
-    )
-    d = sw
-    # Every other table in this study carries its gain against SH beside
-    # the number it is a gain on; this one does too, so the sweep can be
-    # read for "does the patch still help" without the reader dividing.
-    head = lambda pre: "".join(
-        f"{pre + k:>12}" + ("" if k == SH_ONLY else f"{'gain':>7}")
-        for k in CASES
-    )
-    print(f"  {'L':>3} {'n_coef':>7} {head('σβ ')} |{head('pos ')}")
-    ms = {k: d["mass"][k][:, tgt] for k in CASES}
-    ps = {k: d["pos"][k][:, tgt] for k in CASES}
-    bad = d["mass_prior"][SH_ONLY][:, tgt] | d["pos_prior"][SH_ONLY][:, tgt]
-    for i, Li in enumerate(L):
-        mark = "  <- main run" if i == i_nom else ""
-        if bad[i]:
-            mark = "  (*)" + mark
-        cell = lambda v: "".join(
-            f"{v[k][i]:12.2e}"
-            + ("" if k == SH_ONLY else f"{_gain(v[SH_ONLY][i] / v[k][i]):>7}")
-            for k in CASES
-        )
-        print(
-            f"  {Li:3d} {d['n_coef'][i]:7d} {cell(ms)} |{cell(ps)}" + mark
-        )
-    if bad.any():
-        print(
-            "  (*) The SH-only mass or position sigma remains near its prior "
-            "sigma;\n      a gain against it uses a prior-dominated baseline."
-        )
-    # The headline, and the reason CH-only earns a column: it is FLAT in L,
-    # so it is a fixed bar the global field is trying to clear.  Two
-    # questions, then: what degree does SH need to match the JOINT fit, and
-    # what degree does it need just to match the PATCH ALONE?
-    for lbl, cs, tgts in (
-        ("mass fraction", ms[SH_ONLY], (ms[SH_CH][i_nom], ms[CH_ONLY][i_nom])),
-        ("position", ps[SH_ONLY], (ps[SH_CH][i_nom], ps[CH_ONLY][i_nom])),
-    ):
-        for what, tv in zip(("SH+CH", "CH"), tgts):
-            hit = _first_reach(L, cs, tv)
-            if hit is None:
-                print(
-                    f"  => {lbl}: SH-only does not reach the L={Ln} {what} "
-                    f"value ({tv:.2e}) at any degree up to {L[-1]}"
-                )
-            else:
-                print(
-                    f"  => {lbl}: SH-only would need degree {hit:.1f} to "
-                    f"match the L={Ln} {what} value ({tv:.2e})"
-                )
-    print(
-        f"  => SH/SH+CH gain at L={L[0]}: {_gain(ms[SH_ONLY][0]/ms[SH_CH][0])} "
-        f"mass, {_gain(ps[SH_ONLY][0]/ps[SH_CH][0])} position;  at "
-        f"L={L[-1]}: {_gain(ms[SH_ONLY][-1]/ms[SH_CH][-1])} mass, "
-        f"{_gain(ps[SH_ONLY][-1]/ps[SH_CH][-1])} position"
-    )
-    # per-anomaly, at the two ends: the patch is local, and the table should
-    # show that it stays local however far the global expansion is pushed
-    d0 = sw
-    print("\n  per-anomaly mass gain, SH / SH+CH")
-    print(f"  {'anomaly':22s} {f'L={L[0]}':>9} {f'L={L[i_nom]}':>9} {f'L={L[-1]}':>9}")
-    for j, nm in enumerate(names):
-        g = d0["mass"][SH_ONLY][:, j] / d0["mass"][SH_CH][:, j]
-        pr = d0["mass_prior"][SH_ONLY][:, j]
-        cells = "".join(
-            f"{_gain(g[i]):>9}" if not pr[i] else f"{'(prior)':>9s}"
-            for i in (0, i_nom, -1)
-        )
-        print(f"  {nm:22s}{cells}")
-
-
-def make_sweep_plots(sw, outdir=FIG_DIR):
-    """
-    Posterior/prior sigma ratios R of the mass fraction and the position
-    against L_SH — pt2 fig 6c/6d, drawn for this experiment.  One file per
-    quantity, one cell per anomaly with every case in each cell, and ONE y range
-    across the pair, which is dimensionless throughout.  R = 1 is the prior
-    itself; a point at or above the threshold has barely moved off it and
-    carries a cross.
-
-    NO GAIN PANELS.  They plotted ratios of the curves already drawn here, which
-    is the same information a second time: with SH-only on the same axes the
-    reader takes the ratio off the gap between the curves.  The crossing degrees
-    the gains existed to show are quoted outright in TABLE 6.
-
-    The cases carrying the CH block look flat in the target's cell, and that IS
-    the content: those solutions are set by the patch, not by how far the
-    global expansion is pushed.
-    """
-    os.makedirs(outdir, exist_ok=True)
-    L, names = sw["L"], sw["names"]
-    Ln = sw["L_nominal"]
-    thr = sw["prior_ratio_threshold"]
-    d_main = sw
-
-    def _grid(getter, ylab, fname, ylim, flags):
-        """One cell per ANOMALY, every case drawn in each (`lsh_ratio_grid`)."""
-        lsh_ratio_grid(
-            L, Ln, names, CASES, CASE_COLOR, CASE_MARKER, CH_ONLY,
-            lambda k, j: getter(d_main, k, j), lambda k, j: flags(d_main, k, j),
-            ylab, os.path.join(outdir, fname), ylim, thr,
-        )
-
-    _mass_ratio = lambda d, k, j: d["mass_prior_ratio"][k][:, j]
-    _mass_prior = lambda d, k, j: d["mass_prior"][k][:, j]
-    _pos_ratio = lambda d, k, j: d["pos_prior_ratio"][k][:, j]
-    _pos_prior = lambda d, k, j: d["pos_prior"][k][:, j]
-
-    def _span(getter):
-        v = np.concatenate(
-            [
-                np.asarray(getter(d_main, k, j), float)
-                for k in CASES
-                for j in range(len(names))
-            ]
-        )
-        v = v[np.isfinite(v) & (v > 0)]
-        return (0.6 * v.min(), 1.9 * v.max())
-
-    # ONE y range across the pair, with R = 1 always in frame
-    m_lim, p_lim = _span(_mass_ratio), _span(_pos_ratio)
-    ratio_lim = (min(m_lim[0], p_lim[0]), max(1.2, m_lim[1], p_lim[1]))
-    _grid(
-        _mass_ratio,
-        r"Mass-Fraction $R = \sigma_{\mathrm{post}} / \sigma_{\mathrm{prior}}$  [-]",
-        PREFIX + "fig5a_lsh_mass_prior_ratio.pdf",
-        ylim=ratio_lim,
-        flags=_mass_prior,
-    )
-    _grid(
-        _pos_ratio,
-        r"Position $R = \sigma_{\mathrm{post}} / \sigma_{\mathrm{prior}}$  [-]",
-        PREFIX + "fig5b_lsh_position_prior_ratio.pdf",
-        ylim=ratio_lim,
-        flags=_pos_prior,
-    )
 
 
 # ═══════════════════════════════════════════════════════════════════════════
@@ -6158,7 +5811,7 @@ def make_sweep_plots(sw, outdir=FIG_DIR):
 # ═══════════════════════════════════════════════════════════════════════════
 
 # ═══════════════════════════════════════════════════════════════════════════
-# TABLE 7 — budget regime map: which OD assumptions decide SH vs CH
+# TABLE 6 — budget regime map: which OD assumptions decide SH vs CH
 # ═══════════════════════════════════════════════════════════════════════════
 # Under EQUAL TIME (NOISE MODEL) every extra pass also lengthens the SH data by
 # one sortie, so tracking MORE or LESS moves both blocks together and the gain
@@ -6188,10 +5841,9 @@ BUDGET_SWEEP = (
 def budget_sweep(res, settings=BUDGET_SWEEP):
     """
     Analytic mass and position σ of every anomaly, in all three observation
-    models, at the nominal interior, for each OD budget in `settings`.  The
-    same calls as the L_SH sweep at L = Lmax_sh: step 1 is rebuilt per budget
-    (the cache is keyed on the budget constants), masses with positions known,
-    positions with masses known.
+    models, at the nominal interior, for each OD budget in `settings`.  Step 1
+    is rebuilt per budget (the cache is keyed on the budget constants), masses
+    with positions known, positions with masses known.
     """
     P, beta_true, bulk = res["P"], res["beta_true"], res["bulk"]
     obs, cyl, Rref, Lmax = res["obs"], res["cyl"], res["Rb"], res["Lmax_sh"]
@@ -6227,7 +5879,7 @@ WIN_MARGIN = 1.1  # a gain within 10% of 1 is a tie, not a win
 
 def budget_sweep_report(bs, i_deep=None, ch_label="CH"):
     """
-    TABLE 7.  Gains against SH alone for the CH target and for one deep
+    TABLE 6.  Gains against SH alone for the CH target and for one deep
     anomaly (default: the one CH alone serves worst at the nominal budget),
     then which budgets let CH alone beat SH on the deep one.  pt2 passes its
     network cases and its deep anomaly through the same printer.
@@ -6239,7 +5891,7 @@ def budget_sweep_report(bs, i_deep=None, ch_label="CH"):
         others = [j for j in range(len(names)) if j != tgt]
         i_deep = min(others, key=lambda j: g(rows[0], "mass", ch, j))
     print(f"\n{SEP}")
-    print("  TABLE 7 — OD budget regime map: gain vs SH, nominal interior, analytic")
+    print("  TABLE 6 — OD budget regime map: gain vs SH, nominal interior, analytic")
     print(SEP)
     print(f"  target = {names[tgt]},  deep = {names[i_deep]};  one constant "
           f"changed per row, EQUAL TIME throughout")
@@ -6278,12 +5930,7 @@ if __name__ == "__main__":
         outdir=FIG_DIR,
         verbose=True,
     )
-    # The L_SH sweep extends TABLE 1 and TABLE 4 along one axis, so it runs on
-    # the experiment that produced them rather than rebuilding its own geometry.
-    sw = sweep_lmax_sh(res)
-    sweep_report(sw)
-    make_sweep_plots(sw, outdir=FIG_DIR)
-    # TABLE 7: printed only, no figure
+    # TABLE 6: printed only, no figure
     budget_sweep_report(budget_sweep(res))
 
     print(f"\nSaved to {FIG_DIR}/ (one file per panel):")
@@ -6312,13 +5959,10 @@ if __name__ == "__main__":
         PREFIX + "fig4b_psd_sh.pdf",
         PREFIX + "fig4b_psd_ch.pdf",
         PREFIX + "fig4c_step1_check.pdf",
-        PREFIX + "fig5a_lsh_mass_prior_ratio.pdf",
-        PREFIX + "fig5b_lsh_position_prior_ratio.pdf",
     ):
         print("  " + _f)
     print("Done.")
-    # every figure at once, the sweep ones included: `make_plots` used to
-    # call this itself, before `make_sweep_plots` had drawn anything.  Skipped
-    # headless (MPLBACKEND=Agg), where it can only warn.
+    # every figure at once.  Skipped headless (MPLBACKEND=Agg), where it can
+    # only warn.
     if mpl.get_backend().lower() != "agg":
         plt.show()
